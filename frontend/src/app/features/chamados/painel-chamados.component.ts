@@ -126,6 +126,8 @@ export class PainelChamadosComponent implements OnInit {
   private ultimos = new Map<number, ItemPainel>();
   /** Ações recebidas desde a última carga (número → assumido, resolvido, reaberto ou transferido). */
   private acoesPendentes = new Map<number, NonNullable<EventoChamado['acao']>>();
+  /** Atualizações sem ação marcante (número → nome de quem atualizou). */
+  private atualizadosPendentes = new Map<number, string>();
   private readonly recarregar$ = new Subject<void>();
   private novosPendentes = new Set<number>();
   private rotacao: ReturnType<typeof setInterval> | null = null;
@@ -162,6 +164,7 @@ export class PainelChamadosComponent implements OnInit {
   private aoEvento(evento: EventoChamado): void {
     if (evento.tipo === 'novo') this.novosPendentes.add(evento.numero);
     else if (evento.acao) this.acoesPendentes.set(evento.numero, evento.acao);
+    else if (evento.tipo === 'alterado') this.atualizadosPendentes.set(evento.numero, evento.autor ?? '');
     this.recarregar$.next();
   }
 
@@ -221,6 +224,7 @@ export class PainelChamadosComponent implements OnInit {
     }
     const falas = this.falasDasAcoes(estado, anteriores, ultimos);
     this.acoesPendentes.clear();
+    this.atualizadosPendentes.clear();
     const novos = estado.itens.filter((i) => !anteriores.has(i.numero) && this.novosPendentes.has(i.numero));
     this.novosPendentes.clear();
     if (estado.config.voz) falas.forEach((f) => this.falar(f));
@@ -254,6 +258,13 @@ export class PainelChamadosComponent implements OnInit {
         destacar.push(numero);
       } else if (acao === 'transferido' && agora && !anteriores.has(numero)) {
         falas.push(`Chamado ${numero} transferido para este painel`);
+        destacar.push(numero);
+      }
+    }
+    for (const [numero, autor] of this.atualizadosPendentes) {
+      const agora = estado.itens.find((i) => i.numero === numero);
+      if (agora) {
+        falas.push(autor ? `Atualização do chamado ${numero} por ${autor}` : `Atualização do chamado ${numero}`);
         destacar.push(numero);
       }
     }

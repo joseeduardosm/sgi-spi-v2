@@ -510,7 +510,7 @@ export interface ParametrosRh { destino: 'glpi' | 'chamados' | 'na_data'; destin
 
 /** Evento ao vivo: a tela busca de novo o que mostra. */
 /** Aviso ao vivo. `acao`: o que aconteceu de marcante (o painel anuncia por voz); vazio = outra mudança. */
-export interface EventoChamado { tipo: 'novo' | 'alterado'; numero: number; acao?: '' | 'assumido' | 'resolvido' | 'reaberto' | 'transferido' }
+export interface EventoChamado { tipo: 'novo' | 'alterado'; numero: number; acao?: '' | 'assumido' | 'resolvido' | 'reaberto' | 'transferido'; autor?: string }
 
 /** Texto da coluna "Situação" do painel (a cor nunca é o único sinal). */
 export function textoNivelPainel(item: ItemPainel): string {

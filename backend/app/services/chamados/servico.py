@@ -244,9 +244,9 @@ def abrir(sessao: Session, usuario: Usuario, p: Papeis, dados: DadosAbertura) ->
         raise ErroChamado("Tipo inválido (incidente ou requisição).")
     categoria = sessao.get(CategoriaChamados, dados.categoria_id)
     if categoria is None or (dados.fixas is None and categoria not in catalogo(sessao, p, usuario)):
-        raise ErroChamado("Escolha uma categoria disponível.", 400, "categoria_invalida")
+        raise ErroChamado("Escolha um serviço disponível.", 400, "categoria_invalida")
     if dados.fixas is None and ((dados.tipo == "incidente" and not categoria.permite_incidente) or (dados.tipo == "requisicao" and not categoria.permite_requisicao)):
-        raise ErroChamado("Esta categoria não aceita este tipo de chamado.", 400, "categoria_invalida")
+        raise ErroChamado("Este serviço não aceita este tipo de chamado.", 400, "categoria_invalida")
     if dados.setor_solicitante_id is not None and dados.setor_solicitante_id not in acesso.setores_do_usuario(sessao, usuario):
         raise ErroChamado("Você só pode abrir chamado em nome de um setor de que é membro.", 403, "acesso_negado")
     descricao, imagens = preparar_texto(dados.descricao)
@@ -275,7 +275,7 @@ def abrir(sessao: Session, usuario: Usuario, p: Papeis, dados: DadosAbertura) ->
         efetiva = replace(efetiva, setor_id=f.setor_id, prioridade_padrao=f.prioridade, sla_tto_id=f.sla_tto_id, sla_ttr_id=f.sla_ttr_id, responsavel_id=None)
     setor = sessao.get(Setor, efetiva.setor_id)
     if setor is None or not setor.ativo:
-        raise ErroChamado("O setor responsável por esta categoria está inativo. Avise a administração dos Chamados.", 409, "categoria_sem_setor")
+        raise ErroChamado("O setor responsável por este serviço está inativo. Avise a administração dos Chamados.", 409, "categoria_sem_setor")
 
     agora = agora_utc()
     feriados = parametros.feriados_do_sla(sessao)
@@ -562,6 +562,7 @@ def responder(sessao: Session, usuario: Usuario, p: Papeis, numero: int, texto: 
     agora = agora_utc()
     acompanhamento = AcompanhamentoChamado(autor_id=usuario.id, texto=html, privado=privado, criado_em=agora)
     chamado.acompanhamentos.append(acompanhamento)
+    tempo_real.marcar_autor(sessao, chamado, _nome(usuario))
     if atendente and chamado.tomado_em is None and usuario.id != chamado.solicitante_id:
         chamado.tomado_em = agora
     # Quem é do setor responsável e responde um chamado sem responsável passa a ser o responsável (como "assumir"; o painel fala "assumido")

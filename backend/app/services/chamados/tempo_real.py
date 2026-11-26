@@ -48,7 +48,7 @@ class Evento:
 
     `acao` diz o que aconteceu de marcante, para o painel anunciar por voz: `assumido` (ganhou responsável ou trocou de responsável),
     `resolvido`, `reaberto` ou `transferido` (mudou de setor responsável; `setor_anterior_id` faz o painel do setor de antes saber também).
-    Vazio = outra mudança (resposta, tarefa, prioridade...).
+    Vazio = outra mudança (resposta, tarefa, prioridade...); nesse caso `autor_nome` identifica quem fez a alteração.
     """
     tipo: str
     numero: int
@@ -58,6 +58,7 @@ class Evento:
     responsavel_id: int | None = None
     acao: str = ""
     setor_anterior_id: int | None = None
+    autor_nome: str = ""
 
     def para_json(self) -> str:
         return json.dumps(self.__dict__)
@@ -113,6 +114,23 @@ def _colocar(fila: asyncio.Queue, evento: Evento) -> None:
 
 
 barramento = _Barramento()
+
+# Sentinela colocado nas filas para acordar o fluxo SSE imediatamente no encerramento (< 100 ms)
+_SENTINELA_ENCERRAMENTO = object()
+_encerramento = threading.Event()
+
+
+def sinalizar_encerramento() -> None:
+    """Acorda todos os fluxos SSE abertos e pede que encerrem imediatamente (< 100 ms)."""
+    _encerramento.set()
+    # Coloca o sentinela em cada fila ativa para interromper o asyncio.wait_for sem esperar o próximo ping
+    with barramento._trava:
+        assinantes = list(barramento._assinantes)
+    for laco, fila in assinantes:
+        try:
+            laco.call_soon_threadsafe(_colocar, fila, _SENTINELA_ENCERRAMENTO)
+        except RuntimeError:
+            pass  # o laço já encerrou; a conexão some no próximo cancelar
 
 
 # ---------------------------------------------------------------------------------------------
@@ -185,6 +203,11 @@ def marcar_acao(sessao: Session, chamado: Chamado, acao: str) -> None:
     sessao.info.setdefault("chamados_acoes", {})[chamado.numero] = acao
 
 
+def marcar_autor(sessao: Session, chamado: Chamado, nome: str) -> None:
+    """Nome de quem fez a alteração. Usado quando `acao` fica vazio (resposta, tarefa, prioridade): o painel fala "Chamado N atualizado por X"."""
+    sessao.info.setdefault("chamados_autores", {}).setdefault(chamado.numero, nome)
+
+
 def _anotar(sessao: Session, chamado: Chamado, tipo: str) -> None:
     if chamado.numero is None or chamado.setor_id is None:
         return
@@ -194,15 +217,17 @@ def _anotar(sessao: Session, chamado: Chamado, tipo: str) -> None:
     marcada = sessao.info.get("chamados_acoes", {}).get(chamado.numero, "")
     if marcada and (not acao or _ACOES.index(marcada) < _ACOES.index(acao)):
         acao = marcada
-    # Vários flushes na mesma transação: guarda a ação mais importante e o primeiro setor de antes
+    autor_nome = sessao.info.get("chamados_autores", {}).get(chamado.numero, "")
+    # Vários flushes na mesma transação: guarda a ação mais importante, o primeiro setor de antes e o primeiro autor
     if anterior is not None:
         if anterior.acao and (not acao or _ACOES.index(anterior.acao) < _ACOES.index(acao)):
             acao = anterior.acao
         setor_anterior = anterior.setor_anterior_id or setor_anterior
+        autor_nome = anterior.autor_nome or autor_nome
     pendentes[chamado.numero] = Evento(
         "novo" if tipo == "novo" or (anterior and anterior.tipo == "novo") else "alterado",
         chamado.numero, chamado.setor_id, chamado.solicitante_id, chamado.setor_solicitante_id, chamado.responsavel_id,
-        acao, setor_anterior,
+        acao, setor_anterior, autor_nome,
     )
 
 
@@ -227,6 +252,7 @@ def _coletar(sessao: Session, _contexto) -> None:
 @event.listens_for(Session, "after_commit")
 def _publicar_apos_commit(sessao: Session) -> None:
     sessao.info.pop("chamados_acoes", None)
+    sessao.info.pop("chamados_autores", None)
     eventos = list(sessao.info.pop("chamados_eventos", {}).values())
     if eventos:
         publicar(eventos)
@@ -236,6 +262,7 @@ def _publicar_apos_commit(sessao: Session) -> None:
 def _descartar(sessao: Session) -> None:
     sessao.info.pop("chamados_eventos", None)
     sessao.info.pop("chamados_acoes", None)
+    sessao.info.pop("chamados_autores", None)
 
 
 @event.listens_for(Session, "after_soft_rollback")
@@ -244,6 +271,7 @@ def _descartar_parcial(sessao: Session, transacao) -> None:
     if transacao.parent is None:
         sessao.info.pop("chamados_eventos", None)
         sessao.info.pop("chamados_acoes", None)
+        sessao.info.pop("chamados_autores", None)
 
 
 def publicar(eventos: list[Evento]) -> None:
@@ -275,7 +303,7 @@ async def fluxo(filtro: Callable[[Evento], bool], desconectou: Callable[[], obje
     try:
         # A tela espera 5 s antes de reconectar (o navegador usa o `retry`; o nosso cliente lê o mesmo valor)
         yield "retry: 5000\n: conectado\n\n"
-        while (restante := fim - time.monotonic()) > 0:
+        while (restante := fim - time.monotonic()) > 0 and not _encerramento.is_set():
             try:
                 evento = await asyncio.wait_for(fila.get(), min(ping, restante))
             except TimeoutError:
@@ -283,7 +311,13 @@ async def fluxo(filtro: Callable[[Evento], bool], desconectou: Callable[[], obje
                     break
                 yield ": ping\n\n"
                 continue
+            # Sentinela colocado por sinalizar_encerramento(): encerra o fluxo imediatamente
+            if evento is _SENTINELA_ENCERRAMENTO:
+                break
             if filtro(evento):
-                yield f"event: chamado\ndata: {json.dumps({'tipo': evento.tipo, 'numero': evento.numero, 'acao': evento.acao})}\n\n"
+                dados: dict = {'tipo': evento.tipo, 'numero': evento.numero, 'acao': evento.acao}
+                if evento.autor_nome:
+                    dados['autor'] = evento.autor_nome
+                yield f"event: chamado\ndata: {json.dumps(dados)}\n\n"
     finally:
         barramento.cancelar(fila)

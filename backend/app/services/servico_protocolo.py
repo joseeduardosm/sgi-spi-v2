@@ -643,8 +643,11 @@ def lembrar_reservas(sessao: Session, dia: date | None = None) -> int:
     """Reservas sem documento há `protocolo_dias_aviso` dias (e de novo ao dobro): aviso com e-mail ao responsável.
 
     Idempotente pela chave `protocolo:{número}:{marco}`; encerrado ao anexar, liberar ou anular.
+    Lê o prazo de `protocolo_parametros` (banco); cai no valor do `.env` se a linha ainda não existir.
     """
-    dias = obter_configuracao().protocolo_dias_aviso
+    from app.models.protocolo import ParametrosProtocolo as _Params
+    params_db = sessao.get(_Params, 1)
+    dias = params_db.dias_aviso if params_db is not None else obter_configuracao().protocolo_dias_aviso
     agora = agora_utc()
     avisados = 0
     for n in sessao.scalars(select(NumeroProtocolo).where(

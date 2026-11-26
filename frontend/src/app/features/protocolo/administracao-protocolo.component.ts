@@ -21,6 +21,8 @@ import { SequenciaProtocolo, TipoProtocolo } from './protocolo.models';
         <div class="campo busca"><label for="busca-tipo">Pesquisar</label>
           <input id="busca-tipo" type="search" name="busca" autocomplete="off" placeholder="Nome, exercício ou número (ex.: Portaria, 2026, 150)" aria-label="Pesquisar tipos de documento" [ngModel]="busca()" (ngModelChange)="busca.set($event)" /></div>
         <span class="espacador"></span>
+        <a class="acao-secundaria" routerLink="/protocolo/sei">Processos SEI</a>
+        <a class="acao-secundaria" routerLink="/protocolo/parametros">Parâmetros</a>
         <a class="acao-primaria" routerLink="/protocolo/administracao/tipos/novo">+ Novo tipo de documento</a>
       </div>
 

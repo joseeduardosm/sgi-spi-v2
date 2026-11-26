@@ -8,12 +8,15 @@
 - `NumeroProtocolo`: cada posição da faixa, materializada em linha para a reserva ser atômica e para a grade da tela.
   Estado derivado: livre, reservado, utilizado (tem documento) ou anulado.
 - `EventoProtocolo`: linha do tempo do número (reservou, anexou, liberou, anulou…), que sobrevive a liberações.
+- `ParametrosProtocolo`: configurações editáveis pelo admin (linha única, id = 1): prefixo SEI e prazo de alerta.
+- `UnidadeSEI`: lista gerenciada de unidades do SEI (sigla + nome completo).
+- `ProcessoSEI`: registro de processos do SEI (021.00000009/2023-27) com assunto, unidade e link.
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.banco import Base, agora_utc
@@ -123,3 +126,72 @@ class EventoProtocolo(Base):
     ocorrido_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
 
     numero: Mapped[NumeroProtocolo] = relationship(back_populates="eventos")
+
+
+class ParametrosProtocolo(Base):
+    """Configurações editáveis do Protocolo (linha única, id = 1).
+
+    Separadas de rh_parametros porque são específicas do módulo Protocolo e não têm dependência do RH.
+    O prazo de alerta migra da variável de ambiente para cá para ser editável pelo admin sem redeploy.
+    """
+    __tablename__ = "protocolo_parametros"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    # Prefixo do número SEI da unidade (ex.: "021"); gravado em cada processo no momento do cadastro
+    prefixo_sei: Mapped[str] = mapped_column(String(10), default="021")
+    # Prazo em dias; depois desse prazo sem documento, o responsável recebe aviso (e de novo ao dobro)
+    dias_aviso: Mapped[int] = mapped_column(Integer, default=5)
+    atualizado_por_nome: Mapped[str | None] = mapped_column(String(200))
+    atualizado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UnidadeSEI(Base):
+    """Unidade organizacional que pode gerar processos SEI (sigla + nome completo).
+
+    Gerenciada pelo admin em Parâmetros; usada como autocomplete no cadastro de ProcessoSEI.
+    O processo grava sigla e nome por extenso para preservar o histórico se a unidade for renomeada.
+    """
+    __tablename__ = "protocolo_sei_unidades"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    sigla: Mapped[str] = mapped_column(String(50), index=True)
+    nome: Mapped[str] = mapped_column(String(200))
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
+
+
+class ProcessoSEI(Base):
+    """Processo do Sistema Eletrônico de Informações (SEI) registrado no Protocolo.
+
+    O número formatado é: `{prefixo}.{numero_sequencial:08d}/{ano}-{verificador:02d}`.
+    O prefixo é copiado de ParametrosProtocolo no momento do cadastro (imutabilidade histórica):
+    mesmo que o parâmetro mude depois, o processo conserva o número com que foi registrado.
+    Restrição UNIQUE em (prefixo, numero_sequencial, ano) evita duplicidade.
+    """
+    __tablename__ = "protocolo_processos_sei"
+    __table_args__ = (
+        UniqueConstraint("prefixo", "numero_sequencial", "ano", name="uq_protocolo_sei_prefixo_seq_ano"),
+        Index("ix_protocolo_processos_sei_unidade", "sigla_unidade"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    # Prefixo gravado no cadastro; não muda mesmo que o parâmetro seja alterado depois
+    prefixo: Mapped[str] = mapped_column(String(10))
+    ano: Mapped[int] = mapped_column(Integer, index=True)
+    numero_sequencial: Mapped[int] = mapped_column(Integer)
+    verificador: Mapped[int] = mapped_column(Integer)
+    data_geracao: Mapped[date] = mapped_column(Date)
+    assunto: Mapped[str] = mapped_column(String(200))
+    # Sigla e nome gravados por extenso; não são FK para preservar o histórico se a unidade for renomeada
+    sigla_unidade: Mapped[str] = mapped_column(String(50))
+    nome_unidade: Mapped[str] = mapped_column(String(200))
+    link: Mapped[str | None] = mapped_column(String(2000))
+    criado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
+    criado_por_nome: Mapped[str] = mapped_column(String(200), default="")
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc, onupdate=agora_utc)
+
+    @property
+    def numero_formatado(self) -> str:
+        """Monta o número completo: ex. `021.00000009/2023-27`."""
+        return f"{self.prefixo}.{self.numero_sequencial:08d}/{self.ano}-{self.verificador:02d}"

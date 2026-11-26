@@ -51,4 +51,18 @@ export const ROTAS_PROTOCOLO: Routes = [
     data: { acl: 'protocolo', nivelAcl: 'CONTROLE_TOTAL' },
     loadComponent: () => import('./administracao-protocolo.component').then((m) => m.AdministracaoProtocoloComponent),
   },
+  {
+    path: 'parametros',
+    title: 'Parâmetros do Protocolo | SGI SPI',
+    canActivate: [guardaAcl],
+    data: { acl: 'protocolo', nivelAcl: 'CONTROLE_TOTAL' },
+    loadComponent: () => import('./parametros-protocolo.component').then((m) => m.ParametrosProtocoloComponent),
+  },
+  {
+    path: 'sei',
+    title: 'Processos SEI | SGI SPI',
+    canActivate: [guardaAcl],
+    data: { acl: 'protocolo' },
+    loadComponent: () => import('./processos-sei.component').then((m) => m.ProcessosSeiComponent),
+  },
 ];

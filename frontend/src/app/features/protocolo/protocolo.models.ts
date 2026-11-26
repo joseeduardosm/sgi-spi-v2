@@ -89,3 +89,45 @@ export const ROTULOS_EVENTO: Record<TipoEventoProtocolo, string> = {
   reservou: 'Reservou', lancou: 'Lançou', anexou: 'Anexou o documento', concluiu: 'Concluiu sem documento', liberou: 'Liberou a reserva', anulou: 'Anulou',
   sigilo: 'Sigilo', vinculou: 'Vínculo com contrato', ampliou: 'Ampliou a faixa',
 };
+
+// ---------------------------------------------------------------------------
+// Parâmetros do Protocolo
+// ---------------------------------------------------------------------------
+
+export interface ParametrosProtocolo {
+  prefixo_sei: string;
+  dias_aviso: number;
+  atualizado_por_nome: string | null;
+  atualizado_em: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Unidades SEI
+// ---------------------------------------------------------------------------
+
+export interface UnidadeSEI { id: string; sigla: string; nome: string; ativo: boolean }
+
+// ---------------------------------------------------------------------------
+// Processos SEI
+// ---------------------------------------------------------------------------
+
+export interface ProcessoSEI {
+  id: string;
+  numero_formatado: string;
+  prefixo: string;
+  ano: number;
+  numero_sequencial: number;
+  verificador: number;
+  data_geracao: string;
+  assunto: string;
+  sigla_unidade: string;
+  nome_unidade: string;
+  link: string | null;
+  criado_por_nome: string;
+  criado_em: string;
+}
+
+export interface ListaProcessosSEI { total: number; itens: ProcessoSEI[] }
+
+export interface MesPainelSEI { mes: number; quantidade: number }
+export interface PainelSEI { ano: number; sigla_unidade: string; nome_unidade: string; meses: MesPainelSEI[] }

@@ -7,7 +7,7 @@ import { Observable } from 'rxjs';
 
 import { ambiente } from '../../../environments/ambiente';
 import { baixarArquivo } from '../../shared/utilitarios/download';
-import { ListaNumeros, ListaTipos, NumeroProtocolo, PainelProtocolo, SequenciaProtocolo, TipoProtocolo } from './protocolo.models';
+import { ListaNumeros, ListaTipos, ListaProcessosSEI, NumeroProtocolo, PainelProtocolo, PainelSEI, ParametrosProtocolo, ProcessoSEI, SequenciaProtocolo, TipoProtocolo, UnidadeSEI } from './protocolo.models';
 
 /** Faixa de um exercício; `liberar_a_partir_de` (opcional) reserva ao SAA o início da faixa. */
 export interface DadosSequencia { exercicio: number; inicio: number; fim: number; liberar_a_partir_de?: number | null }
@@ -107,5 +107,65 @@ export class ProtocoloApiService {
     if (tipoId) params = params.set('tipo_id', tipoId);
     if (exercicio) params = params.set('exercicio', exercicio);
     return baixarArquivo(this.http, `${this.base}/exportar?${params.toString()}`, `protocolo.${formato}`);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Parâmetros
+  // ---------------------------------------------------------------------------
+
+  parametros(): Observable<ParametrosProtocolo> {
+    return this.http.get<ParametrosProtocolo>(`${this.base}/parametros`);
+  }
+
+  salvarParametros(dados: { prefixo_sei: string; dias_aviso: number }): Observable<ParametrosProtocolo> {
+    return this.http.put<ParametrosProtocolo>(`${this.base}/parametros`, dados);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Unidades SEI
+  // ---------------------------------------------------------------------------
+
+  unidades(): Observable<UnidadeSEI[]> {
+    return this.http.get<UnidadeSEI[]>(`${this.base}/sei/unidades`);
+  }
+
+  criarUnidade(dados: { sigla: string; nome: string; ativo: boolean }): Observable<UnidadeSEI> {
+    return this.http.post<UnidadeSEI>(`${this.base}/sei/unidades`, dados);
+  }
+
+  editarUnidade(id: string, dados: { sigla: string; nome: string; ativo: boolean }): Observable<UnidadeSEI> {
+    return this.http.put<UnidadeSEI>(`${this.base}/sei/unidades/${id}`, dados);
+  }
+
+  excluirUnidade(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/sei/unidades/${id}`);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Processos SEI
+  // ---------------------------------------------------------------------------
+
+  processosSEI(ano?: number | null, sigla?: string | null, busca?: string | null): Observable<ListaProcessosSEI> {
+    let params = new HttpParams();
+    if (ano) params = params.set('ano', ano);
+    if (sigla) params = params.set('sigla', sigla);
+    if (busca) params = params.set('busca', busca);
+    return this.http.get<ListaProcessosSEI>(`${this.base}/sei`, { params });
+  }
+
+  criarProcessoSEI(dados: { numero_sequencial: number; verificador: number; data_geracao: string; assunto: string; sigla_unidade: string; nome_unidade: string; link?: string | null }): Observable<ProcessoSEI> {
+    return this.http.post<ProcessoSEI>(`${this.base}/sei`, dados);
+  }
+
+  editarProcessoSEI(id: string, dados: { numero_sequencial: number; verificador: number; data_geracao: string; assunto: string; sigla_unidade: string; nome_unidade: string; link?: string | null }): Observable<ProcessoSEI> {
+    return this.http.put<ProcessoSEI>(`${this.base}/sei/${id}`, dados);
+  }
+
+  excluirProcessoSEI(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/sei/${id}`);
+  }
+
+  painelSEI(ano: number, sigla: string): Observable<PainelSEI> {
+    return this.http.get<PainelSEI>(`${this.base}/sei/painel`, { params: new HttpParams().set('ano', ano).set('sigla', sigla) });
   }
 }

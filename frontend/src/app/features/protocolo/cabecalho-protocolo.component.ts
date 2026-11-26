@@ -23,6 +23,8 @@ import { TrilhaComponent } from '../../shared/componentes/trilha/trilha.componen
         <a class="acao-secundaria" routerLink="/protocolo" routerLinkActive="ativo" [routerLinkActiveOptions]="{ exact: true }">Numeração</a>
         <a class="acao-secundaria" routerLink="/protocolo/painel" routerLinkActive="ativo">Painel</a>
         @if (administra()) { <a class="acao-secundaria" routerLink="/protocolo/administracao" routerLinkActive="ativo">Administração</a> }
+        @if (administra()) { <a class="acao-secundaria" routerLink="/protocolo/parametros" routerLinkActive="ativo">Parâmetros</a> }
+        <a class="acao-secundaria" routerLink="/protocolo/sei" routerLinkActive="ativo">Processos SEI</a>
       </nav>
     </div>
   `,

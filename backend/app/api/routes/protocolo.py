@@ -51,11 +51,13 @@ from app.core.banco import obter_sessao
 from app.core.erros import ErroApi
 from app.models.acl import NivelAcl
 from app.models.contratos import Contrato
-from app.models.protocolo import NumeroProtocolo, TipoProtocolo
+from app.models.protocolo import NumeroProtocolo, ParametrosProtocolo, ProcessoSEI, TipoProtocolo, UnidadeSEI
 from app.models.usuario import Usuario
 from app.schemas.protocolo import (
-    ArquivoLeitura, EventoLeitura, GravacaoContrato, GravacaoFaixa, GravacaoSequencia, GravacaoSigilo, GravacaoTipo, ListaNumeros, ListaTipos, Motivo,
-    NumeroLeitura, PainelProtocolo, PendentePainel, PessoaPainel, MesPainel, ReservaNumero, ReservaProximo, SequenciaLeitura, TipoLeitura,
+    ArquivoLeitura, EventoLeitura, GravacaoContrato, GravacaoFaixa, GravacaoParametros, GravacaoProcessoSEI, GravacaoSequencia, GravacaoSigilo,
+    GravacaoTipo, GravacaoUnidadeSEI, ListaNumeros, ListaProcessosSEI, ListaTipos, MesPainel, MesPainelSEI, Motivo,
+    NumeroLeitura, PainelProtocolo, PainelSEI, ParametrosLeitura, PendentePainel, PessoaPainel, ProcessoSEILeitura, ReservaNumero, ReservaProximo,
+    SequenciaLeitura, TipoLeitura, UnidadeSEILeitura,
 )
 from app.services import servico_anexos
 from app.services import servico_protocolo as servico
@@ -376,3 +378,240 @@ def exportar(formato: Literal["xlsx", "pdf"] = "xlsx", tipo_id: uuid.UUID | None
     with _traduzir():
         conteudo, nome, tipo = servico.exportar(sessao, tipo_id, exercicio, formato, usuario)
     return Response(conteudo, media_type=tipo, headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
+# ---------------------------------------------------------------------------
+# Parâmetros do Protocolo
+# ---------------------------------------------------------------------------
+
+def _obter_parametros(sessao: Session) -> ParametrosProtocolo:
+    """Devolve a linha única de parâmetros, criando-a se não existir."""
+    params = sessao.get(ParametrosProtocolo, 1)
+    if params is None:
+        params = ParametrosProtocolo(id=1)
+        sessao.add(params)
+        sessao.flush()
+    return params
+
+
+@roteador.get("/parametros", response_model=ParametrosLeitura, summary="Ler os parâmetros do Protocolo",
+              description="Configurações editáveis pelo administrador: prefixo SEI e prazo de alerta.")
+def ler_parametros(sessao: Session = Depends(obter_sessao), _: Usuario = Depends(administrar)) -> ParametrosLeitura:
+    p = _obter_parametros(sessao)
+    return ParametrosLeitura(prefixo_sei=p.prefixo_sei, dias_aviso=p.dias_aviso,
+                              atualizado_por_nome=p.atualizado_por_nome, atualizado_em=p.atualizado_em)
+
+
+@roteador.put("/parametros", response_model=ParametrosLeitura, summary="Salvar os parâmetros do Protocolo",
+              description="Apenas CONTROLE_TOTAL. Atualiza prefixo SEI e prazo de alerta.", responses={**VALIDACAO})
+def salvar_parametros(dados: GravacaoParametros, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(administrar)) -> ParametrosLeitura:
+    from app.core.banco import agora_utc as _agora
+    p = _obter_parametros(sessao)
+    p.prefixo_sei = dados.prefixo_sei.strip()
+    p.dias_aviso = dados.dias_aviso
+    p.atualizado_por_nome = usuario.nome_completo or usuario.login
+    p.atualizado_em = _agora()
+    sessao.commit()
+    return ParametrosLeitura(prefixo_sei=p.prefixo_sei, dias_aviso=p.dias_aviso,
+                              atualizado_por_nome=p.atualizado_por_nome, atualizado_em=p.atualizado_em)
+
+
+# ---------------------------------------------------------------------------
+# Unidades SEI
+# ---------------------------------------------------------------------------
+
+@roteador.get("/sei/unidades", response_model=list[UnidadeSEILeitura], summary="Listar unidades SEI",
+              description="Todas as unidades cadastradas (ativas e inativas), para o autocomplete e a gestão.")
+def listar_unidades(sessao: Session = Depends(obter_sessao), _: Usuario = Depends(ver)) -> list[UnidadeSEILeitura]:
+    from sqlalchemy import select as _sel
+    unidades = sessao.scalars(_sel(UnidadeSEI).order_by(UnidadeSEI.sigla)).all()
+    return [UnidadeSEILeitura(id=u.id, sigla=u.sigla, nome=u.nome, ativo=u.ativo) for u in unidades]
+
+
+@roteador.post("/sei/unidades", response_model=UnidadeSEILeitura, status_code=status.HTTP_201_CREATED,
+               summary="Cadastrar unidade SEI", description="Apenas CONTROLE_TOTAL.", responses={**CONFLITO})
+def criar_unidade(dados: GravacaoUnidadeSEI, sessao: Session = Depends(obter_sessao), _: Usuario = Depends(administrar)) -> UnidadeSEILeitura:
+    from sqlalchemy import select as _sel
+    # Sigla única (case-insensitive)
+    existe = sessao.scalar(_sel(UnidadeSEI.id).where(UnidadeSEI.sigla.ilike(dados.sigla.strip())))
+    if existe:
+        raise ErroApi(status.HTTP_409_CONFLICT, f"Já existe uma unidade com a sigla '{dados.sigla}'.", "sigla_duplicada")
+    u = UnidadeSEI(sigla=dados.sigla.strip().upper(), nome=dados.nome.strip(), ativo=dados.ativo)
+    sessao.add(u)
+    sessao.commit()
+    return UnidadeSEILeitura(id=u.id, sigla=u.sigla, nome=u.nome, ativo=u.ativo)
+
+
+@roteador.put("/sei/unidades/{unidade_id}", response_model=UnidadeSEILeitura, summary="Editar unidade SEI",
+              description="Apenas CONTROLE_TOTAL.", responses={**CONFLITO, **resposta_nao_encontrado("Unidade")})
+def editar_unidade(unidade_id: uuid.UUID, dados: GravacaoUnidadeSEI, sessao: Session = Depends(obter_sessao), _: Usuario = Depends(administrar)) -> UnidadeSEILeitura:
+    from sqlalchemy import select as _sel
+    u = sessao.get(UnidadeSEI, unidade_id)
+    if u is None:
+        raise ErroApi(status.HTTP_404_NOT_FOUND, "Unidade não encontrada.", "nao_encontrado")
+    # Verifica se a nova sigla já pertence a outra unidade
+    existe = sessao.scalar(_sel(UnidadeSEI.id).where(UnidadeSEI.sigla.ilike(dados.sigla.strip()), UnidadeSEI.id != unidade_id))
+    if existe:
+        raise ErroApi(status.HTTP_409_CONFLICT, f"Já existe uma unidade com a sigla '{dados.sigla}'.", "sigla_duplicada")
+    u.sigla = dados.sigla.strip().upper()
+    u.nome = dados.nome.strip()
+    u.ativo = dados.ativo
+    sessao.commit()
+    return UnidadeSEILeitura(id=u.id, sigla=u.sigla, nome=u.nome, ativo=u.ativo)
+
+
+@roteador.delete("/sei/unidades/{unidade_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Excluir unidade SEI",
+                 description="Apenas CONTROLE_TOTAL. Não remove unidades já usadas em processos (usar 'ativo=false' para inativar).",
+                 responses={**CONFLITO, **resposta_nao_encontrado("Unidade")})
+def excluir_unidade(unidade_id: uuid.UUID, sessao: Session = Depends(obter_sessao), _: Usuario = Depends(administrar)) -> None:
+    from sqlalchemy import select as _sel
+    u = sessao.get(UnidadeSEI, unidade_id)
+    if u is None:
+        raise ErroApi(status.HTTP_404_NOT_FOUND, "Unidade não encontrada.", "nao_encontrado")
+    # Impede exclusão se já foi usada em algum processo
+    em_uso = sessao.scalar(_sel(ProcessoSEI.id).where(ProcessoSEI.sigla_unidade.ilike(u.sigla)).limit(1))
+    if em_uso:
+        raise ErroApi(status.HTTP_409_CONFLICT, "Esta unidade já foi usada em processos SEI; inative-a em vez de excluir.", "em_uso")
+    sessao.delete(u)
+    sessao.commit()
+
+
+# ---------------------------------------------------------------------------
+# Processos SEI
+# ---------------------------------------------------------------------------
+
+def _parse_data(data_str: str) -> "date":
+    """Converte DD/MM/AAAA → date. Levanta ErroProtocolo se inválido."""
+    from datetime import date as _date
+    try:
+        dia, mes, ano = data_str.strip().split("/")
+        return _date(int(ano), int(mes), int(dia))
+    except (ValueError, AttributeError) as e:
+        raise ErroProtocolo(f"Data inválida '{data_str}'. Use DD/MM/AAAA.", codigo="data_invalida") from e
+
+
+def _sei_leitura(p: "ProcessoSEI") -> "ProcessoSEILeitura":
+    return ProcessoSEILeitura(
+        id=p.id, numero_formatado=p.numero_formatado, prefixo=p.prefixo, ano=p.ano,
+        numero_sequencial=p.numero_sequencial, verificador=p.verificador,
+        data_geracao=p.data_geracao.strftime("%d/%m/%Y"), assunto=p.assunto,
+        sigla_unidade=p.sigla_unidade, nome_unidade=p.nome_unidade, link=p.link,
+        criado_por_nome=p.criado_por_nome, criado_em=p.criado_em,
+    )
+
+
+@roteador.get("/sei", response_model=ListaProcessosSEI, summary="Listar processos SEI",
+              description="Todos os processos SEI, opcionalmente filtrados por ano, sigla ou busca livre.", responses={**INVALIDO})
+def listar_sei(ano: int | None = Query(None, ge=2000, le=2200), sigla: str | None = Query(None, max_length=50),
+               busca: str | None = Query(None, max_length=200), sessao: Session = Depends(obter_sessao), _: Usuario = Depends(ver)) -> ListaProcessosSEI:
+    from sqlalchemy import select as _sel, or_
+    q = _sel(ProcessoSEI)
+    if ano is not None:
+        q = q.where(ProcessoSEI.ano == ano)
+    if sigla:
+        q = q.where(ProcessoSEI.sigla_unidade.ilike(f"%{sigla}%"))
+    if busca:
+        t = f"%{busca}%"
+        q = q.where(or_(ProcessoSEI.assunto.ilike(t), ProcessoSEI.sigla_unidade.ilike(t), ProcessoSEI.nome_unidade.ilike(t)))
+    q = q.order_by(ProcessoSEI.ano.desc(), ProcessoSEI.numero_sequencial.asc())
+    processos = sessao.scalars(q).all()
+    return ListaProcessosSEI(total=len(processos), itens=[_sei_leitura(p) for p in processos])
+
+
+@roteador.post("/sei", response_model=ProcessoSEILeitura, status_code=status.HTTP_201_CREATED,
+               summary="Cadastrar processo SEI", description="MODIFICACAO ou superior.",
+               responses={**CONFLITO, **VALIDACAO})
+def criar_sei(dados: GravacaoProcessoSEI, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(operar)) -> ProcessoSEILeitura:
+    with _traduzir(sessao):
+        data_geracao = _parse_data(dados.data_geracao)
+        params = _obter_parametros(sessao)
+        from sqlalchemy import select as _sel
+        # Verifica duplicidade de número SEI no mesmo prefixo e ano
+        existe = sessao.scalar(_sel(ProcessoSEI.id).where(
+            ProcessoSEI.prefixo == params.prefixo_sei,
+            ProcessoSEI.numero_sequencial == dados.numero_sequencial,
+            ProcessoSEI.ano == data_geracao.year,
+        ))
+        if existe:
+            raise ErroProtocolo(
+                f"Já existe o processo {params.prefixo_sei}.{dados.numero_sequencial:08d}/{data_geracao.year} cadastrado.",
+                status=409, codigo="processo_duplicado",
+            )
+        p = ProcessoSEI(
+            prefixo=params.prefixo_sei,
+            ano=data_geracao.year,
+            numero_sequencial=dados.numero_sequencial,
+            verificador=dados.verificador,
+            data_geracao=data_geracao,
+            assunto=dados.assunto.strip(),
+            sigla_unidade=dados.sigla_unidade.strip().upper(),
+            nome_unidade=dados.nome_unidade.strip(),
+            link=dados.link.strip() if dados.link else None,
+            criado_por_id=usuario.id,
+            criado_por_nome=usuario.nome_completo or usuario.login,
+        )
+        sessao.add(p)
+        sessao.commit()
+    return _sei_leitura(p)
+
+
+@roteador.put("/sei/{processo_id}", response_model=ProcessoSEILeitura, summary="Editar processo SEI",
+              description="MODIFICACAO ou superior.", responses={**CONFLITO, **resposta_nao_encontrado("Processo")})
+def editar_sei(processo_id: uuid.UUID, dados: GravacaoProcessoSEI, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(operar)) -> ProcessoSEILeitura:
+    with _traduzir(sessao):
+        p = sessao.get(ProcessoSEI, processo_id)
+        if p is None:
+            raise ErroProtocolo("Processo não encontrado.", status=404, codigo="nao_encontrado")
+        data_geracao = _parse_data(dados.data_geracao)
+        from sqlalchemy import select as _sel
+        existe = sessao.scalar(_sel(ProcessoSEI.id).where(
+            ProcessoSEI.prefixo == p.prefixo,
+            ProcessoSEI.numero_sequencial == dados.numero_sequencial,
+            ProcessoSEI.ano == data_geracao.year,
+            ProcessoSEI.id != processo_id,
+        ))
+        if existe:
+            raise ErroProtocolo(
+                f"Já existe outro processo com o número {p.prefixo}.{dados.numero_sequencial:08d}/{data_geracao.year}.",
+                status=409, codigo="processo_duplicado",
+            )
+        p.numero_sequencial = dados.numero_sequencial
+        p.verificador = dados.verificador
+        p.ano = data_geracao.year
+        p.data_geracao = data_geracao
+        p.assunto = dados.assunto.strip()
+        p.sigla_unidade = dados.sigla_unidade.strip().upper()
+        p.nome_unidade = dados.nome_unidade.strip()
+        p.link = dados.link.strip() if dados.link else None
+        sessao.commit()
+    return _sei_leitura(p)
+
+
+@roteador.delete("/sei/{processo_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Excluir processo SEI",
+                 description="Apenas CONTROLE_TOTAL.", responses={**resposta_nao_encontrado("Processo")})
+def excluir_sei(processo_id: uuid.UUID, sessao: Session = Depends(obter_sessao), _: Usuario = Depends(administrar)) -> None:
+    p = sessao.get(ProcessoSEI, processo_id)
+    if p is None:
+        raise ErroApi(status.HTTP_404_NOT_FOUND, "Processo não encontrado.", "nao_encontrado")
+    sessao.delete(p)
+    sessao.commit()
+
+
+@roteador.get("/sei/painel", response_model=PainelSEI, summary="Painel de processos SEI por unidade",
+              description="Quantidade de processos gerados por mês no ano, filtrada por sigla de unidade.", responses={**INVALIDO})
+def painel_sei(ano: int = Query(..., ge=2000, le=2200), sigla: str = Query(..., max_length=50),
+               sessao: Session = Depends(obter_sessao), _: Usuario = Depends(ver)) -> PainelSEI:
+    from sqlalchemy import func as _func, select as _sel
+    # Busca a unidade para obter o nome completo
+    from app.models.protocolo import UnidadeSEI as _U
+    unidade = sessao.scalar(_sel(_U).where(_U.sigla.ilike(sigla)).limit(1))
+    nome_unidade = unidade.nome if unidade else sigla
+    # Agrupa por mês
+    rows = sessao.execute(
+        _sel(_func.extract("month", ProcessoSEI.data_geracao).label("mes"), _func.count().label("qtd"))
+        .where(ProcessoSEI.ano == ano, ProcessoSEI.sigla_unidade.ilike(sigla))
+        .group_by("mes")
+        .order_by("mes")
+    ).all()
+    meses = [MesPainelSEI(mes=int(r.mes), quantidade=r.qtd) for r in rows]
+    return PainelSEI(ano=ano, sigla_unidade=sigla.upper(), nome_unidade=nome_unidade, meses=meses)

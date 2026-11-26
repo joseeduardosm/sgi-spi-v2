@@ -162,3 +162,83 @@ class PainelProtocolo(BaseModel):
 
 
 GravacaoTipo.model_rebuild()
+
+
+# ---------------------------------------------------------------------------
+# Parâmetros do Protocolo
+# ---------------------------------------------------------------------------
+
+class GravacaoParametros(BaseModel):
+    prefixo_sei: str = Field(..., min_length=1, max_length=10, description="Prefixo do número SEI da unidade (ex.: '021').")
+    dias_aviso: int = Field(..., ge=1, le=365, description="Dias de reserva sem documento antes de avisar o responsável.")
+
+
+class ParametrosLeitura(BaseModel):
+    prefixo_sei: str
+    dias_aviso: int
+    atualizado_por_nome: str | None = None
+    atualizado_em: datetime | None = None
+
+
+# ---------------------------------------------------------------------------
+# Unidades SEI
+# ---------------------------------------------------------------------------
+
+class GravacaoUnidadeSEI(BaseModel):
+    sigla: str = Field(..., min_length=1, max_length=50, description="Sigla da unidade (ex.: 'SPI-SAA').")
+    nome: str = Field(..., min_length=1, max_length=200, description="Nome completo da unidade.")
+    ativo: bool = Field(True, description="Unidade visível no autocomplete.")
+
+
+class UnidadeSEILeitura(BaseModel):
+    id: uuid.UUID
+    sigla: str
+    nome: str
+    ativo: bool
+
+
+# ---------------------------------------------------------------------------
+# Processos SEI
+# ---------------------------------------------------------------------------
+
+class GravacaoProcessoSEI(BaseModel):
+    numero_sequencial: int = Field(..., ge=1, le=99999999, description="Número entre o prefixo e a '/'; será formatado com 8 dígitos.")
+    verificador: int = Field(..., ge=0, le=99, description="2 dígitos verificadores após o '-'.")
+    data_geracao: str = Field(..., description="Data de geração no formato DD/MM/AAAA.")
+    assunto: str = Field(..., min_length=1, max_length=200)
+    sigla_unidade: str = Field(..., min_length=1, max_length=50)
+    nome_unidade: str = Field(..., min_length=1, max_length=200)
+    link: str | None = Field(None, max_length=2000, description="URL de acesso ao processo no SEI (opcional).")
+
+
+class ProcessoSEILeitura(BaseModel):
+    id: uuid.UUID
+    numero_formatado: str = Field(..., description="Ex.: `021.00000009/2023-27`.")
+    prefixo: str
+    ano: int
+    numero_sequencial: int
+    verificador: int
+    data_geracao: str = Field(..., description="DD/MM/AAAA.")
+    assunto: str
+    sigla_unidade: str
+    nome_unidade: str
+    link: str | None = None
+    criado_por_nome: str
+    criado_em: datetime
+
+
+class ListaProcessosSEI(BaseModel):
+    total: int
+    itens: list[ProcessoSEILeitura]
+
+
+class MesPainelSEI(BaseModel):
+    mes: int
+    quantidade: int
+
+
+class PainelSEI(BaseModel):
+    ano: int
+    sigla_unidade: str
+    nome_unidade: str
+    meses: list[MesPainelSEI]

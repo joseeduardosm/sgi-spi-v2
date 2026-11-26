@@ -207,6 +207,45 @@ $anulado: #9aa4af;
   }
 }
 
+/* Tabela de parâmetros e unidades (dentro de .protocolo) */
+.protocolo {
+  .grade-parametros { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
+  .rodape-parametros { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 12px 0 0; border-top: 1px solid var(--cor-eff0f2); }
+}
+
+/* Processos SEI */
+.protocolo.sei {
+  .toggle-visao { display: flex; border: 1px solid var(--cor-e2e5e8); border-radius: var(--spi-raio-p); overflow: hidden;
+    button { padding: 0 12px; height: 42px; border: none; background: var(--cor-ffffff); cursor: pointer; font-size: 14px; color: var(--cor-5a6673); transition: background .12s;
+      &.ativo { background: #bc3843; color: #fff; }
+      &:hover:not(.ativo) { background: var(--cor-f1f2f4); }
+    }
+  }
+  .grupo-ano-sei { margin-bottom: 24px; }
+  .rotulo-ano { font-size: 13px; font-weight: 700; color: var(--cor-5a6673); letter-spacing: 0.05em; text-transform: uppercase; margin: 0 0 10px; }
+  .grade-cartoes-sei { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .cartao-sei { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--cor-e2e5e8); border-left: 4px solid #bc3843; border-radius: var(--spi-raio-m); background: var(--cor-ffffff); cursor: pointer; transition: transform .1s, box-shadow .15s;
+    &:hover, &:focus-visible { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,.08); }
+    .sei-numero { font-size: 13px; font-weight: 700; color: #bc3843; font-family: monospace; }
+    .sei-assunto { font-size: 12.5px; color: var(--cor-32383f); line-height: 1.4; }
+    .sei-sigla { font-size: 11px; font-weight: 700; color: var(--cor-5a6673); margin-top: 4px; }
+  }
+  .col-ordenavel { cursor: pointer; user-select: none; white-space: nowrap; &:hover { background: var(--cor-f7f8fa); } }
+  .link-sei { color: #bc3843; text-decoration: none; font-size: 12.5px; &:hover { text-decoration: underline; } }
+}
+
+/* Modal SEI */
+.modal-sei { max-width: 680px; }
+.preview-numero-sei { display: flex; align-items: center; gap: 12px; margin: 8px 24px 16px; padding: 10px 14px; background: var(--cor-f7f8fa); border-left: 4px solid #bc3843; border-radius: var(--spi-raio-m);
+  .rotulo-preview { font-size: 11px; font-weight: 700; color: var(--cor-5a6673); text-transform: uppercase; letter-spacing: 0.05em; }
+  .numero-preview { font-size: 18px; font-weight: 700; color: #bc3843; font-family: monospace; }
+}
+.grade-sei { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px 18px;
+  .campo-largo { grid-column: span 2; }
+  .campo-inteiro { grid-column: 1 / -1; }
+  textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--cor-e2e5e8); border-radius: var(--spi-raio-p); background: var(--cor-fcfcfc); font-size: 13px; resize: vertical; &:focus { border-color: #bc3843; outline: none; } }
+}
+
 /* Modais do Protocolo (renderizados fora da seção .protocolo) */
 .form-protocolo {
   padding: 8px 24px 4px;

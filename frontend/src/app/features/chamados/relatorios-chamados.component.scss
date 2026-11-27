@@ -98,59 +98,64 @@
 .rc-cabecalho-impressao { display: none; }
 
 @media print {
-  @page { size: landscape; margin: 10mm 15mm; }
-  :host { display: block; }
+  // Uma página A4 paisagem: zoom proporcional cobre tudo de uma vez
+  @page { size: landscape; margin: 8mm 14mm; }
+  :host { display: block; zoom: 0.62; }
 
+  // Oculta toda a navegação web — só os dados vão para o papel
+  app-cabecalho-chamados,
   .rc-filtros,
   .rc-exportar,
   .fundo-modal,
-  section.modal-portal { display: none !important; }
-
-  // Chips de filtro de janela no bloco de equipe também somem
+  section.modal-portal,
   .chips-filtro { display: none !important; }
 
+  // Cabeçalho institucional: linha vermelha separando logo e título do relatório
   .rc-cabecalho-impressao {
     display: flex; align-items: center; gap: 16px;
-    padding-bottom: 12px; margin-bottom: 14px;
-    border-bottom: 3px solid var(--spi-vermelho);
-    img { height: 40px; width: auto; }
-    .rc-impressao-filete { width: 2px; height: 38px; background: #ee2c35; flex: none; }
+    padding-bottom: 14px; margin-bottom: 18px;
+    border-bottom: 3px solid #ee2c35;
+    img { height: 48px; width: auto; }
+    .rc-impressao-filete { width: 2px; height: 44px; background: #ee2c35; flex: none; }
     div { display: flex; flex-direction: column; gap: 2px; }
-    strong { font-size: 11px; font-weight: 700; color: #17202a; letter-spacing: 0.015em; text-transform: uppercase; }
-    span { font-size: 10px; color: #586372; }
+    strong { font-size: 12px; font-weight: 800; color: #17202a; letter-spacing: 0.04em; text-transform: uppercase; }
+    span { font-size: 10.5px; color: #586372; }
   }
 
-  // Seis KPIs em linha única, compactos
-  .rc-cartoes { grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 10px; }
+  // 6 KPIs obrigatoriamente em linha única; faixa sutil de fundo agrupa os indicadores
+  .rc-cartoes {
+    grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 14px;
+    background: #f7f8fa; border-radius: 10px; padding: 10px;
+  }
   .rc-cartao {
-    padding: 8px 10px 0;
-    .rc-cartao-icone { width: 28px; height: 28px; margin-bottom: 4px; app-icone { width: 15px; height: 15px; } }
-    b { font-size: 18px; line-height: 1.1; }
-    .rc-cartao-rotulo { font-size: 11px; }
-    small { font-size: 10px; min-height: 0; }
-    app-minigrafico { height: 16px; margin: 4px -10px 0; }
+    background: #fff; border-radius: 8px;
+    // Na impressão o link não deve parecer link
+    &, &:hover { color: inherit; text-decoration: none; border-color: #e2e6ea; box-shadow: none; }
   }
 
-  // Blocos de gráfico e tabela: menos espaço interno e externo
+  // Seções lado a lado: garante 2 colunas mesmo em larguras comprimidas
+  .rc-linha, .rc-linha-igual { grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+
+  // Cabeçalho dos blocos: linha vermelha à esquerda no lugar do ícone — toque editorial
   .rc-bloco {
-    padding: 10px 14px; gap: 8px;
-    > header { gap: 8px; h2 { font-size: 14px; } small { font-size: 11px; } }
+    padding: 14px 16px; gap: 10px;
+    > header h2 {
+      font-size: 15px; gap: 0; padding-left: 10px;
+      border-left: 3px solid #ee2c35;
+      app-icone { display: none; }
+    }
   }
-  .rc-linha { gap: 10px; margin-bottom: 10px; }
-  .rc-linha-igual { gap: 10px; }
 
-  // Satisfação: anel menor para não desperdiçar coluna
-  .rc-anel { width: 90px; height: 90px; b { font-size: 20px; } small { font-size: 10px; } }
-  .rc-nota { padding: 10px 14px; b { font-size: 22px; } }
+  // Cap de altura dos gráficos: evita que uma equipe grande estoure a 1 página
+  /* stylelint-disable-next-line selector-pseudo-element-no-unknown */
+  :host ::ng-deep .caixa-grafico { max-height: 200px !important; }
 
-  // Quebra de página: blocos não partem ao meio
-  .rc-bloco, .rc-cartao { break-inside: avoid; }
-  .rc-linha { break-inside: avoid; }
+  // Sem quebra de página dentro de cada seção
+  .rc-linha, .rc-linha-igual, .rc-bloco { break-inside: avoid; }
+  .rc-cartao { break-inside: avoid; }
 
-  // Remove interatividade visual na impressão
-  .rc-cartao:hover { border-color: var(--spi-borda); box-shadow: none; }
+  // Remove qualquer estado hover que escape para o papel
   .rc-clicavel:hover { background: transparent; }
-  .rc-cartao { text-decoration: none; }
   a.rc-cartao { color: inherit; }
 }
 

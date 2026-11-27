@@ -94,6 +94,43 @@
   strong { display: block; font-size: 15px; font-weight: 700; color: var(--spi-titulo); }
   small { display: block; margin-top: 2px; font-size: 13px; } }
 
+// Cabeçalho institucional: visível só na impressão
+.rc-cabecalho-impressao { display: none; }
+
+@media print {
+  @page { size: landscape; margin: 10mm 15mm; }
+  :host { display: block; }
+
+  .rc-filtros,
+  .rc-exportar,
+  .fundo-modal,
+  section.modal-portal { display: none !important; }
+
+  // Chips de filtro de janela no bloco de equipe também somem
+  .chips-filtro { display: none !important; }
+
+  .rc-cabecalho-impressao {
+    display: flex; align-items: center; gap: 16px;
+    padding-bottom: 16px; margin-bottom: 20px;
+    border-bottom: 3px solid var(--spi-vermelho);
+    img { height: 50px; width: auto; }
+    .rc-impressao-filete { width: 2px; height: 48px; background: #ee2c35; flex: none; }
+    div { display: flex; flex-direction: column; gap: 2px; }
+    strong { font-size: 13px; font-weight: 700; color: #17202a; letter-spacing: 0.015em; text-transform: uppercase; }
+    span { font-size: 11px; color: #586372; }
+  }
+
+  // Quebra de página: blocos não partem ao meio
+  .rc-bloco, .rc-cartao { break-inside: avoid; }
+  .rc-linha { break-inside: avoid; }
+
+  // Remove interatividade visual na impressão
+  .rc-cartao:hover { border-color: var(--spi-borda); box-shadow: none; }
+  .rc-clicavel:hover { background: transparent; }
+  .rc-cartao { text-decoration: none; }
+  a.rc-cartao { color: inherit; }
+}
+
 // Celular: tudo em uma coluna; filtros ocupam a largura toda
 @media (max-width: 760px) {
   .rc-cartoes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

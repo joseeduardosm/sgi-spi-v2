@@ -54,6 +54,14 @@ function isoSaoPaulo(data: Date): string {
   styleUrl: './relatorios-chamados.component.scss',
   template: `
     <div class="modulo-chamados relatorios-chamados">
+      <div class="rc-cabecalho-impressao" aria-hidden="true">
+        <img src="assets/imagens/4-vertical-slogan.png" alt="Governo do Estado de São Paulo" />
+        <span class="rc-impressao-filete"></span>
+        <div>
+          <strong>Secretaria de Parcerias em Investimentos</strong>
+          <span>Relatório Executivo de Chamados · {{ r()?.area ?? '' }}</span>
+        </div>
+      </div>
       <app-cabecalho-chamados titulo="Relatórios" [descricao]="'Acompanhe o desempenho de ' + (r()?.area ?? 'seu setor') + ' no período selecionado.'" />
 
       <!-- Filtros: período sempre; setor só para quem tem Controle total ou lidera um setor com setores abaixo -->
@@ -436,11 +444,14 @@ export class RelatoriosChamadosComponent implements OnInit {
 
   protected exportar(): void {
     const x = this.exportacao;
+    if (x.formato === 'executivo') {
+      this.exportando.set(false);
+      // Aguarda o modal fechar (animação) antes de acionar a impressão do navegador
+      setTimeout(() => window.print(), 250);
+      return;
+    }
     this.gerando.set(true);
-    const chamada = x.formato === 'executivo'
-      ? this.api.relatorioExecutivo(x.de, x.ate, x.setorId)
-      : this.api.exportarRelatorio(x.de, x.ate, x.setorId, x.comSolucao, x.formato as 'pdf' | 'xlsx');
-    chamada.subscribe({
+    this.api.exportarRelatorio(x.de, x.ate, x.setorId, x.comSolucao, x.formato as 'pdf' | 'xlsx').subscribe({
       next: () => { this.gerando.set(false); this.exportando.set(false); },
       error: (e) => { this.gerando.set(false); this.dialogos.mostrarErro(e, 'Não foi possível gerar o relatório'); },
     });

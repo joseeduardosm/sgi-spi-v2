@@ -3,6 +3,7 @@
 // (cards com borda, como o card do DESIGN.md) e linha do tempo `.linha-do-tempo` de Tarefas. Só tokens `--spi-*`, nunca hex.
 
 .modulo-chamados {
+  container-type: inline-size;
   // Catálogo de categorias (abertura): cartões de indicador clicáveis, um por categoria do nível atual
   .catalogo-chamados {
     display: grid;
@@ -195,6 +196,14 @@
     small { padding-left: 24px; color: var(--spi-apagado); font-size: var(--spi-texto-legenda); }
   }
   .aprovacao-chamado { display: grid; gap: var(--spi-espaco-8); padding-bottom: var(--spi-espaco-12); border-bottom: 1px solid var(--spi-borda); p { margin: 0; font-size: var(--spi-texto-compacto); } small { color: var(--spi-apagado); } }
+  .rodape-marcadores { display: flex; flex-wrap: wrap; gap: var(--spi-espaco-6); padding-top: var(--spi-espaco-8); border-top: 1px solid var(--spi-borda); }
+  .fileira-cards-compactos { display: flex; flex-wrap: wrap; gap: var(--spi-espaco-12); }
+  .card-compacto {
+    display: grid; gap: var(--spi-espaco-8); padding: var(--spi-espaco-12) var(--spi-espaco-16);
+    border: 1px solid var(--spi-borda); border-radius: var(--spi-raio-g); background: var(--spi-superficie); min-width: 180px;
+    > h3 { margin: 0; color: var(--spi-titulo); font-size: var(--spi-texto-compacto); font-weight: 700; }
+    .linha-caixa { margin: 0; }
+  }
   .item-copia { display: inline-flex; align-items: center; gap: var(--spi-espaco-8); }
   .estado-vazio-chamado { margin: 0; color: var(--spi-apagado); font-size: var(--spi-texto-compacto); }
   .composicao-chamado { display: grid; gap: var(--spi-espaco-12); padding-top: var(--spi-espaco-12); border-top: 1px solid var(--spi-borda); }
@@ -205,7 +214,9 @@
   // O atalho principal do cabeçalho não muda de cor quando a pessoa já está na tela dele (o texto sumia no vermelho)
   .cabecalho-modulo nav a.acao-primaria.ativo { color: #fff; background: var(--spi-vermelho); border-color: var(--spi-vermelho); }
 
-  @media (max-width: 1100px) {
+  // Container query: o colapso do detalhe depende da largura real do módulo (não da viewport),
+  // evitando que a segunda coluna desapareça em monitores com escala do sistema elevada (ex.: 125%)
+  @container (max-width: 900px) {
     // Uma coluna: os dados do chamado (situação, prazos, pessoas) sobem para antes da conversa
     .detalhe-chamado { grid-template-columns: minmax(0, 1fr); }
     // Situação e prazos sobem para antes da conversa; pessoas e classificação ficam depois dela
@@ -280,3 +291,27 @@
 /* Nome de cada serviço (Rede, E-mail...) acima dos seus quatro campos; a linha separa um serviço do outro */
 .modulo-chamados .grade-formulario .subtitulo-servico-rh { margin: 4px 0 8px; padding-top: 12px; border-top: 1px solid var(--spi-borda);
   font-size: var(--spi-texto-corpo); font-weight: 600; }
+
+/* Impressão do relatório executivo de chamados: esconde o chrome do portal, mantém só o conteúdo */
+@media print {
+  body:has(app-relatorios-chamados) {
+    .portal-barra-topo,
+    app-barra-lateral,
+    .portal-rodape,
+    .link-pular,
+    .faixa-homologacao,
+    .faixa-personificacao,
+    .app-barra-progresso,
+    app-barra-progresso,
+    app-janela-notificacao,
+    app-janela-boas-vindas,
+    app-aviso-notificacoes-navegador,
+    app-botao-melhorias,
+    app-dialogos,
+    app-paleta-comandos { display: none !important; }
+
+    .portal { display: block !important; }
+    .portal-coluna { display: block !important; padding: 0 !important; }
+    .portal-conteudo { width: 100% !important; max-width: none !important; padding: 0 !important; }
+  }
+}

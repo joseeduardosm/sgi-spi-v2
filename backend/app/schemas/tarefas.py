@@ -11,9 +11,9 @@ from pydantic import BaseModel, Field, field_validator
 from app.schemas.sla import SlaItem
 from app.services.tarefas.descricao import sanitizar_descricao
 
-StatusTarefa = Literal["a_fazer", "em_andamento", "em_validacao", "concluida"]
+StatusTarefa = Literal["a_fazer", "em_aprovacao", "em_andamento", "atrasado", "em_validacao", "concluida"]
 PrioridadeTarefa = Literal["baixa", "normal", "alta", "critica"]
-AcaoPipeline = Literal["iniciar", "pausar", "entregar", "validar", "devolver", "concluir", "reabrir"]
+AcaoPipeline = Literal["iniciar", "solicitar_aprovacao", "cancelar_aprovacao", "pausar", "pausar_atrasado", "entregar", "entregar_atrasado", "validar", "devolver", "concluir", "reabrir"]
 
 
 def _aparar(valor: str) -> str:
@@ -206,7 +206,7 @@ class NovaTarefa(BaseModel):
     titulo: str = Field(..., min_length=1, max_length=200)
     descricao: str = Field("", max_length=100000, description="HTML do editor rico (sanitizado no servidor) ou texto simples.")
     _descricao = field_validator("descricao")(lambda cls, v: sanitizar_descricao(v))
-    prazo: datetime
+    prazo: datetime | None = None
     prioridade: PrioridadeTarefa = "normal"
     equipe_id: uuid.UUID | None = None
     responsaveis_ids: list[int] = Field(default_factory=list, max_length=50, description="Um ou mais responsáveis, todos com os mesmos poderes; o primeiro é o principal. Vazio: quem cadastra.")
@@ -540,7 +540,7 @@ class DesempenhoEquipe(BaseModel):
     status_atual: "AtualizacaoStatusLeitura | None" = Field(None, description="Última atualização de status publicada pela liderança.")
 
 
-CategoriaEstagio = Literal["a_fazer", "em_andamento", "em_validacao", "concluida"]
+CategoriaEstagio = Literal["a_fazer", "em_aprovacao", "em_andamento", "atrasado", "em_validacao", "concluida"]
 
 
 class EstagioLeitura(BaseModel):
@@ -561,7 +561,7 @@ class GravacaoEstagio(BaseModel):
 
 
 class GravacaoEstagios(BaseModel):
-    estagios: list[GravacaoEstagio] = Field(..., min_length=4, max_length=20, description="Lista completa, na ordem das colunas.")
+    estagios: list[GravacaoEstagio] = Field(..., min_length=0, max_length=20, description="Lista completa, na ordem das colunas. Vazia = quadro usa as colunas padrão do pipeline.")
 
 
 class MudancaEstagio(BaseModel):

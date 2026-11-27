@@ -50,11 +50,12 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.banco import Base, agora_utc
 
 FREQUENCIAS_RECORRENCIA = ("diaria", "semanal", "mensal", "anual")
-STATUS_TAREFA = ("a_fazer", "em_andamento", "em_validacao", "concluida")
+STATUS_TAREFA = ("a_fazer", "em_aprovacao", "em_andamento", "atrasado", "em_validacao", "concluida")
 PRIORIDADES_TAREFA = ("baixa", "normal", "alta", "critica")
 TIPOS_EVENTO_TAREFA = (
     "criada", "editada", "status", "entregue", "validada", "devolvida", "reaberta", "prazo", "transferida",
     "comentario", "participantes", "marcadores", "checklist", "removido", "escalonada", "atividade", "contrato",
+    "rdm",
 )
 SITUACOES_STATUS_EQUIPE = ("no_prazo", "em_risco", "atrasado", "em_espera", "concluido")
 TIPOS_ATIVIDADE = ("fazer", "ligar", "email", "reuniao", "revisar", "enviar_documento")
@@ -119,15 +120,16 @@ class Tarefa(Base):
     equipe_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tarefas_equipes.id", ondelete="SET NULL"), index=True)
     criado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
     responsavel_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
-    prazo: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    prazo: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Prazo definido na criação: mostra quanto a tarefa foi prorrogada
-    prazo_original: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    prazo_original: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     prioridade: Mapped[str] = mapped_column(String(10), default="normal")
     status: Mapped[str] = mapped_column(String(15), default="a_fazer")
     # Ordem manual (arrastar na lista); menor aparece antes
     ordem: Mapped[int] = mapped_column(Integer, default=0)
     # Datas de cada etapa do pipeline e tempo acumulado em andamento (segundos)
     iniciada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    em_aprovacao_desde: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     em_andamento_desde: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     segundos_em_andamento: Mapped[int] = mapped_column(BigInteger, default=0)
     entregue_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

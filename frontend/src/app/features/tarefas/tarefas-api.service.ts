@@ -84,7 +84,7 @@ export class TarefasApiService {
 
   /** Cria uma tarefa (com regra de recorrência opcional) sem anexos, em JSON. */
   criar(dados: {
-    titulo: string; descricao: string; prazo: string; prioridade: PrioridadeTarefa; equipe_id: string | null;
+    titulo: string; descricao: string; prazo: string | null; prioridade: PrioridadeTarefa; equipe_id: string | null;
     responsaveis_ids: number[]; marcadores_ids: string[]; recorrencia?: RegraRecorrencia | null;
   }): Observable<TarefaDetalhe> {
     return this.http.post<TarefaDetalhe>(this.base, dados);
@@ -92,7 +92,7 @@ export class TarefasApiService {
 
   /** Cria a tarefa já com anexos (até 5), em `multipart`: os arquivos ficam no evento "Tarefa criada". */
   criarComAnexos(dados: {
-    titulo: string; descricao: string; prazo: string; prioridade: PrioridadeTarefa; equipe_id: string | null;
+    titulo: string; descricao: string; prazo: string | null; prioridade: PrioridadeTarefa; equipe_id: string | null;
     responsaveis_ids: number[]; marcadores_ids: string[]; recorrencia?: RegraRecorrencia | null;
   }, arquivos: File[]): Observable<TarefaDetalhe> {
     const corpo = new FormData();

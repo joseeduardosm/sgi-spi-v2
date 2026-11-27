@@ -62,14 +62,18 @@ export function paraCampo(d: Date): string {
                 <option value="">Sem equipe (tarefa pessoal, sem validação)</option>
                 @for (e of equipes(); track e.id) { <option [value]="e.id">{{ e.nome }}</option> }
               </select></div>
-            <div><label for="nt-prioridade">Prioridade</label>
-              <select id="nt-prioridade" name="prioridade" [(ngModel)]="prioridade">
-                @for (p of prioridades; track p) { <option [value]="p">{{ rotulosPrioridade[p] }}</option> }
-              </select></div>
-            <div><label for="nt-prazo">Prazo *</label>
-              <input id="nt-prazo" name="prazo" type="datetime-local" required [(ngModel)]="prazo" /></div>
+            @if (!equipeId() || equipeLiderada()) {
+              <div><label for="nt-prioridade">Prioridade</label>
+                <select id="nt-prioridade" name="prioridade" [(ngModel)]="prioridade">
+                  @for (p of prioridades; track p) { <option [value]="p">{{ rotulosPrioridade[p] }}</option> }
+                </select></div>
+              <div><label for="nt-prazo">Prazo{{ !equipeId() ? ' *' : '' }}</label>
+                <input id="nt-prazo" name="prazo" type="datetime-local" [required]="!equipeId()" [(ngModel)]="prazo" /></div>
+            }
           </div>
-          <app-seletor-recorrencia [prazo]="prazo" [regra]="recorrencia()" (regraChange)="recorrencia.set($event)" />
+          @if (!equipeId() || equipeLiderada()) {
+            <app-seletor-recorrencia [prazo]="prazo" [regra]="recorrencia()" (regraChange)="recorrencia.set($event)" />
+          }
         </section>
 
         <!-- 3. Quem faz -->
@@ -125,7 +129,7 @@ export function paraCampo(d: Date): string {
 
         <div class="acoes-formulario acoes-fixas">
           <a class="acao-secundaria" routerLink="/tarefas">Cancelar</a>
-          <button [class.carregando]="salvando()" type="submit" class="acao-primaria" [disabled]="!titulo.trim() || !prazo || salvando()">Criar tarefa</button>
+          <button [class.carregando]="salvando()" type="submit" class="acao-primaria" [disabled]="!titulo.trim() || (!prazo && !equipeId()) || salvando()">Criar tarefa</button>
         </div>
       </div>
     </form>
@@ -153,7 +157,7 @@ export class NovaTarefaComponent implements OnInit {
   protected titulo = '';
   protected descricao = '';
   protected prioridade: PrioridadeTarefa = 'normal';
-  protected prazo = prazoPadrao();
+  protected prazo = '';
   protected responsaveis: OpcaoUsuario[] = [];
   protected readonly equipes = signal<Equipe[]>([]);
   protected readonly equipeId = signal('');
@@ -236,7 +240,7 @@ export class NovaTarefaComponent implements OnInit {
     const responsaveis = equipe ? this.responsaveisIds() : this.responsaveis.map((p) => p.id);
     this.salvando.set(true);
     const dados = {
-      titulo: this.titulo.trim(), descricao: this.descricao, prazo: new Date(this.prazo).toISOString(), prioridade: this.prioridade,
+      titulo: this.titulo.trim(), descricao: this.descricao, prazo: this.prazo ? new Date(this.prazo).toISOString() : null, prioridade: this.prioridade,
       equipe_id: equipe, responsaveis_ids: responsaveis, marcadores_ids: this.marcadores().map((m) => m.id), recorrencia: this.recorrencia(),
     };
     const chamada = this.arquivos().length ? this.api.criarComAnexos(dados, this.arquivos()) : this.api.criar(dados);

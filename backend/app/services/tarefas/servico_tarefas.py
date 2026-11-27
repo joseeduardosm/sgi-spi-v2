@@ -45,11 +45,15 @@ from app.services import servico_anexos, notificacoes
 from app.services.tarefas import paleta
 from app.services.servico_auditoria import auditar
 
-ROTULOS_STATUS = {"a_fazer": "A fazer", "em_andamento": "Em andamento", "em_validacao": "Em validação", "concluida": "Concluída"}
+ROTULOS_STATUS = {
+    "a_fazer": "Não iniciado", "em_aprovacao": "Em aprovação",
+    "em_andamento": "Em andamento", "atrasado": "Atrasado",
+    "em_validacao": "Em validação", "concluida": "Concluída",
+}
 ROTULOS_PRIORIDADE = {"baixa": "Baixa", "normal": "Normal", "alta": "Alta", "critica": "Crítica"}
 PESOS = {"baixa": 1, "normal": 3, "alta": 5, "critica": 8}
 FUSO_LOCAL = ZoneInfo("America/Sao_Paulo")
-OPERACIONAIS = ("a_fazer", "em_andamento")
+OPERACIONAIS = ("a_fazer", "em_aprovacao", "em_andamento", "atrasado")
 MAXIMO_ANEXOS = 5
 # Quantas tarefas recentes da equipe entram na conta dos marcadores "mais usados"
 MARCADORES_JANELA_USO = 1000
@@ -152,18 +156,44 @@ def acoes(sessao: Session, usuario: Usuario, tarefa: Tarefa) -> list[str]:
         lista += ["editar", "prazo", "transferir"]
     if editor:
         lista.append("comentar")
-    if executor and s == "a_fazer":
-        lista.append("iniciar")
-    # RDM (Requisição de Mudança): só em tarefa com equipe; com a RDM pendente, a validação vira aprovar/reprovar a RDM
+
     from app.services.tarefas import servico_rdm
 
-    rdm = servico_rdm.da_tarefa(sessao, tarefa) if tarefa.equipe is not None and s in ("em_andamento", "em_validacao") else None
+    # Tarefa sem equipe: iniciar direto (fluxo pessoal)
+    if executor and s == "a_fazer" and tarefa.equipe is None:
+        lista.append("iniciar")
+    # Tarefa com equipe: solicitar aprovação via RDM
+    if executor and s == "a_fazer" and tarefa.equipe is not None:
+        lista.append("solicitar_aprovacao")
+
+    # Em aprovação: executor pode preencher/enviar RDM e cancelar; liderança pode decidir
+    if s == "em_aprovacao":
+        rdm_ap = servico_rdm.da_tarefa(sessao, tarefa)
+        if executor:
+            # pode preencher e reenviar RDM (gerar_rdm abre o formulário já preenchido)
+            if rdm_ap is None or rdm_ap.situacao in ("rascunho", "reprovada"):
+                lista.append("gerar_rdm")
+            lista.append("cancelar_aprovacao")
+        if lider and rdm_ap is not None and rdm_ap.situacao == "pendente":
+            lista += ["aprovar_rdm", "reprovar_rdm"]
+
+    # Em andamento: entregar e pausar; gerar_rdm só para tarefa sem equipe (backward compat)
     if executor and s == "em_andamento":
         lista += ["pausar", "entregar"]
-        if tarefa.equipe is not None and (rdm is None or rdm.situacao in ("rascunho", "reprovada")):
-            lista.append("gerar_rdm")
+        if tarefa.equipe is None:
+            rdm_and = servico_rdm.da_tarefa(sessao, tarefa)
+            if rdm_and is None or rdm_and.situacao in ("rascunho", "reprovada"):
+                lista.append("gerar_rdm")
+
+    # Atrasado: mesmas saídas de em_andamento (ações com nome próprio, mapeadas no pipeline)
+    if executor and s == "atrasado":
+        lista += ["pausar_atrasado", "entregar_atrasado"]
+
+    # Em validação: liderança valida/devolve; com RDM pendente, aprova/reprova a RDM
     if lider and s == "em_validacao":
-        lista += ["aprovar_rdm", "reprovar_rdm"] if rdm is not None and rdm.situacao == "pendente" else ["validar", "devolver"]
+        rdm_val = servico_rdm.da_tarefa(sessao, tarefa)
+        lista += ["aprovar_rdm", "reprovar_rdm"] if rdm_val is not None and rdm_val.situacao == "pendente" else ["validar", "devolver"]
+
     if lider and s in OPERACIONAIS:
         lista.append("concluir")
     if lider and s == "concluida":
@@ -243,7 +273,7 @@ def _rotulo(tarefa: Tarefa) -> str:
 class DadosTarefa:
     titulo: str
     descricao: str
-    prazo: datetime
+    prazo: datetime | None = None
     prioridade: str = "normal"
     equipe_id: uuid.UUID | None = None
     # Responsáveis: o primeiro é o principal; vazio = quem cadastra
@@ -293,6 +323,8 @@ def criar(sessao: Session, autor: Usuario, dados: DadosTarefa, arquivos: list[tu
         raise ErroTarefa("Equipe inexistente ou inativa.")
     if equipe is not None and not autor.superusuario:
         _exigir(autor.id in membros(equipe) or autor.id in lideranca(sessao, equipe), "Só membros e liderança da equipe cadastram tarefas nela.")
+        if autor.id not in lideranca(sessao, equipe):
+            dados.prioridade = "normal"
     responsavel = dados.responsaveis_ids[0] if dados.responsaveis_ids else autor.id
     pessoas = {responsavel, *dados.responsaveis_ids}
     _conferir_pessoas(sessao, autor, equipe, pessoas)
@@ -309,7 +341,7 @@ def criar(sessao: Session, autor: Usuario, dados: DadosTarefa, arquivos: list[tu
     tarefa.marcadores = _marcadores(sessao, equipe, dados.marcadores_ids)
     sessao.add(tarefa)
     sessao.flush()
-    evento = _evento(sessao, tarefa, "criada", autor, "Tarefa criada pela recorrência" if dados.automatica else "Tarefa criada", prazo=dados.prazo.isoformat(), responsavel=_nome(sessao.get(Usuario, responsavel)))
+    evento = _evento(sessao, tarefa, "criada", autor, "Tarefa criada pela recorrência" if dados.automatica else "Tarefa criada", prazo=dados.prazo.isoformat() if dados.prazo else None, responsavel=_nome(sessao.get(Usuario, responsavel)))
     if arquivos:
         sessao.flush()
         try:
@@ -321,8 +353,9 @@ def criar(sessao: Session, autor: Usuario, dados: DadosTarefa, arquivos: list[tu
             raise ErroTarefa(str(erro)) from erro
     anexos_txt = f" Ela já tem {len(arquivos)} arquivo(s) anexado(s)." if arquivos else ""
     quem = "A recorrência criada por " + _nome(autor) + " gerou para você" if dados.automatica else f"{_nome(autor)} atribuiu a você"
+    prazo_txt = f", com prazo em {_data_hora(dados.prazo)}" if dados.prazo else " (prazo a definir)"
     _avisar(sessao, pessoas, f"Nova tarefa: {_rotulo(tarefa)}",
-            f"{quem} a tarefa {_rotulo(tarefa)}, com prazo em {_data_hora(dados.prazo)} "
+            f"{quem} a tarefa {_rotulo(tarefa)}{prazo_txt} "
             f"(prioridade {ROTULOS_PRIORIDADE[dados.prioridade].lower()}).{anexos_txt}", tarefa, f"tarefa-criada:{tarefa.id}",
             autor=None if dados.automatica else autor, evento="tarefas.atribuida")
     auditar(sessao, autor.login, "tarefas.criar", _rotulo(tarefa), autor_id=autor.id, alvo_tipo="tarefa", alvo_id=tarefa.id)
@@ -364,6 +397,8 @@ def editar(sessao: Session, autor: Usuario, tarefa: Tarefa, titulo: str, descric
     _versao(tarefa, versao)
     if tarefa.controlada_externamente and (titulo != tarefa.titulo or descricao != tarefa.descricao):
         exigir_nao_controlada(tarefa, "alterar o título ou a descrição")
+    if tarefa.equipe_id and not autor.superusuario and autor.id not in lideranca(sessao, tarefa.equipe):
+        prioridade = tarefa.prioridade
     if not responsaveis_ids:
         raise ErroTarefa("A tarefa precisa de ao menos um responsável.")
     novos = set(responsaveis_ids)
@@ -412,13 +447,22 @@ def alterar_prazo(sessao: Session, autor: Usuario, tarefa: Tarefa, novo: datetim
     if not justificativa.strip():
         raise ErroTarefa("Informe a justificativa da mudança de prazo.")
     anterior = tarefa.prazo
-    if _comparavel(anterior) == _comparavel(novo):
+    if anterior is not None and _comparavel(anterior) == _comparavel(novo):
         raise ErroTarefa("O novo prazo é igual ao atual.")
     tarefa.prazo, tarefa.versao = novo, tarefa.versao + 1
-    _evento(sessao, tarefa, "prazo", autor, "Prazo alterado", justificativa.strip(), de=anterior.isoformat(), para=novo.isoformat())
-    _avisar(sessao, envolvidos(tarefa), f"Prazo alterado: {_rotulo(tarefa)}",
-            f"{_nome(autor)} alterou o prazo de {_data_hora(anterior)} para {_data_hora(novo)}.\n\nJustificativa: {justificativa.strip()}",
+    _evento(sessao, tarefa, "prazo", autor, "Prazo alterado", justificativa.strip(), de=anterior.isoformat() if anterior else None, para=novo.isoformat())
+    corpo_aviso = (f"{_nome(autor)} alterou o prazo de {_data_hora(anterior)} para {_data_hora(novo)}." if anterior
+                   else f"{_nome(autor)} definiu o prazo para {_data_hora(novo)}.") + f"\n\nJustificativa: {justificativa.strip()}"
+    _avisar(sessao, envolvidos(tarefa), f"Prazo alterado: {_rotulo(tarefa)}", corpo_aviso,
             tarefa, f"tarefa-prazo:{tarefa.id}:{tarefa.versao}", autor=autor, evento="tarefas.prazo_alterado")
+    # Tarefa atrasada com novo prazo no futuro (ou hoje) volta automaticamente para Em andamento
+    if tarefa.status == "atrasado":
+        agora = agora_utc()
+        novo_local = _comparavel(novo).astimezone(FUSO_LOCAL).date()
+        if novo_local >= agora.astimezone(FUSO_LOCAL).date():
+            tarefa.status, tarefa.versao = "em_andamento", tarefa.versao + 1
+            tarefa.estagio_id = estagio_da_categoria(sessao, tarefa.equipe_id, "em_andamento")
+            _evento(sessao, tarefa, "status", autor, "Tarefa voltou para Em andamento (prazo prorrogado)", "", de="atrasado", para="em_andamento")
     sessao.commit()
     return tarefa
 
@@ -428,9 +472,13 @@ def alterar_prazo(sessao: Session, autor: Usuario, tarefa: Tarefa, novo: datetim
 # ---------------------------------------------------------------------------------------------
 
 ACOES_PIPELINE = {
-    "iniciar": ("a_fazer", "em_andamento"),
+    "iniciar": ("a_fazer", "em_andamento"),                        # tarefa pessoal (sem equipe)
+    "solicitar_aprovacao": ("a_fazer", "em_aprovacao"),             # tarefa com equipe: entra na fila de aprovação
+    "cancelar_aprovacao": ("em_aprovacao", "a_fazer"),              # volta para A fazer sem motivo
     "pausar": ("em_andamento", "a_fazer"),
     "entregar": ("em_andamento", "em_validacao"),
+    "entregar_atrasado": ("atrasado", "em_validacao"),              # entrega da coluna Atrasado
+    "pausar_atrasado": ("atrasado", "a_fazer"),                     # volta ao início da coluna Atrasado
     "validar": ("em_validacao", "concluida"),
     "devolver": ("em_validacao", "em_andamento"),
     "concluir": (None, "concluida"),
@@ -541,12 +589,19 @@ def mover(sessao: Session, autor: Usuario, tarefa: Tarefa, acao: str, texto: str
     if acao == "entregar" and tarefa.equipe is None:
         para = "concluida"
     # Dependências: tarefa bloqueada não inicia. As subtarefas têm andamento próprio: a mãe se move livremente e cada subtarefa só registra o fato
-    if acao == "iniciar" and (bloqueio := bloqueadoras_abertas(sessao, tarefa)):
+    if acao in ("iniciar", "solicitar_aprovacao") and (bloqueio := bloqueadoras_abertas(sessao, tarefa)):
         raise ErroTarefa(f"Esta tarefa está bloqueada: conclua antes {_numeros(bloqueio)}.")
     agora = agora_utc()
+    # Contabiliza o tempo em andamento (inclui tarefas vindas de "atrasado", que ainda carregam em_andamento_desde)
     if tarefa.em_andamento_desde is not None:
         tarefa.segundos_em_andamento += max(0, int((agora - _comparavel(tarefa.em_andamento_desde)).total_seconds()))
         tarefa.em_andamento_desde = None
+    # Registra quando entrou/saiu de "em aprovação" (mede tempo de espera)
+    if de == "em_aprovacao":
+        tarefa.em_aprovacao_desde = None
+    if para == "em_aprovacao":
+        tarefa.em_aprovacao_desde = agora
+        tarefa.iniciada_em = tarefa.iniciada_em or agora
     if para == "em_andamento":
         tarefa.em_andamento_desde = agora
         tarefa.iniciada_em = tarefa.iniciada_em or agora
@@ -560,10 +615,18 @@ def mover(sessao: Session, autor: Usuario, tarefa: Tarefa, acao: str, texto: str
     from app.services.tarefas import servico_rdm
 
     servico_rdm.ao_mudar_status(sessao, tarefa, para)
-    tipo = {"entregar": "entregue", "validar": "validada", "devolver": "devolvida", "reabrir": "reaberta"}.get(acao, "status")
+    tipo = {"entregar": "entregue", "entregar_atrasado": "entregue", "validar": "validada", "devolver": "devolvida", "reabrir": "reaberta"}.get(acao, "status")
     titulos = {
-        "iniciar": "Tarefa iniciada", "pausar": "Tarefa voltou para A fazer", "entregar": "Entregue para validação",
-        "validar": "Entrega validada: tarefa concluída", "devolver": "Entrega devolvida", "concluir": "Tarefa concluída pela liderança",
+        "iniciar": "Tarefa iniciada",
+        "solicitar_aprovacao": "Enviada para aprovação (RDM obrigatória)",
+        "cancelar_aprovacao": "Aprovação cancelada: voltou para A fazer",
+        "pausar": "Tarefa voltou para A fazer",
+        "pausar_atrasado": "Tarefa voltou para A fazer",
+        "entregar": "Entregue para validação",
+        "entregar_atrasado": "Entregue para validação",
+        "validar": "Entrega validada: tarefa concluída",
+        "devolver": "Entrega devolvida",
+        "concluir": "Tarefa concluída pela liderança",
         "reabrir": "Tarefa reaberta",
     }
     if acao == "entregar" and para == "concluida":
@@ -604,7 +667,17 @@ def _avisos_pipeline(sessao: Session, autor: Usuario, tarefa: Tarefa, acao: str,
     executores = envolvidos(tarefa)
     lideres = lideranca(sessao, tarefa.equipe) if tarefa.equipe else ({tarefa.criado_por_id} - {None})
     prefixo_validacao = f"tarefa-validacao:{tarefa.id}:"
-    if acao == "entregar" and para == "em_validacao":
+    prefixo_aprovacao = f"tarefa-aprovacao:{tarefa.id}:"
+    # Tarefa enviada para aprovação: liderança precisa analisar a RDM
+    if acao == "solicitar_aprovacao":
+        _avisar(sessao, lideres, f"RDM aguardando aprovação: {_rotulo(tarefa)}",
+                f"{_nome(autor)} solicitou aprovação para a tarefa {_rotulo(tarefa)}. Preencha a RDM e encaminhe para revisão.",
+                tarefa, f"{prefixo_aprovacao}{tarefa.versao}", autor=autor, categoria="pendencia", prioridade="alta", evento="tarefas.aguardando_validacao")
+        return
+    # Cancelar aprovação ou aprovação concedida: encerra os avisos de aprovação pendente
+    if acao == "cancelar_aprovacao" or para == "em_andamento":
+        notificacoes.encerrar(sessao, prefixo=prefixo_aprovacao)
+    if acao in ("entregar", "entregar_atrasado") and para == "em_validacao":
         _avisar(sessao, lideres, f"Aguardando validação: {_rotulo(tarefa)}",
                 f"{_nome(autor)} entregou a tarefa {_rotulo(tarefa)} para validação." + (f"\n\nComentário: {texto}" if texto else ""),
                 tarefa, f"{prefixo_validacao}{tarefa.versao}", autor=autor, categoria="pendencia", prioridade="alta", evento="tarefas.aguardando_validacao")
@@ -655,14 +728,15 @@ def transferir(sessao: Session, autor: Usuario, tarefa: Tarefa, para_id: int, ju
         depois = envolvidos(tarefa)
         propagar_responsaveis(sessao, tarefa, depois - antes_transferencia, antes_transferencia - depois)
     prazo_anterior = tarefa.prazo
-    if novo_prazo is not None and _comparavel(novo_prazo) != _comparavel(tarefa.prazo):
+    if novo_prazo is not None and (tarefa.prazo is None or _comparavel(novo_prazo) != _comparavel(tarefa.prazo)):
         tarefa.prazo = novo_prazo
     tarefa.versao += 1
     _evento(sessao, tarefa, "transferida", autor, f"Transferida de {_nome(anterior)} para {_nome(destino)}", justificativa.strip(),
-            de=_nome(anterior), para=_nome(destino), prazo_de=prazo_anterior.isoformat() if tarefa.prazo != prazo_anterior else None,
-            prazo_para=tarefa.prazo.isoformat() if tarefa.prazo != prazo_anterior else None)
+            de=_nome(anterior), para=_nome(destino), prazo_de=prazo_anterior.isoformat() if prazo_anterior and tarefa.prazo != prazo_anterior else None,
+            prazo_para=tarefa.prazo.isoformat() if tarefa.prazo and tarefa.prazo != prazo_anterior else None)
+    prazo_aviso = f" (prazo {_data_hora(tarefa.prazo)})" if tarefa.prazo else ""
     _avisar(sessao, {destino.id}, f"Tarefa transferida para você: {_rotulo(tarefa)}",
-            f"{_nome(autor)} transferiu a você a tarefa {_rotulo(tarefa)} (prazo {_data_hora(tarefa.prazo)}).\n\nJustificativa: {justificativa.strip()}",
+            f"{_nome(autor)} transferiu a você a tarefa {_rotulo(tarefa)}{prazo_aviso}.\n\nJustificativa: {justificativa.strip()}",
             tarefa, f"tarefa-transferida:{tarefa.id}:{tarefa.versao}", autor=autor, evento="tarefas.atribuida")
     sessao.commit()
     return tarefa
@@ -782,6 +856,8 @@ def carga(tarefa: Tarefa, agora: datetime) -> float:
     # Tarefas controladas por outro módulo (medem trabalho de contratos) não pesam na carga da pessoa
     if tarefa.status not in OPERACIONAIS or tarefa.controlada_externamente:
         return 0.0
+    if tarefa.prazo is None:
+        return PESOS[tarefa.prioridade]
     dias = (_comparavel(tarefa.prazo) - agora).total_seconds() / 86400
     urgencia = 4 if dias < 0 else 3 if dias < 3 else 2 if dias <= 7 else 1.5 if dias <= 15 else 1
     return PESOS[tarefa.prioridade] * urgencia
@@ -888,7 +964,7 @@ def da_pessoa(sessao: Session, usuario: Usuario, pessoa: Usuario) -> list[Tarefa
 
 def carga_das_pessoas(sessao: Session, ids: set[int], agora: datetime) -> dict[int, dict]:
     """Carga e contagens por pessoa (seletor de responsável e visão da liderança)."""
-    resultado = {i: {"carga": 0.0, "a_fazer": 0, "em_andamento": 0, "atrasadas": 0} for i in ids}
+    resultado = {i: {"carga": 0.0, "a_fazer": 0, "em_aprovacao": 0, "em_andamento": 0, "atrasado": 0, "atrasadas": 0} for i in ids}
     if not ids:
         return resultado
     linhas = sessao.execute(select(ResponsavelTarefa.usuario_id, Tarefa).join(Tarefa, Tarefa.id == ResponsavelTarefa.tarefa_id)
@@ -897,7 +973,7 @@ def carga_das_pessoas(sessao: Session, ids: set[int], agora: datetime) -> dict[i
         r = resultado[usuario_id]
         r["carga"] += carga(tarefa, agora)
         r[tarefa.status] += 1
-        r["atrasadas"] += int(_comparavel(tarefa.prazo) < agora)
+        r["atrasadas"] += int(tarefa.prazo is not None and _comparavel(tarefa.prazo) < agora)
     for r in resultado.values():
         r["carga"] = round(r["carga"], 1)
         r["faixa"] = faixa(r["carga"])
@@ -956,12 +1032,31 @@ def _enviar_memoriais(sessao: Session, memorial: dict[int, list[tuple[Tarefa, in
     return enviados
 
 
+def marcar_atrasadas(sessao: Session, dia: date) -> int:
+    """Transição automática: Em andamento + prazo vencido → Atrasado (sem commit; chame antes de lembrar)."""
+    agora = agora_utc()
+    marcadas = 0
+    for tarefa in sessao.scalars(select(Tarefa).where(Tarefa.status == "em_andamento")):
+        if tarefa.prazo is None:
+            continue
+        prazo = _comparavel(tarefa.prazo).astimezone(FUSO_LOCAL).date()
+        if prazo < dia:
+            tarefa.status, tarefa.versao = "atrasado", tarefa.versao + 1
+            tarefa.estagio_id = estagio_da_categoria(sessao, tarefa.equipe_id, "atrasado")
+            _evento(sessao, tarefa, "status", None, "Tarefa marcada como atrasada (prazo vencido)", "", de="em_andamento", para="atrasado")
+            marcadas += 1
+    return marcadas
+
+
 def lembrar(sessao: Session, dia: date) -> dict[str, int]:
-    """Vence amanhã e atrasadas → envolvidos; validação parada há 2+ dias → liderança (janela que não bloqueia)."""
+    """Marca em_andamento com prazo vencido como atrasado, envia lembretes de prazo e verifica validações paradas."""
     agora = agora_utc()
     memorial: dict[int, list[tuple[Tarefa, int]]] = {}  # líder → tarefas atrasadas escalonadas para ele (um aviso por dia)
-    contagem = {"vencem_amanha": 0, "atrasadas": 0, "validacao_parada": 0, "escalonadas": 0, "tarefas_escalonadas": 0}
+    contagem = {"vencem_amanha": 0, "atrasadas": 0, "validacao_parada": 0, "escalonadas": 0, "tarefas_escalonadas": 0,
+                "marcadas_atrasadas": marcar_atrasadas(sessao, dia)}
     for tarefa in sessao.scalars(select(Tarefa).where(Tarefa.status.in_(OPERACIONAIS))):
+        if tarefa.prazo is None:
+            continue
         prazo = _comparavel(tarefa.prazo).astimezone(__import__("zoneinfo").ZoneInfo("America/Sao_Paulo")).date()
         if prazo == dia + timedelta(days=1):
             _avisar(sessao, envolvidos(tarefa), f"Vence amanhã: {_rotulo(tarefa)}", f"A tarefa {_rotulo(tarefa)} vence amanhã, {_data_hora(tarefa.prazo)}.",

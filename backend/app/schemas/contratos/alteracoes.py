@@ -524,7 +524,7 @@ class VigenciaDisponivel(BaseModel):
 class PainelReajuste(BaseModel):
     """Resposta das rotas de reajuste: o que está em andamento, as opções e o histórico."""
     em_andamento: LeituraReajuste | None
-    vigencias_disponiveis: list[VigenciaDisponivel] = Field(..., description="Vigências ainda sem reajuste concluído.")
+    vigencias_disponiveis: list[VigenciaDisponivel] = Field(..., description="Vigências disponíveis para reajuste (podem ter reajustes anteriores concluídos).")
     vigencias_retroativas_disponiveis: list[VigenciaDisponivel] = Field(
         default_factory=list, description="Vigências retroativas que aceitam reajuste retroativo agora (da mais recente para trás, uma por vez)."
     )

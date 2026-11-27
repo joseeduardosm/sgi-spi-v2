@@ -231,7 +231,6 @@ class Reajuste(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     contrato_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("contratos.id", ondelete="CASCADE"), index=True)
-    # Vigência reajustada (um reajuste por vigência)
     sequencia_vigencia: Mapped[int] = mapped_column(Integer)
     vigencia_inicio: Mapped[date] = mapped_column(Date)
     vigencia_fim: Mapped[date] = mapped_column(Date)

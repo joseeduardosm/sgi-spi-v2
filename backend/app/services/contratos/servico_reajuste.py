@@ -2,7 +2,8 @@
 # Este arquivo serve para aplicar as regras de reajuste de preços, memória e apostilamento.
 """Reajuste de preços (tela 6): abertura, evidência do índice, memória, apostilamento e conclusão.
 
-Regras: um reajuste em elaboração por vez; cada vigência é reajustada uma vez. Cada item tem o seu
+Regras: um reajuste em elaboração por vez; uma vigência pode ter vários reajustes com datas de efeito
+crescentes (ex.: IPCA semestral + reajuste extraordinário). Cada item tem o seu
 percentual: positivo reajusta, negativo dá desconto, zero mantém o preço.
 
 Competências já medidas mantêm os preços antigos (princípio da fotografia). Na conclusão, a diferença
@@ -461,13 +462,11 @@ def painel(sessao: Session, contrato_id: uuid.UUID, usuario: Usuario) -> PainelR
     # Anexos (evidência e apostilamento) de todos os reajustes em uma consulta
     ids = [x for r in reajustes for x in (r.evidencia_anexo_id, r.apostilamento_anexo_id) if x]
     anexos = {a.id: a for a in sessao.scalars(select(Anexo).where(Anexo.id.in_(ids)))}
-    # Vigências já reajustadas não aparecem como opção
-    reajustadas = {r.sequencia_vigencia for r in reajustes if r.situacao == "concluido" and not r.retroativo}
     em_andamento = next((r for r in reajustes if r.situacao == "rascunho"), None)
     return PainelReajuste(
         em_andamento=leitura(contrato, em_andamento, anexos) if em_andamento else None,
         vigencias_disponiveis=[
-            VigenciaDisponivel(sequencia=v.sequencia, inicio=v.inicio, fim=v.fim) for v in vigencias(contrato) if v.sequencia not in reajustadas
+            VigenciaDisponivel(sequencia=v.sequencia, inicio=v.inicio, fim=v.fim) for v in vigencias(contrato) if not v.retroativa
         ],
         vigencias_retroativas_disponiveis=[
             VigenciaDisponivel(sequencia=v.sequencia, inicio=v.inicio, fim=v.fim) for v in [_proxima_retroativa(contrato, reajustes)] if v is not None
@@ -504,8 +503,6 @@ def abrir(sessao: Session, contrato_id: uuid.UUID, dados: AberturaReajuste, auto
     existentes = _carregar(sessao, contrato)
     if any(r.situacao == "rascunho" for r in existentes):
         raise ErroRegraContrato("Já existe um reajuste em elaboração. Conclua ou cancele-o antes.", conflito=True)
-    if any(r.situacao == "concluido" and r.retroativo == dados.retroativo and r.sequencia_vigencia == dados.sequencia_vigencia for r in existentes):
-        raise ErroRegraContrato("Esta vigência já foi reajustada.")
     vigencia = _vigencia(contrato, dados.sequencia_vigencia)
     if dados.retroativo:
         proxima = _proxima_retroativa(contrato, existentes)
@@ -527,6 +524,16 @@ def abrir(sessao: Session, contrato_id: uuid.UUID, dados: AberturaReajuste, auto
         efeito = calculos.primeiro_dia(dados.mes_referencia)  # type: ignore[arg-type]
         if not calculos.primeiro_dia(vigencia.inicio) <= efeito <= vigencia.fim:
             raise ErroRegraContrato("O mês de referência precisa estar dentro da vigência escolhida.")
+    if not dados.retroativo:
+        ultimo_efeito = max(
+            (r.efeito for r in existentes if r.situacao == "concluido" and not r.retroativo and r.sequencia_vigencia == dados.sequencia_vigencia),
+            default=None,
+        )
+        if ultimo_efeito is not None and efeito <= ultimo_efeito:
+            raise ErroRegraContrato(
+                f"Já existe reajuste com efeito em {ultimo_efeito:%d/%m/%Y}. "
+                "O novo reajuste precisa ter data de efeito posterior."
+            )
     referencia = calculos.primeiro_dia(efeito)
     reajuste = Reajuste(
         contrato_id=contrato.id, sequencia_vigencia=vigencia.sequencia, vigencia_inicio=vigencia.inicio, vigencia_fim=vigencia.fim,

@@ -111,14 +111,37 @@
 
   .rc-cabecalho-impressao {
     display: flex; align-items: center; gap: 16px;
-    padding-bottom: 16px; margin-bottom: 20px;
+    padding-bottom: 12px; margin-bottom: 14px;
     border-bottom: 3px solid var(--spi-vermelho);
-    img { height: 50px; width: auto; }
-    .rc-impressao-filete { width: 2px; height: 48px; background: #ee2c35; flex: none; }
+    img { height: 40px; width: auto; }
+    .rc-impressao-filete { width: 2px; height: 38px; background: #ee2c35; flex: none; }
     div { display: flex; flex-direction: column; gap: 2px; }
-    strong { font-size: 13px; font-weight: 700; color: #17202a; letter-spacing: 0.015em; text-transform: uppercase; }
-    span { font-size: 11px; color: #586372; }
+    strong { font-size: 11px; font-weight: 700; color: #17202a; letter-spacing: 0.015em; text-transform: uppercase; }
+    span { font-size: 10px; color: #586372; }
   }
+
+  // Seis KPIs em linha única, compactos
+  .rc-cartoes { grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 10px; }
+  .rc-cartao {
+    padding: 8px 10px 0;
+    .rc-cartao-icone { width: 28px; height: 28px; margin-bottom: 4px; app-icone { width: 15px; height: 15px; } }
+    b { font-size: 18px; line-height: 1.1; }
+    .rc-cartao-rotulo { font-size: 11px; }
+    small { font-size: 10px; min-height: 0; }
+    app-minigrafico { height: 16px; margin: 4px -10px 0; }
+  }
+
+  // Blocos de gráfico e tabela: menos espaço interno e externo
+  .rc-bloco {
+    padding: 10px 14px; gap: 8px;
+    > header { gap: 8px; h2 { font-size: 14px; } small { font-size: 11px; } }
+  }
+  .rc-linha { gap: 10px; margin-bottom: 10px; }
+  .rc-linha-igual { gap: 10px; }
+
+  // Satisfação: anel menor para não desperdiçar coluna
+  .rc-anel { width: 90px; height: 90px; b { font-size: 20px; } small { font-size: 10px; } }
+  .rc-nota { padding: 10px 14px; b { font-size: 22px; } }
 
   // Quebra de página: blocos não partem ao meio
   .rc-bloco, .rc-cartao { break-inside: avoid; }

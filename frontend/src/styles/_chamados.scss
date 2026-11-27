@@ -292,26 +292,13 @@
 .modulo-chamados .grade-formulario .subtitulo-servico-rh { margin: 4px 0 8px; padding-top: 12px; border-top: 1px solid var(--spi-borda);
   font-size: var(--spi-texto-corpo); font-weight: 600; }
 
-/* Impressão do relatório executivo de chamados: esconde o chrome do portal, mantém só o conteúdo */
+/* Impressão do relatório executivo de chamados: padrão visibility (igual ao diretório).
+   Tudo fica invisível; só .relatorios-chamados e seus filhos reaparecem, posicionados no topo da folha. */
 @media print {
   body:has(app-relatorios-chamados) {
-    .portal-barra-topo,
-    app-barra-lateral,
-    .portal-rodape,
-    .link-pular,
-    .faixa-homologacao,
-    .faixa-personificacao,
-    .app-barra-progresso,
-    app-barra-progresso,
-    app-janela-notificacao,
-    app-janela-boas-vindas,
-    app-aviso-notificacoes-navegador,
-    app-botao-melhorias,
-    app-dialogos,
-    app-paleta-comandos { display: none !important; }
-
-    .portal { display: block !important; }
-    .portal-coluna { display: block !important; padding: 0 !important; }
-    .portal-conteudo { width: 100% !important; max-width: none !important; padding: 0 !important; }
+    * { visibility: hidden; }
+    .relatorios-chamados,
+    .relatorios-chamados * { visibility: visible; }
+    .relatorios-chamados { position: absolute; left: 0; top: 0; width: 100%; }
   }
 }

@@ -21,7 +21,7 @@ from app.schemas.chamados import (
     Avaliacao, ChamadoDetalhe, GravacaoMotivo, GravacaoRespostaPronta, LinhaRelatorio, MotivoLeitura, RelatorioChamados, RespostaProntaLeitura, ResumoRelatorio,
     PessoaEquipeRelatorio, SemanaRelatorio, SetorOpcao,
 )
-from app.services.chamados import acesso, exportacao, qualidade
+from app.services.chamados import acesso, exportacao, qualidade, relatorio_executivo
 from app.services.chamados.acesso import Papeis
 
 roteador = APIRouter(prefix="/chamados", tags=["Chamados"], responses=VALIDACAO)
@@ -107,6 +107,21 @@ def relatorios(inicio: date | None = Query(None), fim: date | None = Query(None)
                              por_setor=[LinhaRelatorio(**x) for x in r.por_setor] if v.ampla else [],
                              por_prioridade=r.por_prioridade if v.ampla else {}, notas=r.notas,
                              equipe=[PessoaEquipeRelatorio(**x) for x in r.equipe], pode_escolher_setor=v.ampla, setores_opcoes=opcoes)
+
+
+@roteador.get("/relatorios/executivo", summary="Relatório executivo (PDF)",
+              description="PDF com indicadores, gráficos e tabelas do período — a versão do painel de relatórios em formato de documento, com identidade do sistema.",
+              response_class=Response,
+              responses={200: {"description": "PDF do relatório executivo.", "content": {"application/pdf": {}}},
+                         **INVALIDO, **SEM_ACESSO, **resposta_nao_encontrado("Setor")})
+def exportar_executivo(inicio: date | None = Query(None), fim: date | None = Query(None), setor_id: int | None = Query(None),
+                       ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario), sessao: Session = Depends(obter_sessao)) -> Response:
+    usuario, p = ctx
+    with _traduzir(sessao):
+        setores, area = qualidade.escopo(sessao, usuario, p, setor_id)
+        r = qualidade.relatorio(sessao, setores, area, inicio, fim)
+    arquivo = relatorio_executivo.gerar(r, usuario)
+    return Response(arquivo.conteudo, media_type=arquivo.tipo, headers={"Content-Disposition": f'attachment; filename="{arquivo.nome}"'})
 
 
 @roteador.get("/relatorios/exportar", summary="Exportar chamados do período",

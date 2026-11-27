@@ -163,10 +163,10 @@ function isoSaoPaulo(data: Date): string {
           </article>
 
           <article class="rc-bloco">
-            <header><div><h2><app-icone nome="etiqueta" /> Por categoria</h2><small>As categorias com mais chamados abertos no período.</small></div></header>
+            <header><div><h2><app-icone nome="etiqueta" /> Por serviço</h2><small>Os serviços com mais chamados abertos no período.</small></div></header>
             <div class="tabela-gestao-envoltorio">
               <table class="tabela-gestao">
-                <thead><tr><th scope="col">Categoria</th><th scope="col">Abertos</th><th scope="col">Resolvidos</th><th scope="col">Resolvidos no prazo</th></tr></thead>
+                <thead><tr><th scope="col">Serviço</th><th scope="col">Abertos</th><th scope="col">Resolvidos</th><th scope="col">Resolvidos no prazo</th></tr></thead>
                 <tbody>
                   @for (x of r.por_categoria; track x.nome) {
                     <tr class="rc-clicavel" tabindex="0" [attr.aria-label]="'Abrir os chamados abertos de ' + x.nome" (click)="abrirLinha('categoria', x, 'abertos')"
@@ -220,8 +220,6 @@ function isoSaoPaulo(data: Date): string {
           <button type="button" aria-label="Fechar" (click)="exportando.set(false)">×</button>
         </header>
         <form (submit)="$event.preventDefault(); exportar()">
-          <p class="dica-formulario" style="margin-top: 0">Chamados abertos no período (até 1 ano): Nº, título, descrição, solicitante, setor responsável,
-            responsável e status. O título do arquivo leva o setor e as datas.</p>
           <div class="grade-formulario">
             <div><label for="exp-de">Data de início</label><input id="exp-de" name="de" type="date" required [(ngModel)]="exportacao.de" /></div>
             <div><label for="exp-ate">Data de fim</label><input id="exp-ate" name="ate" type="date" required [(ngModel)]="exportacao.ate" /></div>
@@ -232,15 +230,24 @@ function isoSaoPaulo(data: Date): string {
                   @for (s of r()!.setores_opcoes; track s.id) { <option [ngValue]="s.id">{{ s.nome }}</option> }
                 </select></div>
             }
-            <div><label for="exp-solucao">Solução</label>
-              <select id="exp-solucao" name="solucao" [(ngModel)]="exportacao.comSolucao">
-                <option [ngValue]="false">Sem solução</option><option [ngValue]="true">Com solução (coluna a mais)</option>
-              </select></div>
             <div><label for="exp-formato">Formato</label>
               <select id="exp-formato" name="formato" [(ngModel)]="exportacao.formato">
-                <option value="pdf">PDF (paisagem)</option><option value="xlsx">Planilha (XLSX)</option>
+                <option value="executivo">Relatório executivo (PDF)</option>
+                <option value="pdf">Lista de chamados — PDF</option>
+                <option value="xlsx">Lista de chamados — Planilha (XLSX)</option>
               </select></div>
+            @if (exportacao.formato !== 'executivo') {
+              <div><label for="exp-solucao">Solução</label>
+                <select id="exp-solucao" name="solucao" [(ngModel)]="exportacao.comSolucao">
+                  <option [ngValue]="false">Sem solução</option><option [ngValue]="true">Com solução (coluna a mais)</option>
+                </select></div>
+            }
           </div>
+          @if (exportacao.formato === 'executivo') {
+            <p class="dica-formulario">Indicadores, gráficos e tabelas do período em PDF — a versão do painel de relatórios em formato de documento.</p>
+          } @else {
+            <p class="dica-formulario">Chamados abertos no período (até 1 ano): Nº, título, descrição, solicitante, setor responsável, responsável e status.</p>
+          }
           <footer>
             <button type="button" class="acao-secundaria" (click)="exportando.set(false)">Cancelar</button>
             <button type="submit" class="acao-primaria" [class.carregando]="gerando()" [disabled]="gerando() || !exportacao.de || !exportacao.ate">Exportar</button>
@@ -271,7 +278,7 @@ export class RelatoriosChamadosComponent implements OnInit {
   // Exportação (modal): começa com o período e o setor que estão na tela
   protected readonly exportando = signal(false);
   protected readonly gerando = signal(false);
-  protected exportacao = { de: '', ate: '', setorId: null as number | null, comSolucao: false, formato: 'pdf' as 'pdf' | 'xlsx' };
+  protected exportacao = { de: '', ate: '', setorId: null as number | null, comSolucao: false, formato: 'pdf' as 'pdf' | 'xlsx' | 'executivo' };
 
   protected readonly rotulosSemanas = computed(() => (this.r()?.semanas ?? []).map((s) => {
     const inicio = new Date(s.inicio + 'T12:00:00');
@@ -403,7 +410,7 @@ export class RelatoriosChamadosComponent implements OnInit {
   protected abrirLinha(tipo: 'categoria' | 'setor', linha: LinhaRelatorio, qual: 'abertos' | 'resolvidos'): void {
     const r = this.r();
     if (!r || !linha.id) return;
-    const filtro: Record<string, string> = tipo === 'categoria' ? { categoria_id: linha.id } : { setor_id: linha.id };
+    const filtro: Record<string, string> = tipo === 'categoria' ? { servico_id: linha.id } : { setor_id: linha.id };
     const datas: Record<string, string> = qual === 'abertos' ? { aberto_de: r.inicio, aberto_ate: r.fim } : { resolvido_de: r.inicio, resolvido_ate: r.fim };
     this.irParaLista(this.recorte(`${qual === 'abertos' ? 'Abertos' : 'Resolvidos'} em ${linha.nome} de ${dataBr(r.inicio)} a ${dataBr(r.fim)}`, 'todos', { ...filtro, ...datas }));
   }
@@ -430,9 +437,12 @@ export class RelatoriosChamadosComponent implements OnInit {
   protected exportar(): void {
     const x = this.exportacao;
     this.gerando.set(true);
-    this.api.exportarRelatorio(x.de, x.ate, x.setorId, x.comSolucao, x.formato).subscribe({
+    const chamada = x.formato === 'executivo'
+      ? this.api.relatorioExecutivo(x.de, x.ate, x.setorId)
+      : this.api.exportarRelatorio(x.de, x.ate, x.setorId, x.comSolucao, x.formato as 'pdf' | 'xlsx');
+    chamada.subscribe({
       next: () => { this.gerando.set(false); this.exportando.set(false); },
-      error: (e) => { this.gerando.set(false); this.dialogos.mostrarErro(e, 'Não foi possível exportar os chamados'); },
+      error: (e) => { this.gerando.set(false); this.dialogos.mostrarErro(e, 'Não foi possível gerar o relatório'); },
     });
   }
 

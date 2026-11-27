@@ -8,9 +8,9 @@ import { Observable } from 'rxjs';
 import { ambiente } from '../../../environments/ambiente';
 import { baixarArquivo } from '../../shared/utilitarios/download';
 import {
-  AberturaChamado, AlteracaoChamado, AprovacaoPendente, CampoLeitura, Categoria, CategoriaCatalogo, ChamadoDetalhe, ContextoAbertura, ContextoChamados,
+  AberturaChamado, AlteracaoChamado, AprovacaoPendente, CampoLeitura, Servico, ServicoCatalogo, ChamadoDetalhe, ContextoAbertura, ContextoChamados,
   CategoriaItil, CategoriaItilResumo, ConfiguracaoMigracaoGlpi, GravacaoCategoriaItil, LeituraMigracaoGlpi, GravacaoCampo, GravacaoRecorrente, LocalResumo, ParametrosGerais, PessoaResumo, Recorrente, SaudeChamados, SetorAtendimento, StatusApresentacao,
-  Substatus, Expediente, FaixaExpediente, FiltroFila, FiltroMeus, GravacaoCategoria,
+  Substatus, Expediente, FaixaExpediente, FiltroFila, FiltroMeus, GravacaoServico, MarcadorChamadoAdmin, GravacaoMarcadorChamado, MarcadorChamado,
   ListaChamados, Ordenacao, SetorResumo, Sla, MotivoPendencia, RelatorioChamados, RespostaPronta, GravacaoRespostaPronta, ConfigPainel, EstadoPainel, ParametrosRh, ConfigServicoRh,
 } from './chamados.models';
 
@@ -23,8 +23,8 @@ export class ChamadosApiService {
     return this.http.get<ContextoChamados>(`${this.base}/contexto`);
   }
 
-  catalogo(): Observable<CategoriaCatalogo[]> {
-    return this.http.get<CategoriaCatalogo[]>(`${this.base}/catalogo`);
+  catalogo(): Observable<ServicoCatalogo[]> {
+    return this.http.get<ServicoCatalogo[]>(`${this.base}/catalogo`);
   }
 
   /** Abre o chamado: `dados` (JSON) e os arquivos em multipart. */
@@ -135,17 +135,17 @@ export class ChamadosApiService {
     return this.http.get<{ valor: string }>(`${this.base}/${numero}/dados-pessoais/${campoId}`);
   }
 
-  camposDaCategoria(categoriaId: string): Observable<CampoLeitura[]> {
-    return this.http.get<CampoLeitura[]>(`${this.base}/parametros/categorias/${categoriaId}/campos`);
+  camposDoServico(servicoId: string): Observable<CampoLeitura[]> {
+    return this.http.get<CampoLeitura[]>(`${this.base}/parametros/servicos/${servicoId}/campos`);
   }
 
-  salvarCampo(categoriaId: string, id: string | null, dados: GravacaoCampo): Observable<CampoLeitura> {
-    const base = `${this.base}/parametros/categorias/${categoriaId}/campos`;
+  salvarCampo(servicoId: string, id: string | null, dados: GravacaoCampo): Observable<CampoLeitura> {
+    const base = `${this.base}/parametros/servicos/${servicoId}/campos`;
     return id ? this.http.put<CampoLeitura>(`${base}/${id}`, dados) : this.http.post<CampoLeitura>(base, dados);
   }
 
-  excluirCampo(categoriaId: string, id: string): Observable<void> {
-    return this.http.delete<void>(`${this.base}/parametros/categorias/${categoriaId}/campos/${id}`);
+  excluirCampo(servicoId: string, id: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/parametros/servicos/${servicoId}/campos/${id}`);
   }
 
   baixarAnexo(numero: number, anexoId: string, nome: string): Observable<HttpResponse<Blob>> {
@@ -182,16 +182,37 @@ export class ChamadosApiService {
     return this.http.delete<void>(`${this.base}/parametros/slas/${id}`);
   }
 
-  categorias(): Observable<Categoria[]> {
-    return this.http.get<Categoria[]>(`${this.base}/parametros/categorias`);
+  servicos(): Observable<Servico[]> {
+    return this.http.get<Servico[]>(`${this.base}/parametros/servicos`);
   }
 
-  salvarCategoria(id: string | null, dados: GravacaoCategoria): Observable<Categoria> {
-    return id ? this.http.put<Categoria>(`${this.base}/parametros/categorias/${id}`, dados) : this.http.post<Categoria>(`${this.base}/parametros/categorias`, dados);
+  salvarServico(id: string | null, dados: GravacaoServico): Observable<Servico> {
+    return id ? this.http.put<Servico>(`${this.base}/parametros/servicos/${id}`, dados) : this.http.post<Servico>(`${this.base}/parametros/servicos`, dados);
   }
 
-  excluirCategoria(id: string): Observable<void> {
-    return this.http.delete<void>(`${this.base}/parametros/categorias/${id}`);
+  excluirServico(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/parametros/servicos/${id}`);
+  }
+
+  marcadoresDoServico(servicoId: string): Observable<MarcadorChamadoAdmin[]> {
+    return this.http.get<MarcadorChamadoAdmin[]>(`${this.base}/parametros/servicos/${servicoId}/marcadores`);
+  }
+
+  salvarMarcador(servicoId: string, id: string | null, dados: GravacaoMarcadorChamado): Observable<MarcadorChamadoAdmin> {
+    const base = `${this.base}/parametros/servicos/${servicoId}/marcadores`;
+    return id ? this.http.put<MarcadorChamadoAdmin>(`${base}/${id}`, dados) : this.http.post<MarcadorChamadoAdmin>(base, dados);
+  }
+
+  excluirMarcador(servicoId: string, id: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/parametros/servicos/${servicoId}/marcadores/${id}`);
+  }
+
+  marcadoresDisponiveisDoChamado(numero: number): Observable<MarcadorChamadoAdmin[]> {
+    return this.http.get<MarcadorChamadoAdmin[]>(`${this.base}/${numero}/marcadores-disponiveis`);
+  }
+
+  atualizarMarcadoresChamado(numero: number, ids: string[]): Observable<ChamadoDetalhe> {
+    return this.http.put<ChamadoDetalhe>(`${this.base}/${numero}/marcadores`, { marcadores: ids });
   }
 
   // --- Categorias ITIL ---
@@ -337,6 +358,13 @@ export class ChamadosApiService {
     let params = new HttpParams().set('inicio', inicio).set('fim', fim).set('com_solucao', comSolucao).set('formato', formato);
     if (setorId !== null) params = params.set('setor_id', setorId);
     return baixarArquivo(this.http, `${this.base}/relatorios/exportar?${params.toString()}`, `chamados.${formato}`);
+  }
+
+  /** Gera o relatório executivo (PDF com indicadores, gráficos e tabelas). */
+  relatorioExecutivo(inicio: string, fim: string, setorId: number | null): Observable<HttpResponse<Blob>> {
+    let params = new HttpParams().set('inicio', inicio).set('fim', fim);
+    if (setorId !== null) params = params.set('setor_id', setorId);
+    return baixarArquivo(this.http, `${this.base}/relatorios/executivo?${params.toString()}`, 'relatorio-executivo.pdf');
   }
 
   parametrosRespostas(): Observable<RespostaPronta[]> {

@@ -1,7 +1,7 @@
 // Criado por José Eduardo Santana Martins
 // Este arquivo serve para oferecer o editor de texto formatado (TipTap) dos itens de Contratações.
 
-import { Component, effect, ElementRef, input, model, OnDestroy, viewChild, AfterViewInit } from '@angular/core';
+import { Component, effect, ElementRef, input, model, OnDestroy, output, viewChild, AfterViewInit } from '@angular/core';
 import { Editor } from '@tiptap/core';
 import Highlight from '@tiptap/extension-highlight';
 import Link from '@tiptap/extension-link';
@@ -70,6 +70,8 @@ export class EditorRicoComponent implements AfterViewInit, OnDestroy {
   readonly rotulo = input('Editor de conteúdo formatado');
   /** Mantém a formatação ao colar (negrito, listas, tabelas e links do que foi copiado); padrão: só texto puro. */
   readonly colarFormatado = input(false);
+  /** Emite quando o usuário cola uma imagem (Ctrl+V / screenshot) no editor — o pai decide o que fazer com o arquivo. */
+  readonly imagemColada = output<File>();
   protected readonly coresTexto = CORES_TEXTO;
   protected readonly coresRealce = CORES_REALCE;
 
@@ -102,6 +104,18 @@ export class EditorRicoComponent implements AfterViewInit, OnDestroy {
       editorProps: {
         attributes: { class: 'superficie-editor', role: 'textbox', 'aria-multiline': 'true', 'aria-label': this.rotulo() },
         handlePaste: (_vista, evento) => {
+          // Imagem no clipboard (Ctrl+V de print/screenshot): encaminha ao pai como File, não embute no HTML
+          const item = Array.from(evento.clipboardData?.items ?? []).find((i) => i.type.startsWith('image/'));
+          if (item) {
+            const arquivo = item.getAsFile();
+            if (arquivo) {
+              evento.preventDefault();
+              const ext = item.type === 'image/jpeg' ? '.jpg' : '.png';
+              const nome = `print-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}${ext}`;
+              this.imagemColada.emit(new File([arquivo], nome, { type: arquivo.type }));
+              return true;
+            }
+          }
           if (this.colarFormatado() && evento.clipboardData?.types.includes('text/html')) return false;
           const texto = evento.clipboardData?.getData('text/plain');
           if (texto == null) return false;

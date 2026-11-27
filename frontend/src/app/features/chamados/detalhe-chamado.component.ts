@@ -16,10 +16,11 @@ import { CabecalhoChamadosComponent } from './cabecalho-chamados.component';
 import { ChamadosApiService } from './chamados-api.service';
 import { ChamadosTempoRealService } from './chamados-tempo-real.service';
 import {
-  AlteracaoChamado, AnexoChamado, CategoriaCatalogo, CategoriaItilResumo, ChamadoDetalhe, COR_STATUS, dataHora, ItemLinhaTempo, nivelPrazo, PessoaResumo, PrazoSla, Prioridade,
+  AlteracaoChamado, AnexoChamado, ServicoCatalogo, CategoriaItilResumo, ChamadoDetalhe, COR_STATUS, dataHora, ItemLinhaTempo, MarcadorChamado, nivelPrazo, PessoaResumo, PrazoSla, Prioridade,
   ROTULOS_PRIORIDADE, ROTULOS_STATUS, rotuloStatusSolicitante, SetorResumo, Substatus, tamanhoLegivel, textoPrazo, MotivoPendencia, NOTAS_SATISFACAO,
   RespostaPronta,
 } from './chamados.models';
+import { classeMarcador } from '../tarefas/marcadores.paleta';
 
 const FORMATOS = '.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.doc,.xls,.ppt,.png,.jpg,.jpeg,.txt,.csv';
 // Ícones da linha do tempo (balão de conversa, cadeado, engrenagem e visto)
@@ -41,7 +42,7 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
   template: `
     <div class="modulo-chamados">
       <app-cabecalho-chamados [titulo]="chamado()?.titulo || 'Chamado #' + numero"
-        [descricao]="chamado() ? 'Chamado #' + numero + ' · ' + chamado()!.categoria_caminho : ''" />
+        [descricao]="chamado() ? 'Chamado #' + numero + ' · ' + chamado()!.servico_caminho : ''" />
       @if (recemAberto()) {
         <p class="aviso-formulario" role="status">Chamado aberto. {{ chamado()?.setor_nome }} já foi avisado e você acompanha tudo por aqui e pelo sino.</p>
       }
@@ -60,6 +61,11 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
               <div class="texto-evento texto-evento-html" [innerHTML]="c.descricao"></div>
               @if (c.anexos.length) { <ul class="lista-anexos-evento">@for (a of c.anexos; track a.id) { <li>
                 <button type="button" class="acao-secundaria acao-pequena" (click)="baixar(a)">{{ a.nome }} ({{ tamanho(a.tamanho) }})</button></li> }</ul> }
+              @if (c.marcadores.length) {
+                <footer class="rodape-marcadores">
+                  @for (m of c.marcadores; track m.id) { <span [class]="classeMarcador(m.cor_indice)">{{ m.nome }}</span> }
+                </footer>
+              }
             </section>
 
             @if (c.campos.length) {
@@ -78,7 +84,7 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
               </section>
             }
 
-            @if (c.acoes.tarefas || c.tarefas.length) {
+            @if (false) {
               <section class="cartao-chamado" aria-labelledby="titulo-tarefas">
                 <header><h2 id="titulo-tarefas">Tarefas</h2><small>{{ tarefasFeitas() }} de {{ c.tarefas.length }} feita(s)</small></header>
                 @if (c.tarefas.length) {
@@ -107,7 +113,7 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
               </section>
             }
 
-            @if (c.validacoes.length || c.acoes.pedir_aprovacao) {
+            @if (c.validacoes.length) {
               <section class="cartao-chamado" aria-labelledby="titulo-aprovacoes">
                 <header><h2 id="titulo-aprovacoes">Aprovações</h2></header>
                 @for (v of c.validacoes; track v.id) {
@@ -128,36 +134,64 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
                     }
                   </div>
                 }
-                @if (c.acoes.pedir_aprovacao) {
-                  @if (!pedindoAprovacao()) {
-                    <button type="button" class="acao-secundaria acao-pequena" (click)="abrirPedidoAprovacao()">Pedir aprovação</button>
-                  } @else {
-                    <form class="formulario-linha-chamado" (submit)="$event.preventDefault(); pedirAprovacao()">
-                      <div class="campo-linha"><label for="dc-aprov-tipo">Quem aprova</label>
-                        <select id="dc-aprov-tipo" name="aprov-tipo" [(ngModel)]="alvoAprovacao.tipo" (ngModelChange)="alvoAprovacao.id = null; aprovacaoPessoa = []">
-                          <option value="pessoa">Uma pessoa</option><option value="setor">Um setor (qualquer membro)</option>
-                        </select></div>
-                      @if (alvoAprovacao.tipo === 'pessoa') {
-                        <div class="campo-linha"><label for="dc-aprov-busca">Pessoa</label>
-                          <app-seletor-usuarios idCampo="dc-aprov-busca" [multiplo]="false" [selecionados]="aprovacaoPessoa"
-                            (selecionadosChange)="aprovacaoPessoa = $event; alvoAprovacao.id = $event[0]?.id ?? null" [fonte]="fontePessoas" textoAjuda="Pesquisar usuário" /></div>
-                      } @else {
-                        <div class="campo-linha"><label for="dc-aprov-setor">Setor</label>
-                          <select id="dc-aprov-setor" name="aprov-setor" [(ngModel)]="alvoAprovacao.id">
-                            <option [ngValue]="null">Escolha</option>
-                            @for (s of setores(); track s.id) { <option [ngValue]="s.id">{{ s.caminho }}</option> }
-                          </select></div>
-                      }
-                      <div class="campo-linha"><label for="dc-aprov-pedido">O que precisa ser aprovado</label>
-                        <textarea id="dc-aprov-pedido" name="aprov-pedido" rows="2" maxlength="2000" [(ngModel)]="pedidoAprovacao"></textarea></div>
-                      <footer class="acoes-formulario">
-                        <button type="button" class="acao-secundaria" (click)="pedindoAprovacao.set(false)">Cancelar</button>
-                        <button type="submit" class="acao-primaria" [disabled]="enviando() || !alvoAprovacao.id || pedidoAprovacao.trim().length < 3">Pedir aprovação</button>
-                      </footer>
-                    </form>
-                  }
-                }
               </section>
+            }
+
+            @if (c.acoes.pedir_aprovacao || c.acoes.alterar) {
+              <div class="fileira-cards-compactos">
+                @if (c.acoes.pedir_aprovacao) {
+                  <section class="card-compacto" aria-label="Pedir aprovação">
+                    <h3>Pedir aprovação</h3>
+                    @if (!pedindoAprovacao()) {
+                      <button type="button" class="acao-secundaria acao-pequena" (click)="abrirPedidoAprovacao()">Pedir</button>
+                    } @else {
+                      <form class="formulario-linha-chamado" (submit)="$event.preventDefault(); pedirAprovacao()">
+                        <div class="campo-linha"><label for="dc-aprov-tipo">Quem aprova</label>
+                          <select id="dc-aprov-tipo" name="aprov-tipo" [(ngModel)]="alvoAprovacao.tipo" (ngModelChange)="alvoAprovacao.id = null; aprovacaoPessoa = []">
+                            <option value="pessoa">Uma pessoa</option><option value="setor">Um setor (qualquer membro)</option>
+                          </select></div>
+                        @if (alvoAprovacao.tipo === 'pessoa') {
+                          <div class="campo-linha"><label for="dc-aprov-busca">Pessoa</label>
+                            <app-seletor-usuarios idCampo="dc-aprov-busca" [multiplo]="false" [selecionados]="aprovacaoPessoa"
+                              (selecionadosChange)="aprovacaoPessoa = $event; alvoAprovacao.id = $event[0]?.id ?? null" [fonte]="fontePessoas" textoAjuda="Pesquisar usuário" /></div>
+                        } @else {
+                          <div class="campo-linha"><label for="dc-aprov-setor">Setor</label>
+                            <select id="dc-aprov-setor" name="aprov-setor" [(ngModel)]="alvoAprovacao.id">
+                              <option [ngValue]="null">Escolha</option>
+                              @for (s of setores(); track s.id) { <option [ngValue]="s.id">{{ s.caminho }}</option> }
+                            </select></div>
+                        }
+                        <div class="campo-linha"><label for="dc-aprov-pedido">O que precisa ser aprovado</label>
+                          <textarea id="dc-aprov-pedido" name="aprov-pedido" rows="2" maxlength="2000" [(ngModel)]="pedidoAprovacao"></textarea></div>
+                        <footer class="acoes-formulario">
+                          <button type="button" class="acao-secundaria" (click)="pedindoAprovacao.set(false)">Cancelar</button>
+                          <button type="submit" class="acao-primaria" [disabled]="enviando() || !alvoAprovacao.id || pedidoAprovacao.trim().length < 3">Pedir aprovação</button>
+                        </footer>
+                      </form>
+                    }
+                  </section>
+                }
+                @if (c.acoes.alterar) {
+                  <section class="card-compacto" aria-label="Marcadores">
+                    <h3>Marcadores</h3>
+                    @if (!editandoMarcadores()) {
+                      <button type="button" class="acao-secundaria acao-pequena" (click)="abrirMarcadores()">Editar</button>
+                    } @else {
+                      @for (m of marcadoresDisponiveis(); track m.id) {
+                        <label class="linha-caixa"><input type="checkbox" [checked]="temMarcador(m.id)" (change)="toggleMarcador(m.id)" [disabled]="enviando()" />
+                          <span [class]="classeMarcador(m.cor_indice)">{{ m.nome }}</span></label>
+                      } @empty {
+                        @if (carregandoMarcadores()) {
+                          <span class="texto-suave">Carregando…</span>
+                        } @else {
+                          <span class="texto-suave">Nenhum marcador cadastrado para este serviço.</span>
+                        }
+                      }
+                      <button type="button" class="acao-secundaria acao-pequena" (click)="editandoMarcadores.set(false)">Fechar</button>
+                    }
+                  </section>
+                }
+              </div>
             }
 
             @if (c.satisfacao; as sat) {
@@ -224,7 +258,7 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
                       </select></div>
                   }
                   <div class="editor-chamado">
-                    @defer (on viewport) { <app-editor-rico [(html)]="texto" [rotulo]="modo() === 'resolver' ? 'Solução' : 'Resposta'" [colarFormatado]="true" /> }
+                    @defer (on viewport) { <app-editor-rico [(html)]="texto" [rotulo]="modo() === 'resolver' ? 'Solução' : 'Resposta'" [colarFormatado]="true" (imagemColada)="colarImagem($event)" /> }
                     @placeholder { <app-esqueleto tipo="formulario" [linhas]="2" /> }
                   </div>
                   @if (modo() === 'responder' && c.acoes.responder_privado) {
@@ -361,7 +395,7 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
               </dl>
               @if (c.acoes.alterar) {
                 @if (!alterando()) {
-                  <button type="button" class="acao-secundaria acao-pequena" (click)="abrirAlteracao()">Alterar sub-status, responsável, setor, categoria ou prioridade</button>
+                  <button type="button" class="acao-secundaria acao-pequena" (click)="abrirAlteracao()">Alterar sub-status, responsável, setor, serviço ou prioridade</button>
                 } @else {
                   <form class="formulario-linha-chamado" (submit)="$event.preventDefault(); salvarAlteracao()">
                     @if (substatusDoStatus().length) {
@@ -379,8 +413,8 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
                       <select id="dc-alt-setor" name="alt-setor" [(ngModel)]="alteracao.setor_id">
                         @for (s of setores(); track s.id) { <option [ngValue]="s.id">{{ s.caminho }}</option> }
                       </select></div>
-                    <div class="campo-linha"><label for="dc-alt-cat">Categoria</label>
-                      <select id="dc-alt-cat" name="alt-cat" [(ngModel)]="alteracao.categoria_id">
+                    <div class="campo-linha"><label for="dc-alt-cat">Serviço</label>
+                      <select id="dc-alt-cat" name="alt-cat" [(ngModel)]="alteracao.servico_id">
                         @for (k of categorias(); track k.id) { <option [ngValue]="k.id">{{ k.caminho }}</option> }
                       </select></div>
                     <div class="campo-linha"><label for="dc-alt-prio">Prioridade</label>
@@ -443,7 +477,11 @@ export class DetalheChamadoComponent implements OnInit {
   protected readonly revelados = signal<Record<string, string>>({});
   protected readonly responsaveis = signal<PessoaResumo[]>([]);
   protected readonly setores = signal<SetorResumo[]>([]);
-  protected readonly categorias = signal<CategoriaCatalogo[]>([]);
+  protected readonly categorias = signal<ServicoCatalogo[]>([]);
+  protected readonly marcadoresDisponiveis = signal<MarcadorChamado[]>([]);
+  protected readonly editandoMarcadores = signal(false);
+  protected readonly carregandoMarcadores = signal(false);
+  protected readonly classeMarcador = classeMarcador;
   protected readonly pondoPendente = signal(false);
   protected readonly pedindoAprovacao = signal(false);
   protected readonly alterando = signal(false);
@@ -561,6 +599,29 @@ export class DetalheChamadoComponent implements OnInit {
     this.api.motivosPendencia().subscribe({ next: (x) => this.motivos.set(x), error: () => undefined });
   }
 
+  protected abrirMarcadores(): void {
+    this.editandoMarcadores.set(true);
+    if (!this.marcadoresDisponiveis().length) {
+      this.carregandoMarcadores.set(true);
+      this.api.marcadoresDisponiveisDoChamado(this.numero).subscribe({
+        next: (x) => { this.marcadoresDisponiveis.set(x); this.carregandoMarcadores.set(false); },
+        error: () => this.carregandoMarcadores.set(false),
+      });
+    }
+  }
+
+  protected temMarcador(id: string): boolean {
+    return this.chamado()?.marcadores.some((m) => m.id === id) ?? false;
+  }
+
+  protected toggleMarcador(id: string): void {
+    const c = this.chamado();
+    if (!c) return;
+    const atuais = c.marcadores.map((m) => m.id);
+    const novos = atuais.includes(id) ? atuais.filter((x) => x !== id) : [...atuais, id];
+    this.executar(this.api.atualizarMarcadoresChamado(this.numero, novos), 'Não foi possível atualizar os marcadores');
+  }
+
   /** Escolheu a categoria ITIL (ou "Pendente"): grava na hora; a linha do tempo ganha uma nota privada. */
   protected classificar(categoriaItilId: string | null): void {
     const c = this.chamado();
@@ -625,7 +686,7 @@ export class DetalheChamadoComponent implements OnInit {
 
   protected abrirAlteracao(): void {
     const c = this.chamado()!;
-    this.alteracao = { versao: c.versao, responsavel_id: c.responsavel_id, setor_id: c.setor_id, categoria_id: c.categoria_id, prioridade: c.prioridade, motivo_prioridade: '',
+    this.alteracao = { versao: c.versao, responsavel_id: c.responsavel_id, setor_id: c.setor_id, servico_id: c.servico_id, prioridade: c.prioridade, motivo_prioridade: '',
       substatus_id: c.substatus_id };
     this.responsavelEscolhido = c.responsavel_id ? [{ id: c.responsavel_id, login: '', nome_completo: c.responsavel_nome, cargo: '', ativo: true }] : [];
     if (!this.listaSubstatus().length) this.api.substatus().subscribe((x) => this.listaSubstatus.set(x));
@@ -639,7 +700,7 @@ export class DetalheChamadoComponent implements OnInit {
   protected salvarAlteracao(): void {
     const c = this.chamado()!;
     const dados: AlteracaoChamado = { versao: c.versao };
-    if (this.alteracao.categoria_id !== c.categoria_id) dados.categoria_id = this.alteracao.categoria_id;
+    if (this.alteracao.servico_id !== c.servico_id) dados.servico_id = this.alteracao.servico_id;
     if (this.alteracao.setor_id !== c.setor_id) dados.setor_id = this.alteracao.setor_id;
     if (this.alteracao.responsavel_id !== c.responsavel_id) dados.responsavel_id = this.alteracao.responsavel_id;
     if ((this.alteracao.substatus_id ?? null) !== c.substatus_id) dados.substatus_id = this.alteracao.substatus_id ?? null;
@@ -699,6 +760,10 @@ export class DetalheChamadoComponent implements OnInit {
 
   protected remover(indice: number): void {
     this.arquivos.update((lista) => lista.filter((_, i) => i !== indice));
+  }
+
+  protected colarImagem(arquivo: File): void {
+    this.arquivos.update((lista) => (lista.length < 10 ? [...lista, arquivo] : lista));
   }
 
   protected baixar(a: AnexoChamado): void {

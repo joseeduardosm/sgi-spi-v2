@@ -46,7 +46,7 @@ function formulario(): FormularioRdm {
     categorizacao: { acao: '', finalidade: '', prioridade: '', risco: '', impacto: '' },
     abrangencia: { departamentos: '', usuarios_internos: '', usuarios_externos: '', ics: '', indisponibilidade: '', tempo_indisponibilidade: '' },
     cronograma: ['HOMOLOGAÇÃO', 'EXECUÇÃO', 'VALIDAÇÃO'].map((etapa) => ({ etapa, inicio: '', duracao: '', termino: '' })),
-    janela: { inicio_data: null, inicio_hora: '', fim_data: null, fim_hora: '', tempo: '' }, plano_execucao: [], comunicacao: [], rollback: [],
+    janela: { inicio: '', fim: '' }, plano_execucao: [], comunicacao: [], rollback: [],
     rollback_justificativa: '', conhecimento: [{ tipo_documento: 'INVENTÁRIO', acao: '', responsavel: '' }], conhecimento_observacoes: '',
     complementares: { categoria: '', descricao_tecnica: '', responsavel_execucao: '', equipes_envolvidas: '', impacto_previsto: '', riscos: '', medidas_preventivas: '',
       procedimentos_validacao: '', criterios_sucesso: '', pre_requisitos: [], responsavel_analise_tecnica: '', observacoes_adicionais: '' },
@@ -61,7 +61,7 @@ function formulario(): FormularioRdm {
 function leitura(extras: Partial<RdmLeitura>): RdmLeitura {
   return { tarefa_numero: 7, tarefa_titulo: 'Trocar placa', existe: false, numero: '', rotulo: 'RDM SGI (sem número) - Trocar placa', situacao: 'rascunho',
     formulario: formulario(), enviada_em: null, enviada_por_nome: '', decidida_em: null, decidida_por_nome: '', motivo_reprovacao: '', tem_pdf: false,
-    pode_editar: true, pode_decidir: false, ...extras };
+    membros: [], lideres: [], pode_editar: true, pode_decidir: false, ...extras };
 }
 
 /**

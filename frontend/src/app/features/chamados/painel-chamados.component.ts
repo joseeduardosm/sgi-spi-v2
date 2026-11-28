@@ -38,6 +38,11 @@ const ROTULOS_COLUNA: Record<ColunaPainel, string> = {
         <div class="painel-tv-lado">
           <span class="painel-tv-relogio texto-codigo" aria-label="Hora atual">{{ relogio() }}</span>
           <span class="selo-situacao" [attr.data-conexao]="tempoReal.estado()" role="status">{{ textoConexao() }}</span>
+          @if (estado()?.config?.voz && !audioAtivo()) {
+            <button type="button" class="acao-secundaria painel-btn-audio" (click)="ativarAudio()" title="Ativar anúncios por voz">
+              🔇 Ativar áudio
+            </button>
+          }
           <button type="button" class="acao-secundaria" (click)="alternarTelaCheia()">{{ telaCheia() ? 'Sair da tela cheia' : 'Tela cheia' }}</button>
         </div>
       </header>
@@ -113,6 +118,10 @@ export class PainelChamadosComponent implements OnInit {
   protected readonly paginaAtual = signal(0);
   protected readonly destacados = signal<Set<number>>(new Set());
   protected readonly telaCheia = signal(false);
+  /** Áudio desbloqueado pelo usuário (browsers bloqueiam speechSynthesis até o primeiro gesto). */
+  protected readonly audioAtivo = signal(false);
+  /** Falas enfileiradas antes do desbloqueio do áudio. */
+  private filaAudio: string[] = [];
   /** Linhas que cabem na área da tabela (modo automático), recalculadas ao mudar o tamanho da tela. */
   private readonly linhasQueCabem = signal(8);
 
@@ -292,14 +301,28 @@ export class PainelChamadosComponent implements OnInit {
     this.falar(item.solicitante ? `Novo chamado de ${item.solicitante}` : 'Novo chamado');
   }
 
-  /** Fala o texto na voz pt-BR do sistema; as falas entram em fila (uma depois da outra). */
+  /** Fala o texto na voz pt-BR do sistema; as falas entram em fila (uma depois da outra).
+   *  Se o áudio não foi desbloqueado ainda, enfileira para reproduzir ao desbloquear. */
   private falar(texto: string): void {
     if (typeof speechSynthesis === 'undefined') return;
+    if (!this.audioAtivo()) { this.filaAudio.push(texto); return; }
     const fala = new SpeechSynthesisUtterance(texto);
     fala.lang = 'pt-BR';
     const voz = speechSynthesis.getVoices().find((v) => v.lang === 'pt-BR') ?? speechSynthesis.getVoices().find((v) => v.lang.startsWith('pt'));
     if (voz) fala.voice = voz;
     speechSynthesis.speak(fala);
+  }
+
+  /** Desbloqueia o áudio (precisa de gesto do usuário) e reproduz a fila acumulada. */
+  protected ativarAudio(): void {
+    if (typeof speechSynthesis === 'undefined') return;
+    this.audioAtivo.set(true);
+    // Frase de desbloqueio garante que o contexto de áudio é aceito pelo browser
+    const desbloqueio = new SpeechSynthesisUtterance('Áudio ativado');
+    desbloqueio.lang = 'pt-BR';
+    desbloqueio.volume = 0.01; // quase inaudível
+    desbloqueio.onend = () => { for (const texto of this.filaAudio) this.falar(texto); this.filaAudio = []; };
+    speechSynthesis.speak(desbloqueio);
   }
 
   /** Página anterior (-1) ou seguinte (1), dando a volta; pausa a troca automática por um minuto. */
@@ -335,6 +358,8 @@ export class PainelChamadosComponent implements OnInit {
   }
 
   protected alternarTelaCheia(): void {
+    // Tela cheia também é um gesto do usuário — aproveita para desbloquear o áudio
+    if (!this.audioAtivo() && this.estado()?.config?.voz) this.ativarAudio();
     if (document.fullscreenElement) void document.exitFullscreen();
     else void this.quadro()?.nativeElement.requestFullscreen();
   }

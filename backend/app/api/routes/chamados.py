@@ -23,7 +23,7 @@ from app.api.dependencias import obter_usuario_atual
 from app.api.respostas import CONFLITO, INVALIDO, VALIDACAO, resposta_nao_encontrado
 from app.core.banco import agora_utc, obter_sessao
 from app.core.erros import ErroApi
-from app.models.chamados import STATUS_PENDENTE, STATUS_SOLUCIONADO, CategoriaChamados, Chamado, SlaChamados, SubstatusChamados
+from app.models.chamados import STATUS_PENDENTE, STATUS_SOLUCIONADO, Chamado, MarcadorChamados, ServicoChamados, SlaChamados, SubstatusChamados, VinculoMarcadorChamado
 from app.models.patrimonio import Localizacao
 from app.models.setor import Setor
 from app.models.usuario import Usuario
@@ -31,9 +31,10 @@ from app.schemas.chamados import (
     GravacaoRecorrente, GravacaoSetorAtendimento, GravacaoStatus, GravacaoSubstatus, ParametrosGerais, RecorrenteLeitura, SaudeChamados, SetorAtendimentoLeitura,
     StatusLeitura, SubstatusLeitura, TarefaSaude,
     AberturaChamado, Alteracao, AprovacaoPendente, CampoAdicional, CampoLeitura, ChamadoRelacionavel, CondicaoCampo, ContextoAbertura, EmCopia, GravacaoCampo,
-    InclusaoEmCopia, LocalResumo, MarcacaoTarefa, Motivo, NovaTarefa, PedidoAprovacao, PessoaResumo, RespostaAprovacao, RespostaCampo, TarefaLeitura,
-    ValidacaoLeitura, AcoesChamado, AnexoLeitura, Assumir, CategoriaCatalogo, CategoriaLeitura, ChamadoDetalhe, ChamadoResumo, ContextoChamados,
-    Direcao, ExpedienteLeitura, FaixaExpediente, FiltroFila, FiltroMeus, GravacaoCategoria, GravacaoExpediente, GravacaoSla, ItemLinhaTempo, ListaChamados,
+    GravacaoMarcadorChamado, InclusaoEmCopia, LocalResumo, MarcacaoTarefa, MarcadorChamadoAdminLeitura, MarcadorChamadoLeitura, Motivo, NovaTarefa,
+    PedidoAprovacao, PessoaResumo, RespostaAprovacao, RespostaCampo, TarefaLeitura,
+    ValidacaoLeitura, AcoesChamado, AnexoLeitura, Assumir, ServicoCatalogo, ServicoLeitura, ChamadoDetalhe, ChamadoResumo, ContextoChamados,
+    Direcao, ExpedienteLeitura, FaixaExpediente, FiltroFila, FiltroMeus, GravacaoServico, GravacaoExpediente, GravacaoSla, ItemLinhaTempo, ListaChamados,
     NovaResposta, NovaSolucao, OrdemChamados, PapeisChamados, PrazoSla, SetorResumo, SlaLeitura,
     CategoriaItilLeitura, CategoriaItilResumo, Classificacao, GravacaoCategoriaItil,
 )
@@ -43,7 +44,7 @@ from app.services.chamados import acesso, acoes, campos as campos_adicionais, co
 from app.services.patrimonio import servico_localizacoes
 from app.services.chamados.acesso import Alcance, Papeis
 from app.services.chamados.campos import DadosCampo
-from app.services.chamados.parametros import DadosCategoria, DadosFaixa, ErroParametro
+from app.services.chamados.parametros import DadosFaixa, DadosServico, ErroParametro
 from app.services.chamados.servico import Arquivo, DadosAbertura, ErroChamado
 
 roteador = APIRouter(prefix="/chamados", tags=["Chamados"], responses=VALIDACAO)
@@ -137,7 +138,7 @@ class _Montador:
 
     def resumo(self, c: Chamado) -> dict:
         self.carregar_nomes({c.responsavel_id, c.solicitante_id})
-        sigiloso = parametros.efetiva(c.categoria).sigilosa and not acesso.atende(self.a, self.p, c)
+        sigiloso = parametros.efetiva(c.servico).sigilosa and not acesso.atende(self.a, self.p, c)
         # Nome e cor do status pelos Parâmetros; o sub-status (se for do status atual) aparece no lugar do nome
         nome_status, cor_status = self.apresentacao[c.status_base]
         sub = self.substatus.get(c.substatus_id) if c.substatus_id else None
@@ -148,7 +149,7 @@ class _Montador:
         return dict(
             status_nome=nome_status, status_cor=cor_status, substatus_id=sub.id if sub else None,
             id=c.id, numero=c.numero, titulo=TITULO_RESTRITO if sigiloso else c.titulo, tipo=c.tipo, status_base=c.status_base, prioridade=c.prioridade,
-            prioridade_origem=c.prioridade_origem, categoria_id=c.categoria_id, categoria_caminho=c.categoria.caminho, setor_id=c.setor_id, setor_nome=c.setor_nome,
+            prioridade_origem=c.prioridade_origem, servico_id=c.servico_id, servico_caminho=c.servico.caminho, setor_id=c.setor_id, setor_nome=c.setor_nome,
             responsavel_id=c.responsavel_id, responsavel_nome=self.nomes.get(c.responsavel_id, ""), solicitante_id=c.solicitante_id,
             solicitante_nome=self.nomes.get(c.solicitante_id, c.solicitante_externo or ""), aberto_em=c.aberto_em, solucionado_em=c.solucionado_em,
             atendimento=self.prazo(c.sla_tto_id, c.aberto_em, c.prazo_tto, c.tomado_em, c.tto_estourado_em),
@@ -183,7 +184,7 @@ class _Montador:
         ]
         itens.sort(key=lambda i: _utc(i.criado_em))
         aberto = c.status_base != STATUS_SOLUCIONADO and not c.importado
-        sigiloso = parametros.efetiva(c.categoria).sigilosa and not atende
+        sigiloso = parametros.efetiva(c.servico).sigilosa and not atende
         setor_sol = self.sessao.get(Setor, c.setor_solicitante_id) if c.setor_solicitante_id else None
         do_solicitante = self.usuario.id == c.solicitante_id or (c.setor_solicitante_id is not None and c.setor_solicitante_id in self.a.setores_membro)
         reabrir = (c.status_base == STATUS_SOLUCIONADO and not c.importado and do_solicitante and c.reabrir_ate is not None
@@ -204,6 +205,7 @@ class _Montador:
                 retomar=aberto and atende and c.status_base == STATUS_PENDENTE, nao_resolveu=reabrir, alterar=aberto and atende, tarefas=atende,
                 pedir_aprovacao=aberto and atende, incluir_em_copia=aberto and (atende or self.usuario.id == c.solicitante_id),
                 classificar=atende and not c.importado,
+                excluir=self.p.administrar,
             ),
             # A categoria ITIL é técnica: só quem atende vê
             categoria_itil_id=c.categoria_itil_id if atende else None, categoria_itil=c.categoria_itil.caminho if atende and c.categoria_itil else "",
@@ -227,6 +229,7 @@ class _Montador:
                         for v in c.validacoes],
             reaberturas=c.reaberturas, pendente_desde=c.espera_desde if c.status_base == STATUS_PENDENTE else None,
             satisfacao=qualidade.leitura(self.sessao, c, self.usuario, self.a),
+            marcadores=[MarcadorChamadoLeitura(id=m.id, nome=m.nome, cor_indice=m.cor_indice) for m in c.marcadores],
         )
 
 
@@ -272,15 +275,15 @@ def contexto(usuario: Usuario = Depends(obter_usuario_atual), sessao: Session = 
                             inicio_atendimento=inicio, atendimento_aberto=aberto)
 
 
-@roteador.get("/catalogo", response_model=list[CategoriaCatalogo], summary="Categorias para abrir chamado",
-              description="Categorias ativas, com setor responsável e (para quem só abre) visíveis ao solicitante, em ordem de caminho.", responses=SEM_ACESSO)
-def catalogo(ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario), sessao: Session = Depends(obter_sessao)) -> list[CategoriaCatalogo]:
+@roteador.get("/catalogo", response_model=list[ServicoCatalogo], summary="Serviços para abrir chamado",
+              description="Serviços ativos, com setor responsável e (para quem só abre) visíveis ao solicitante, em ordem de caminho.", responses=SEM_ACESSO)
+def catalogo(ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario), sessao: Session = Depends(obter_sessao)) -> list[ServicoCatalogo]:
     _, p = ctx
     setores = {s.id: s.nome for s, _ in parametros.setores_ativos(sessao)}
     return [
-        CategoriaCatalogo(id=c.id, pai_id=c.pai_id, nome=c.nome, caminho=c.caminho, nivel=c.nivel, permite_incidente=c.permite_incidente,
-                          permite_requisicao=c.permite_requisicao, perguntar_impedindo=c.perguntar_impedindo,
-                          setor_nome=setores.get(parametros.efetiva(c).setor_id, ""), campos=[_campo(x) for x in campos_adicionais.herdados(c)])
+        ServicoCatalogo(id=c.id, pai_id=c.pai_id, nome=c.nome, caminho=c.caminho, nivel=c.nivel, permite_incidente=c.permite_incidente,
+                        permite_requisicao=c.permite_requisicao, perguntar_impedindo=c.perguntar_impedindo,
+                        setor_nome=setores.get(parametros.efetiva(c).setor_id, ""), campos=[_campo(x) for x in campos_adicionais.herdados(c)])
         for c in servico.catalogo(sessao, p, ctx[0])
     ]
 
@@ -390,12 +393,12 @@ def fila(filtro: FiltroFila = "abertos", busca: str = "", setor_id: int | None =
          ordem: OrdemChamados | None = None, direcao: Direcao = "asc",
          escopo_relatorio: bool = False, relatorio_setor_id: int | None = None, aberto_de: date | None = None, aberto_ate: date | None = None,
          resolvido_de: date | None = None, resolvido_ate: date | None = None, resolvido_por: int | None = None, assumido_por: int | None = None,
-         assumido_de: date | None = None, assumido_ate: date | None = None, categoria_id: uuid.UUID | None = None,
+         assumido_de: date | None = None, assumido_ate: date | None = None, servico_id: uuid.UUID | None = None,
          nota: int | None = Query(None, ge=1, le=5), reabertos: bool = False,
          ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario), sessao: Session = Depends(obter_sessao)) -> ListaChamados:
     usuario, p = ctx
     recorte = servico.Recorte(escopo_relatorio, relatorio_setor_id, aberto_de, aberto_ate, resolvido_de, resolvido_ate, resolvido_por, assumido_por,
-                              assumido_de, assumido_ate, categoria_id, nota, reabertos)
+                              assumido_de, assumido_ate, servico_id, nota, reabertos)
     with _traduzir(sessao):
         itens, total = servico.fila(sessao, usuario, p, filtro, busca, setor_id, pagina, tamanho, ordem, direcao,
                                     recorte if recorte != servico.Recorte() else None)
@@ -415,9 +418,9 @@ def _sla(s: SlaChamados) -> SlaLeitura:
                       expediente_nome=s.expediente.nome)
 
 
-def _categoria(c: CategoriaChamados, setores: dict[int, str]) -> CategoriaLeitura:
+def _servico(c: ServicoChamados, setores: dict[int, str]) -> ServicoLeitura:
     efetivo = parametros.efetiva(c).setor_id
-    return CategoriaLeitura(
+    return ServicoLeitura(
         id=c.id, nome=c.nome, pai_id=c.pai_id, ativa=c.ativa, visivel_solicitante=c.visivel_solicitante, permite_incidente=c.permite_incidente,
         permite_requisicao=c.permite_requisicao, setor_id=c.setor_id, responsavel_id=c.responsavel_id, sla_tto_id=c.sla_tto_id, sla_ttr_id=c.sla_ttr_id,
         prioridade_padrao=c.prioridade_padrao, perguntar_impedindo=c.perguntar_impedindo, sigilosa=c.sigilosa, ordem=c.ordem, caminho=c.caminho, nivel=c.nivel,
@@ -504,44 +507,44 @@ def excluir_sla(sla_id: uuid.UUID, _: Usuario = Depends(administrador), sessao: 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@roteador.get("/parametros/categorias", response_model=list[CategoriaLeitura], summary="Categorias (árvore)", responses=SEM_ACESSO,
-              description="Todas as categorias, ativas e inativas, em ordem de caminho, com o setor responsável efetivo (próprio ou herdado).")
-def categorias(_: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> list[CategoriaLeitura]:
+@roteador.get("/parametros/servicos", response_model=list[ServicoLeitura], summary="Serviços (árvore)", responses=SEM_ACESSO,
+              description="Todos os serviços, ativos e inativos, em ordem de caminho, com o setor responsável efetivo (próprio ou herdado).")
+def servicos(_: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> list[ServicoLeitura]:
     nomes = {s.id: s.nome for s, _ in parametros.setores_ativos(sessao)}
-    return [_categoria(c, nomes) for c in parametros.listar_categorias(sessao)]
+    return [_servico(c, nomes) for c in parametros.listar_servicos(sessao)]
 
 
-_ERROS_CATEGORIA = {status.HTTP_400_BAD_REQUEST: {"model": RespostaErro, "description": "Regra violada (`invalido`) ou categoria ativa sem setor responsável, própria ou herdada (`categoria_sem_setor`)."},
-                    **CONFLITO, **SEM_ACESSO}
+_ERROS_SERVICO = {status.HTTP_400_BAD_REQUEST: {"model": RespostaErro, "description": "Regra violada (`invalido`) ou serviço ativo sem setor responsável, próprio ou herdado (`categoria_sem_setor`)."},
+                  **CONFLITO, **SEM_ACESSO}
 
 
-@roteador.post("/parametros/categorias", response_model=CategoriaLeitura, status_code=status.HTTP_201_CREATED, summary="Criar categoria",
-               description="Nome único dentro da mesma categoria-mãe. Toda categoria ativa precisa de setor responsável (próprio ou herdado).", responses=_ERROS_CATEGORIA)
-def criar_categoria(corpo: GravacaoCategoria, _: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> CategoriaLeitura:
+@roteador.post("/parametros/servicos", response_model=ServicoLeitura, status_code=status.HTTP_201_CREATED, summary="Criar serviço",
+               description="Nome único dentro do mesmo serviço-mãe. Todo serviço ativo precisa de setor responsável (próprio ou herdado).", responses=_ERROS_SERVICO)
+def criar_servico(corpo: GravacaoServico, _: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> ServicoLeitura:
     with _traduzir(sessao):
-        c = parametros.salvar_categoria(sessao, None, DadosCategoria(**corpo.model_dump()))
+        c = parametros.salvar_servico(sessao, None, DadosServico(**corpo.model_dump()))
         sessao.commit()
-    return _categoria(c, {s.id: s.nome for s, _ in parametros.setores_ativos(sessao)})
+    return _servico(c, {s.id: s.nome for s, _ in parametros.setores_ativos(sessao)})
 
 
-@roteador.put("/parametros/categorias/{categoria_id}", response_model=CategoriaLeitura, summary="Alterar ou mover categoria",
-              description="Renomear ou trocar a categoria-mãe recalcula o caminho da subárvore. Desativar não apaga (o histórico fica); só desativa sem subcategorias ativas.",
-              responses={**_ERROS_CATEGORIA, **resposta_nao_encontrado("Categoria")})
-def alterar_categoria(categoria_id: uuid.UUID, corpo: GravacaoCategoria, _: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> CategoriaLeitura:
+@roteador.put("/parametros/servicos/{servico_id}", response_model=ServicoLeitura, summary="Alterar ou mover serviço",
+              description="Renomear ou trocar o serviço-mãe recalcula o caminho da subárvore. Desativar não apaga (o histórico fica); só desativa sem subserviços ativos.",
+              responses={**_ERROS_SERVICO, **resposta_nao_encontrado("Serviço")})
+def alterar_servico(servico_id: uuid.UUID, corpo: GravacaoServico, _: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> ServicoLeitura:
     with _traduzir(sessao):
-        c = parametros.salvar_categoria(sessao, categoria_id, DadosCategoria(**corpo.model_dump()))
+        c = parametros.salvar_servico(sessao, servico_id, DadosServico(**corpo.model_dump()))
         sessao.commit()
-    return _categoria(c, {s.id: s.nome for s, _ in parametros.setores_ativos(sessao)})
+    return _servico(c, {s.id: s.nome for s, _ in parametros.setores_ativos(sessao)})
 
 
-@roteador.delete("/parametros/categorias/{categoria_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Excluir categoria",
-                 description="Exclui a categoria sem subcategorias e sem chamados. Com subcategorias ou já usada em chamados, `409 em_uso`: desative-a "
-                 "(o histórico continua apontando para ela).",
-                 responses={**SEM_ACESSO, **resposta_nao_encontrado("Categoria"),
-                            status.HTTP_409_CONFLICT: {"model": RespostaErro, "description": "Categoria com subcategorias ou com chamados (`em_uso`)."}})
-def excluir_categoria(categoria_id: uuid.UUID, _: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> Response:
+@roteador.delete("/parametros/servicos/{servico_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Excluir serviço",
+                 description="Exclui o serviço sem subserviços e sem chamados. Com subserviços ou já usado em chamados, `409 em_uso`: desative-o "
+                 "(o histórico continua apontando para ele).",
+                 responses={**SEM_ACESSO, **resposta_nao_encontrado("Serviço"),
+                            status.HTTP_409_CONFLICT: {"model": RespostaErro, "description": "Serviço com subserviços ou com chamados (`em_uso`)."}})
+def excluir_servico(servico_id: uuid.UUID, _: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> Response:
     with _traduzir(sessao):
-        parametros.excluir_categoria(sessao, categoria_id)
+        parametros.excluir_servico(sessao, servico_id)
         sessao.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -600,7 +603,7 @@ def categorias_itil_ativas(ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuar
 
 
 def _campo_leitura(c) -> CampoLeitura:
-    return CampoLeitura(id=c.id, categoria_id=c.categoria_id, rotulo=c.rotulo, tipo=c.tipo, obrigatorio=c.obrigatorio, dado_pessoal=c.dado_pessoal, ajuda=c.ajuda,
+    return CampoLeitura(id=c.id, servico_id=c.servico_id, rotulo=c.rotulo, tipo=c.tipo, obrigatorio=c.obrigatorio, dado_pessoal=c.dado_pessoal, ajuda=c.ajuda,
                         opcoes=c.opcoes, condicao=CondicaoCampo(**c.condicao) if c.condicao else None, ordem=c.ordem, ativo=c.ativo)
 
 
@@ -613,40 +616,92 @@ def _dados_campo(corpo: GravacaoCampo) -> DadosCampo:
 _ERROS_CAMPO = {**INVALIDO, **SEM_ACESSO, **resposta_nao_encontrado("Categoria ou campo")}
 
 
-@roteador.get("/parametros/categorias/{categoria_id}/campos", response_model=list[CampoLeitura], summary="Campos adicionais da categoria",
-              description="Os campos cadastrados nesta categoria (sem os herdados), ativos e inativos.", responses=_ERROS_CAMPO)
-def campos_da_categoria(categoria_id: uuid.UUID, _: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> list[CampoLeitura]:
+@roteador.get("/parametros/servicos/{servico_id}/campos", response_model=list[CampoLeitura], summary="Campos adicionais do serviço",
+              description="Os campos cadastrados neste serviço (sem os herdados), ativos e inativos.", responses=_ERROS_CAMPO)
+def campos_do_servico(servico_id: uuid.UUID, _: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> list[CampoLeitura]:
     with _traduzir(sessao):
-        categoria = parametros.obter_categoria(sessao, categoria_id)
-    return [_campo_leitura(c) for c in categoria.campos]
+        svc = parametros.obter_servico(sessao, servico_id)
+    return [_campo_leitura(c) for c in svc.campos]
 
 
-@roteador.post("/parametros/categorias/{categoria_id}/campos", response_model=CampoLeitura, status_code=status.HTTP_201_CREATED, summary="Criar campo adicional",
-               description="Vale para a categoria e as subcategorias. `lista` exige duas opções ou mais; a `condicao` aponta para outro campo da categoria "
-               "ou de uma categoria acima. `dado_pessoal` mascara o valor para quem não atende.", responses=_ERROS_CAMPO)
-def criar_campo(categoria_id: uuid.UUID, corpo: GravacaoCampo, _: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> CampoLeitura:
+@roteador.post("/parametros/servicos/{servico_id}/campos", response_model=CampoLeitura, status_code=status.HTTP_201_CREATED, summary="Criar campo adicional",
+               description="Vale para o serviço e os subserviços. `lista` exige duas opções ou mais; a `condicao` aponta para outro campo do serviço "
+               "ou de um serviço acima. `dado_pessoal` mascara o valor para quem não atende.", responses=_ERROS_CAMPO)
+def criar_campo(servico_id: uuid.UUID, corpo: GravacaoCampo, _: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> CampoLeitura:
     with _traduzir(sessao):
-        c = campos_adicionais.salvar_campo(sessao, categoria_id, None, _dados_campo(corpo))
+        c = campos_adicionais.salvar_campo(sessao, servico_id, None, _dados_campo(corpo))
         sessao.commit()
     return _campo_leitura(c)
 
 
-@roteador.put("/parametros/categorias/{categoria_id}/campos/{campo_id}", response_model=CampoLeitura, summary="Alterar campo adicional",
+@roteador.put("/parametros/servicos/{servico_id}/campos/{campo_id}", response_model=CampoLeitura, summary="Alterar campo adicional",
               description="Mesmas regras da criação.", responses=_ERROS_CAMPO)
-def alterar_campo(categoria_id: uuid.UUID, campo_id: uuid.UUID, corpo: GravacaoCampo, _: Usuario = Depends(administrador),
+def alterar_campo(servico_id: uuid.UUID, campo_id: uuid.UUID, corpo: GravacaoCampo, _: Usuario = Depends(administrador),
                   sessao: Session = Depends(obter_sessao)) -> CampoLeitura:
     with _traduzir(sessao):
-        c = campos_adicionais.salvar_campo(sessao, categoria_id, campo_id, _dados_campo(corpo))
+        c = campos_adicionais.salvar_campo(sessao, servico_id, campo_id, _dados_campo(corpo))
         sessao.commit()
     return _campo_leitura(c)
 
 
-@roteador.delete("/parametros/categorias/{categoria_id}/campos/{campo_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Excluir campo adicional",
+@roteador.delete("/parametros/servicos/{servico_id}/campos/{campo_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Excluir campo adicional",
                  description="Exclui o campo que nenhum chamado respondeu; já respondido, `409 em_uso` (desative-o).",
                  responses={**_ERROS_CAMPO, status.HTTP_409_CONFLICT: {"model": RespostaErro, "description": "Campo já respondido (`em_uso`)."}})
-def excluir_campo(categoria_id: uuid.UUID, campo_id: uuid.UUID, _: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> Response:
+def excluir_campo(servico_id: uuid.UUID, campo_id: uuid.UUID, _: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> Response:
     with _traduzir(sessao):
-        campos_adicionais.excluir_campo(sessao, categoria_id, campo_id)
+        campos_adicionais.excluir_campo(sessao, servico_id, campo_id)
+        sessao.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---------------------------------------------------------------------------------------------
+# Marcadores por serviço (Controle total)
+# ---------------------------------------------------------------------------------------------
+
+_ERROS_MARCADOR = {**INVALIDO, **SEM_ACESSO, **resposta_nao_encontrado("Serviço ou marcador")}
+
+
+def _marcador_admin(m: MarcadorChamados) -> MarcadorChamadoAdminLeitura:
+    return MarcadorChamadoAdminLeitura(id=m.id, nome=m.nome, cor_indice=m.cor_indice, padrao=m.padrao, ordem=m.ordem)
+
+
+@roteador.get("/parametros/servicos/{servico_id}/marcadores", response_model=list[MarcadorChamadoAdminLeitura], summary="Marcadores do serviço", responses=_ERROS_MARCADOR)
+def marcadores_do_servico(servico_id: uuid.UUID, _: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> list[MarcadorChamadoAdminLeitura]:
+    with _traduzir(sessao):
+        svc = parametros.obter_servico(sessao, servico_id)
+    return [_marcador_admin(m) for m in svc.marcadores]
+
+
+@roteador.post("/parametros/servicos/{servico_id}/marcadores", response_model=MarcadorChamadoAdminLeitura, status_code=status.HTTP_201_CREATED,
+               summary="Criar marcador", responses=_ERROS_MARCADOR)
+def criar_marcador(servico_id: uuid.UUID, corpo: GravacaoMarcadorChamado, _: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> MarcadorChamadoAdminLeitura:
+    with _traduzir(sessao):
+        parametros.obter_servico(sessao, servico_id)
+        m = MarcadorChamados(servico_id=servico_id, nome=corpo.nome.strip(), cor_indice=corpo.cor_indice, ordem=corpo.ordem, padrao=corpo.padrao)
+        sessao.add(m)
+        sessao.commit()
+    return _marcador_admin(m)
+
+
+@roteador.put("/parametros/servicos/{servico_id}/marcadores/{marcador_id}", response_model=MarcadorChamadoAdminLeitura, summary="Alterar marcador", responses=_ERROS_MARCADOR)
+def alterar_marcador(servico_id: uuid.UUID, marcador_id: uuid.UUID, corpo: GravacaoMarcadorChamado, _: Usuario = Depends(administrador),
+                     sessao: Session = Depends(obter_sessao)) -> MarcadorChamadoAdminLeitura:
+    with _traduzir(sessao):
+        m = sessao.get(MarcadorChamados, marcador_id)
+        if m is None or m.servico_id != servico_id:
+            raise ErroParametro("Marcador não encontrado.", 404, "nao_encontrado")
+        m.nome, m.cor_indice, m.ordem, m.padrao = corpo.nome.strip(), corpo.cor_indice, corpo.ordem, corpo.padrao
+        sessao.commit()
+    return _marcador_admin(m)
+
+
+@roteador.delete("/parametros/servicos/{servico_id}/marcadores/{marcador_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Excluir marcador", responses=_ERROS_MARCADOR)
+def excluir_marcador(servico_id: uuid.UUID, marcador_id: uuid.UUID, _: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> Response:
+    with _traduzir(sessao):
+        m = sessao.get(MarcadorChamados, marcador_id)
+        if m is None or m.servico_id != servico_id:
+            raise ErroParametro("Marcador não encontrado.", 404, "nao_encontrado")
+        sessao.delete(m)
         sessao.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -739,9 +794,9 @@ def salvar_setor_atendimento(setor_id: int, corpo: GravacaoSetorAtendimento, _: 
 def _recorrente(sessao: Session, r) -> RecorrenteLeitura:
     pessoa = sessao.get(Usuario, r.solicitante_id)
     return RecorrenteLeitura(
-        id=r.id, nome=r.nome, categoria_id=r.categoria_id, titulo=r.titulo, descricao=r.descricao, periodicidade_quantidade=r.periodicidade_quantidade,
+        id=r.id, nome=r.nome, servico_id=r.servico_id, titulo=r.titulo, descricao=r.descricao, periodicidade_quantidade=r.periodicidade_quantidade,
         periodicidade_unidade=r.periodicidade_unidade, antecedencia_min=r.antecedencia_min, so_dias_uteis=r.so_dias_uteis, proxima_em=r.proxima_em,
-        fim_em=r.fim_em, ativo=r.ativo, solicitante_id=r.solicitante_id, categoria_caminho=r.categoria.caminho,
+        fim_em=r.fim_em, ativo=r.ativo, solicitante_id=r.solicitante_id, servico_caminho=r.servico.caminho,
         solicitante_nome=(pessoa.nome_completo or pessoa.login) if pessoa else "", ultima_geracao_em=r.ultima_geracao_em,
     )
 
@@ -803,6 +858,21 @@ def detalhe(numero: int, ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario
     with _traduzir(sessao):
         chamado, a = servico.obter(sessao, usuario, p, numero)
     return _Montador(sessao, usuario, p, a).detalhe(chamado)
+
+
+@roteador.delete("/{numero}", status_code=status.HTTP_204_NO_CONTENT, summary="Excluir chamado",
+                 description="Apaga o chamado e toda a sua linha do tempo (acompanhamentos, anexos, tarefas, validações). "
+                 "Irreversível. Exige controle total (`administrar`). Chamados relacionados a este têm o vínculo removido.",
+                 responses={**NAO_ENCONTRADO, **SEM_ACESSO})
+def excluir_chamado(numero: int, ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario), sessao: Session = Depends(obter_sessao)) -> Response:
+    usuario, p = ctx
+    if not p.administrar:
+        raise ErroApi("acesso_negado", status.HTTP_403_FORBIDDEN)
+    with _traduzir(sessao):
+        chamado, _ = servico.obter(sessao, usuario, p, numero)
+        sessao.delete(chamado)
+        sessao.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @roteador.post("/{numero}/assumir", response_model=ChamadoDetalhe, summary="Assumir o chamado",
@@ -903,6 +973,44 @@ def classificar(numero: int, corpo: Classificacao, ctx: tuple[Usuario, Papeis] =
         acoes.classificar(sessao, usuario, p, numero, corpo.versao, corpo.categoria_itil_id)
         sessao.commit()
     return _acao(sessao, usuario, p, numero)
+
+
+class _MarcadoresChamado(BaseModel):
+    marcadores: list[uuid.UUID]
+
+
+@roteador.put("/{numero}/marcadores", response_model=ChamadoDetalhe, summary="Atualizar marcadores do chamado",
+              description="Quem atende define a lista completa de marcadores (IDs dos marcadores do serviço deste chamado). Lista vazia remove todos.", responses=_ERROS_ACAO)
+def atualizar_marcadores(numero: int, corpo: _MarcadoresChamado, ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario), sessao: Session = Depends(obter_sessao)) -> ChamadoDetalhe:
+    from sqlalchemy import delete
+
+    usuario, p = ctx
+    with _traduzir(sessao):
+        chamado, a = servico.obter(sessao, usuario, p, numero)
+        if not acesso.atende(a, p, chamado):
+            raise ErroChamado("Só quem atende o chamado gerencia os marcadores.", 403, "acesso_negado")
+        # Validar que todos os IDs pertencem ao serviço deste chamado
+        if corpo.marcadores:
+            validos = {m.id for m in chamado.servico.marcadores}
+            invalidos = set(corpo.marcadores) - validos
+            if invalidos:
+                raise ErroChamado("Um ou mais marcadores não pertencem ao serviço deste chamado.", 400, "marcador_invalido")
+        sessao.execute(delete(VinculoMarcadorChamado).where(VinculoMarcadorChamado.chamado_id == chamado.id))
+        for mid in corpo.marcadores:
+            sessao.add(VinculoMarcadorChamado(chamado_id=chamado.id, marcador_id=mid))
+        sessao.commit()
+    return _acao(sessao, usuario, p, numero)
+
+
+@roteador.get("/{numero}/marcadores-disponiveis", response_model=list[MarcadorChamadoAdminLeitura], summary="Marcadores disponíveis para o chamado",
+              description="Marcadores do serviço deste chamado. Só para quem atende.", responses={**NAO_ENCONTRADO, **SEM_ACESSO})
+def marcadores_disponiveis_do_chamado(numero: int, ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario), sessao: Session = Depends(obter_sessao)) -> list[MarcadorChamadoAdminLeitura]:
+    usuario, p = ctx
+    with _traduzir(sessao):
+        chamado, a = servico.obter(sessao, usuario, p, numero)
+        if not acesso.atende(a, p, chamado):
+            raise ErroChamado("Só quem atende o chamado gerencia os marcadores.", 403, "acesso_negado")
+    return [_marcador_admin(m) for m in chamado.servico.marcadores]
 
 
 @roteador.get("/{numero}/responsaveis", response_model=list[PessoaResumo], summary="Quem pode ser o responsável",

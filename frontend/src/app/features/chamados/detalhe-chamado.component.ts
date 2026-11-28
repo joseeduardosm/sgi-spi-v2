@@ -433,6 +433,13 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
                 }
               }
             </section>
+            @if (c.acoes.excluir) {
+              <section class="cartao-chamado">
+                <h2 class="rotulo-cartao">Administração</h2>
+                <button type="button" class="acao-recusar acao-pequena" [disabled]="enviando()" (click)="excluirChamado()">Excluir chamado</button>
+                <small class="dica-formulario">Ação irreversível. Apaga o chamado e toda a linha do tempo.</small>
+              </section>
+            }
           </aside>
         </div>
       }
@@ -764,6 +771,24 @@ export class DetalheChamadoComponent implements OnInit {
 
   protected colarImagem(arquivo: File): void {
     this.arquivos.update((lista) => (lista.length < 10 ? [...lista, arquivo] : lista));
+  }
+
+  protected async excluirChamado(): Promise<void> {
+    const c = this.chamado();
+    if (!c) return;
+    const confirmado = await this.dialogos.confirmar({
+      titulo: 'Excluir chamado',
+      mensagem: `O chamado #${c.numero} "${c.titulo}" e toda a sua linha do tempo serão apagados permanentemente. Essa ação não pode ser desfeita.`,
+      rotuloConfirmar: 'Excluir',
+      perigo: true,
+      segundos: 5,
+    });
+    if (!confirmado) return;
+    this.enviando.set(true);
+    this.api.excluirChamado(this.numero).subscribe({
+      next: () => void this.roteador.navigate(['/chamados']),
+      error: (e) => { this.enviando.set(false); this.dialogos.mostrarErro(e, 'Não foi possível excluir o chamado'); },
+    });
   }
 
   protected baixar(a: AnexoChamado): void {

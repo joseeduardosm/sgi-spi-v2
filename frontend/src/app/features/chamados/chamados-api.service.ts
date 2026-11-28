@@ -114,6 +114,10 @@ export class ChamadosApiService {
     return this.http.post<ChamadoDetalhe>(`${this.base}/${numero}/em-copia`, alvo);
   }
 
+  excluirChamado(numero: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}/${numero}`);
+  }
+
   /** `null`: a pessoa saiu da própria cópia e deixou de ver o chamado. */
   removerEmCopia(numero: number, atorId: string): Observable<ChamadoDetalhe | null> {
     return this.http.delete<ChamadoDetalhe | null>(`${this.base}/${numero}/em-copia/${atorId}`);

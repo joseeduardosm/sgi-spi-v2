@@ -66,8 +66,8 @@ class CampoAdicional(BaseModel):
     ordem: int
 
 
-class CategoriaCatalogo(BaseModel):
-    """Categoria que pode ser escolhida na abertura."""
+class ServicoCatalogo(BaseModel):
+    """Serviço que pode ser escolhido na abertura."""
     id: uuid.UUID
     pai_id: uuid.UUID | None
     nome: str
@@ -76,8 +76,8 @@ class CategoriaCatalogo(BaseModel):
     permite_incidente: bool
     permite_requisicao: bool
     perguntar_impedindo: bool
-    setor_nome: str = Field(description="Setor responsável que vai atender (próprio ou herdado da categoria-mãe).")
-    campos: list[CampoAdicional] = Field(default_factory=list, description="Campos adicionais (os da categoria e os herdados das categorias acima).")
+    setor_nome: str = Field(description="Setor responsável que vai atender (próprio ou herdado do serviço-mãe).")
+    campos: list[CampoAdicional] = Field(default_factory=list, description="Campos adicionais (os do serviço e os herdados dos serviços acima).")
 
 
 class LocalResumo(BaseModel):
@@ -115,7 +115,7 @@ class AberturaChamado(BaseModel):
     """JSON do campo `dados` do `POST /chamados` (multipart)."""
     titulo: str = Field(min_length=3, max_length=250)
     descricao: str = Field(min_length=1, description="HTML do editor (sanitizado no servidor; imagens coladas viram anexo).")
-    categoria_id: uuid.UUID
+    servico_id: uuid.UUID
     tipo: TipoChamado = "incidente"
     impedindo_trabalho: bool | None = Field(None, description="Resposta a \"Isso está impedindo você de trabalhar?\" (sim sobe a prioridade um nível).")
     setor_solicitante_id: int | None = Field(None, description="Abrir em nome de um setor de que a pessoa é membro: todos os membros recebem os avisos, inclusive por e-mail.")
@@ -146,7 +146,7 @@ class Alteracao(BaseModel):
     """Só os campos enviados mudam. `versao` é obrigatória (trava otimista)."""
     versao: int
     substatus_id: uuid.UUID | None = Field(None, description="Sub-status do status-base atual; `null` volta ao status-base.")
-    categoria_id: uuid.UUID | None = None
+    servico_id: uuid.UUID | None = None
     setor_id: int | None = None
     responsavel_id: int | None = Field(None, description="Pessoa ativa do setor responsável; `null` tira o responsável.")
     prioridade: "Prioridade | None" = None
@@ -210,8 +210,8 @@ class ChamadoResumo(BaseModel):
     substatus_id: uuid.UUID | None = None
     prioridade: Prioridade
     prioridade_origem: str
-    categoria_id: uuid.UUID
-    categoria_caminho: str
+    servico_id: uuid.UUID
+    servico_caminho: str
     setor_id: int
     setor_nome: str
     responsavel_id: int | None
@@ -265,6 +265,7 @@ class AcoesChamado(BaseModel):
     pedir_aprovacao: bool = False
     incluir_em_copia: bool = False
     classificar: bool = Field(False, description="Quem atende: escolhe a categoria ITIL (também depois de resolvido).")
+    excluir: bool = Field(False, description="Controle total: apaga o chamado permanentemente.")
 
 
 class RespostaCampo(BaseModel):
@@ -340,6 +341,7 @@ class ChamadoDetalhe(ChamadoResumo):
     satisfacao: "SatisfacaoLeitura | None" = Field(None, description="Nota de satisfação (marco 6); nula enquanto o chamado não foi resolvido.")
     categoria_itil_id: uuid.UUID | None = Field(None, description="Classificação técnica (só para quem atende; nula = pendente ou não visível).")
     categoria_itil: str = Field("", description="Caminho da categoria ITIL (só para quem atende).")
+    marcadores: list["MarcadorChamadoLeitura"] = Field(default_factory=list)
 
 
 class CategoriaItilResumo(BaseModel):
@@ -400,14 +402,14 @@ class SlaLeitura(GravacaoSla):
     expediente_nome: str
 
 
-class GravacaoCategoria(BaseModel):
+class GravacaoServico(BaseModel):
     nome: str = Field(min_length=1, max_length=150)
     pai_id: uuid.UUID | None = None
     ativa: bool = True
     visivel_solicitante: bool = True
     permite_incidente: bool = True
     permite_requisicao: bool = True
-    setor_id: int | None = Field(None, description="Setor responsável; vazio = herda da categoria-mãe (a raiz ativa precisa ter).")
+    setor_id: int | None = Field(None, description="Setor responsável; vazio = herda do serviço-mãe (a raiz ativa precisa ter).")
     responsavel_id: int | None = None
     sla_tto_id: uuid.UUID | None = None
     sla_ttr_id: uuid.UUID | None = None
@@ -415,12 +417,12 @@ class GravacaoCategoria(BaseModel):
     perguntar_impedindo: bool = True
     sigilosa: bool = False
     ordem: int = 0
-    categoria_itil_id: uuid.UUID | None = Field(None, description="Categoria ITIL que o chamado recebe ao abrir; vazio = herda da mãe ou fica pendente.")
+    categoria_itil_id: uuid.UUID | None = Field(None, description="Categoria ITIL que o chamado recebe ao abrir; vazio = herda do serviço-mãe ou fica pendente.")
     setores_permitidos: list[int] = Field(default_factory=list, description="\"Quem pode escolher este assunto\": só os membros destes setores (e dos de "
                                           "baixo). Vazio = vale `visivel_solicitante` (qualquer pessoa ou só quem atende).")
 
 
-class CategoriaLeitura(GravacaoCategoria):
+class ServicoLeitura(GravacaoServico):
     id: uuid.UUID
     caminho: str
     nivel: int
@@ -443,7 +445,7 @@ class GravacaoCampo(BaseModel):
 
 class CampoLeitura(GravacaoCampo):
     id: uuid.UUID
-    categoria_id: uuid.UUID
+    servico_id: uuid.UUID
 
 
 CorStatus = Literal["info", "alerta", "atencao", "perigo", "sucesso", "neutro"]
@@ -494,7 +496,7 @@ class GravacaoSetorAtendimento(BaseModel):
 
 class GravacaoRecorrente(BaseModel):
     nome: str = Field(min_length=1, max_length=200)
-    categoria_id: uuid.UUID
+    servico_id: uuid.UUID
     titulo: str = Field(min_length=3, max_length=250)
     descricao: str = ""
     periodicidade_quantidade: int = Field(1, gt=0)
@@ -509,7 +511,7 @@ class GravacaoRecorrente(BaseModel):
 
 class RecorrenteLeitura(GravacaoRecorrente):
     id: uuid.UUID
-    categoria_caminho: str
+    servico_caminho: str
     solicitante_nome: str
     ultima_geracao_em: datetime | None
 
@@ -540,8 +542,26 @@ class SaudeChamados(BaseModel):
 NivelPainel = Literal["sem", "ok", "alerta", "atencao", "perigo", "resolvido"]
 
 
+class MarcadorChamadoLeitura(BaseModel):
+    id: uuid.UUID
+    nome: str
+    cor_indice: int
+
+
+class GravacaoMarcadorChamado(BaseModel):
+    nome: str = Field(min_length=1, max_length=120)
+    cor_indice: int = 0
+    ordem: int = 0
+    padrao: bool = False
+
+
+class MarcadorChamadoAdminLeitura(MarcadorChamadoLeitura):
+    padrao: bool
+    ordem: int
+
+
 class ItemPainel(BaseModel):
-    """Uma linha do painel. Nada além do que a TV mostra: título oculto se a categoria for sigilosa, só os dois primeiros nomes."""
+    """Uma linha do painel. Nada além do que a TV mostra: título oculto se o serviço for sigiloso, só os dois primeiros nomes."""
     numero: int
     titulo: str
     solicitante: str = Field(description="Dois primeiros nomes de quem pediu.")
@@ -557,6 +577,7 @@ class ItemPainel(BaseModel):
     percentual: int | None = Field(None, description="Quanto do prazo que define a cor já foi consumido.")
     estourado: bool
     pausado: bool
+    marcadores: list[MarcadorChamadoLeitura] = Field(default_factory=list)
 
 
 class IndicadoresPainel(BaseModel):

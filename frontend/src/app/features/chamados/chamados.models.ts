@@ -35,7 +35,7 @@ export interface ContextoChamados {
 
 export type TipoCampo = 'texto' | 'texto_longo' | 'numero' | 'data' | 'lista' | 'sim_nao';
 
-/** Campo adicional da categoria (ou herdado de uma categoria acima). */
+/** Campo adicional do serviço (ou herdado de um serviço acima). */
 export interface CampoAdicional {
   id: string;
   rotulo: string;
@@ -62,7 +62,7 @@ export interface GravacaoCampo {
 
 export interface CampoLeitura extends GravacaoCampo {
   id: string;
-  categoria_id: string;
+  servico_id: string;
 }
 
 export interface LocalResumo {
@@ -102,7 +102,7 @@ export interface AprovacaoPendente {
   criado_em: string;
 }
 
-export interface CategoriaCatalogo {
+export interface ServicoCatalogo {
   id: string;
   pai_id: string | null;
   nome: string;
@@ -118,7 +118,7 @@ export interface CategoriaCatalogo {
 export interface AberturaChamado {
   titulo: string;
   descricao: string;
-  categoria_id: string;
+  servico_id: string;
   tipo: TipoChamado;
   impedindo_trabalho: boolean | null;
   setor_solicitante_id: number | null;
@@ -151,8 +151,8 @@ export interface ChamadoResumo {
   substatus_id: string | null;
   prioridade: Prioridade;
   prioridade_origem: string;
-  categoria_id: string;
-  categoria_caminho: string;
+  servico_id: string;
+  servico_caminho: string;
   setor_id: number;
   setor_nome: string;
   responsavel_id: number | null;
@@ -205,6 +205,8 @@ export interface ChamadoDetalhe extends ChamadoResumo {
     alterar: boolean; tarefas: boolean; pedir_aprovacao: boolean; incluir_em_copia: boolean;
     /** Quem atende: escolhe a categoria ITIL (também depois de resolvido). */
     classificar?: boolean;
+    /** Controle total: apaga o chamado permanentemente. */
+    excluir?: boolean;
   };
   local: LocalResumo | null;
   relacionado: ChamadoRelacionavel | null;
@@ -218,6 +220,7 @@ export interface ChamadoDetalhe extends ChamadoResumo {
   /** Classificação técnica: só vem para quem atende (nula = pendente). */
   categoria_itil_id?: string | null;
   categoria_itil?: string;
+  marcadores: MarcadorChamado[];
 }
 
 export interface TarefaChamado {
@@ -248,7 +251,7 @@ export interface ValidacaoChamado {
 /** O que o `PATCH /chamados/{numero}` aceita (só os campos enviados mudam). */
 export interface AlteracaoChamado {
   versao: number;
-  categoria_id?: string;
+  servico_id?: string;
   setor_id?: number;
   responsavel_id?: number | null;
   prioridade?: Prioridade;
@@ -297,7 +300,7 @@ export interface SetorAtendimento {
 
 export interface GravacaoRecorrente {
   nome: string;
-  categoria_id: string;
+  servico_id: string;
   titulo: string;
   descricao: string;
   periodicidade_quantidade: number;
@@ -312,7 +315,7 @@ export interface GravacaoRecorrente {
 
 export interface Recorrente extends GravacaoRecorrente {
   id: string;
-  categoria_caminho: string;
+  servico_caminho: string;
   solicitante_nome: string;
   ultima_geracao_em: string | null;
 }
@@ -352,7 +355,7 @@ export interface Sla {
   ativo: boolean;
 }
 
-export interface GravacaoCategoria {
+export interface GravacaoServico {
   nome: string;
   pai_id: string | null;
   ativa: boolean;
@@ -378,7 +381,7 @@ export interface GravacaoCategoriaItil { nome: string; pai_id: string | null; at
 export interface CategoriaItil extends GravacaoCategoriaItil { id: string; caminho: string; nivel: number; chamados: number }
 export interface CategoriaItilResumo { id: string; caminho: string }
 
-export interface Categoria extends GravacaoCategoria {
+export interface Servico extends GravacaoServico {
   id: string;
   caminho: string;
   nivel: number;
@@ -386,6 +389,10 @@ export interface Categoria extends GravacaoCategoria {
   setor_efetivo_nome: string;
   herda_setor: boolean;
 }
+
+export interface MarcadorChamado { id: string; nome: string; cor_indice: number }
+export interface MarcadorChamadoAdmin extends MarcadorChamado { padrao: boolean; ordem: number }
+export interface GravacaoMarcadorChamado { nome: string; cor_indice: number; ordem: number; padrao: boolean }
 
 // --- Rótulos -------------------------------------------------------------------------------------------------------------
 
@@ -487,6 +494,7 @@ export interface ItemPainel {
   numero: number; titulo: string; solicitante: string; responsavel: string; local: string; setor_nome: string;
   aberto_em: string; solucionado_em: string | null; status_base: StatusBase; status_nome: string; prioridade: Prioridade;
   nivel: NivelPainel; percentual: number | null; estourado: boolean; pausado: boolean;
+  marcadores: MarcadorChamado[];
 }
 
 export interface EstadoPainel {

@@ -221,6 +221,44 @@ def alterar(sessao: Session, usuario: Usuario, p: Papeis, numero: int, versao: i
         mudancas.append(f"prioridade: {chamado.prioridade} → {campos['prioridade']} ({motivo})")
         chamado.prioridade, chamado.prioridade_origem = campos["prioridade"], "responsavel"
 
+    # itsm-5: vínculo semântico entre chamados (merge/duplicata)
+    if "relacionado_id" in campos or "tipo_relacao" in campos:
+        novo_relacionado_id = campos.get("relacionado_id", chamado.relacionado_id)
+        novo_tipo = campos.get("tipo_relacao", chamado.tipo_relacao)
+        if novo_relacionado_id is not None:
+            pai = sessao.get(Chamado, novo_relacionado_id)
+            if pai is None or pai.excluido_em is not None or pai.id == chamado.id:
+                raise ErroChamado("Escolha um chamado válido para vincular.", 400, "relacionado_invalido")
+            if novo_tipo not in ('duplicata_de', 'causado_por_problema', 'relacionado', None):
+                raise ErroChamado("Tipo de relação inválido.", 400, "tipo_relacao_invalido")
+            if novo_relacionado_id != chamado.relacionado_id:
+                mudancas.append(f"vinculado ao chamado #{pai.numero} como {novo_tipo or 'relacionado'}")
+                # Se duplicata: notifica o solicitante do filho
+                if novo_tipo == 'duplicata_de' and chamado.solicitante_id:
+                    _avisar(sessao, [chamado.solicitante_id], f"Chamado #{chamado.numero} consolidado",
+                            f"Seu chamado foi consolidado ao chamado #{pai.numero}, que está sendo atendido pela equipe. "
+                            f"Você será notificado quando for resolvido.",
+                            chamado, f"duplicata:{pai.id}:{chamado.id}", "chamados.alterado", usuario)
+        elif novo_tipo is not None:
+            raise ErroChamado("Informe o chamado ao vincular um tipo de relação.", 400, "relacionado_obrigatorio")
+        elif chamado.relacionado_id is not None:
+            mudancas.append("vínculo de chamado removido")
+        chamado.relacionado_id = novo_relacionado_id
+        chamado.tipo_relacao = novo_tipo
+
+    # itsm-2: vínculo com Problema ITIL
+    if "problema_id" in campos and campos["problema_id"] != chamado.problema_id:
+        from app.models.chamados import Problema
+        novo_pid = campos["problema_id"]
+        if novo_pid is not None:
+            prob = sessao.get(Problema, novo_pid)
+            if prob is None:
+                raise ErroChamado("Problema não encontrado.", 404, "problema_nao_encontrado")
+            mudancas.append(f"vinculado ao Problema {prob.codigo}")
+        else:
+            mudancas.append("vínculo com Problema removido")
+        chamado.problema_id = novo_pid
+
     if not mudancas:
         return chamado
     chamado.versao += 1

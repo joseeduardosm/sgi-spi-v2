@@ -265,19 +265,30 @@ def _equipe(sessao: Session, setores: set[int] | None, inicio: date, fim: date) 
     de = _limites(min(i for i, _ in janelas.values()), fim)[0]
     ate = _limites(fim, fim)[1]
     no_escopo = [Chamado.excluido_em.is_(None)] + ([Chamado.setor_id.in_(setores or {-1})] if setores is not None else [])
-    resolucoes = sessao.execute(select(SolucaoChamado.autor_id, SolucaoChamado.chamado_id, SolucaoChamado.criado_em).join(Chamado, Chamado.id == SolucaoChamado.chamado_id)
+    resolucoes = sessao.execute(select(SolucaoChamado.autor_id, SolucaoChamado.chamado_id, SolucaoChamado.criado_em, Chamado.fcr)
+                                .join(Chamado, Chamado.id == SolucaoChamado.chamado_id)
                                 .where(SolucaoChamado.autor_id.is_not(None), SolucaoChamado.criado_em >= de, SolucaoChamado.criado_em < ate, *no_escopo)).all()
     assumidos = sessao.execute(select(Chamado.responsavel_id, Chamado.id, Chamado.tomado_em)
                                .where(Chamado.responsavel_id.is_not(None), Chamado.tomado_em >= de, Chamado.tomado_em < ate, *no_escopo)).all()
 
     def contar(linhas) -> dict[int, dict[str, int]]:
         resultado: dict[int, dict[str, set]] = defaultdict(lambda: {k: set() for k in janelas})
-        for pessoa, chamado, quando in linhas:
+        for pessoa, chamado, quando, *_ in linhas:
             dia = _utc(quando).astimezone(FUSO_SAO_PAULO).date()
             for k, (i, f) in janelas.items():
                 if i <= dia <= f:
                     resultado[pessoa][k].add(chamado)
         return {p: {k: len(v) for k, v in j.items()} for p, j in resultado.items()}
+
+    # FCR do período por analista: chamados com fcr=True / chamados com fcr avaliado (não None)
+    fcr_por_analista: dict[int, tuple[int, int]] = defaultdict(lambda: (0, 0))  # (fcr_sim, avaliados)
+    for pessoa, _ch, quando, fcr in resolucoes:
+        if pessoa is None or fcr is None:
+            continue
+        dia = _utc(quando).astimezone(FUSO_SAO_PAULO).date()
+        if inicio <= dia <= fim:
+            sim, total = fcr_por_analista[pessoa]
+            fcr_por_analista[pessoa] = (sim + (1 if fcr else 0), total + 1)
 
     resolvidos, pegos = contar(resolucoes), contar(assumidos)
     pessoas = set(resolvidos) | set(pegos)
@@ -289,9 +300,12 @@ def _equipe(sessao: Session, setores: set[int] | None, inicio: date, fim: date) 
     linhas = []
     for pid, u in usuarios.items():
         r, a = resolvidos.get(pid, vazio), pegos.get(pid, vazio)
+        fcr_sim, fcr_total = fcr_por_analista.get(pid, (0, 0))
+        fcr_pct = round(fcr_sim * 100 / fcr_total, 1) if fcr_total else None
         linhas.append({"usuario_id": pid, "nome": primeiros_nomes(u.nome_completo or u.login),
                        "resolvidos_7d": r["7d"], "assumidos_7d": a["7d"], "resolvidos_30d": r["30d"], "assumidos_30d": a["30d"],
-                       "resolvidos_semana": round(r["periodo"] / semanas, 1), "assumidos_semana": round(a["periodo"] / semanas, 1)})
+                       "resolvidos_semana": round(r["periodo"] / semanas, 1), "assumidos_semana": round(a["periodo"] / semanas, 1),
+                       "fcr_pct": fcr_pct, "fcr_avaliados": fcr_total})
     return sorted(linhas, key=lambda x: (-x["resolvidos_30d"], -x["assumidos_30d"], x["nome"]))[:12]
 
 
@@ -309,7 +323,7 @@ def relatorio(sessao: Session, setores: set[int] | None, area: str, inicio: date
     if (fim - inicio).days >= MAXIMO_DIAS_RELATORIO:
         raise ErroChamado("Escolha um período de até 1 ano.")
     de, ate = _limites(inicio, fim)
-    base = select(Chamado).options(selectinload(Chamado.categoria)).where(Chamado.excluido_em.is_(None))
+    base = select(Chamado).options(selectinload(Chamado.servico)).where(Chamado.excluido_em.is_(None))
     if setores is not None:
         base = base.where(Chamado.setor_id.in_(setores or {-1}))
     do_periodo = list(sessao.scalars(base.where(or_((Chamado.aberto_em >= de) & (Chamado.aberto_em < ate),
@@ -380,13 +394,13 @@ def relatorio(sessao: Session, setores: set[int] | None, area: str, inicio: date
     categorias: dict[str, _Grupo] = defaultdict(_Grupo)
     setores_g: dict[str, _Grupo] = defaultdict(_Grupo)
     for c in abertos + resolvidos:
-        categorias[c.categoria.caminho].id = str(c.categoria_id)
+        categorias[c.servico.caminho].id = str(c.servico_id)
         setores_g[c.setor_nome].id = str(c.setor_id)
     for c in abertos:
-        categorias[c.categoria.caminho].abertos += 1
+        categorias[c.servico.caminho].abertos += 1
         setores_g[c.setor_nome].abertos += 1
     for c in resolvidos:
-        for g in (categorias[c.categoria.caminho], setores_g[c.setor_nome]):
+        for g in (categorias[c.servico.caminho], setores_g[c.setor_nome]):
             g.resolvidos += 1
             if c.prazo_ttr is not None:
                 g.com_prazo += 1

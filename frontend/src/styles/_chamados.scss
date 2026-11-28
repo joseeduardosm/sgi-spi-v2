@@ -171,8 +171,11 @@
     .acao-pequena { justify-self: start; }
     .linha-do-tempo { margin: 0; }
     dl { display: grid; gap: var(--spi-espaco-12); margin: 0; }
-    dt { color: var(--spi-apagado); font-size: var(--spi-texto-legenda); font-weight: 600; }
-    dd { display: grid; justify-items: start; gap: var(--spi-espaco-4); margin: var(--spi-espaco-4) 0 0; color: var(--spi-texto); font-size: var(--spi-texto-compacto); overflow-wrap: anywhere; }
+    dt { color: var(--spi-apagado); font-size: var(--spi-texto-legenda); font-weight: 600; overflow-wrap: anywhere; }
+    dd { display: grid; justify-items: start; gap: var(--spi-espaco-4); margin: var(--spi-espaco-4) 0 0; color: var(--spi-texto); font-size: var(--spi-texto-compacto); overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
+    // Selects e inputs dentro de dd (sem .campo-linha) ficam contidos na coluna da sidebar
+    dd select, dd input, dd textarea { width: 100%; max-width: 100%; margin: 0; }
+    dd app-seletor-usuarios { display: block; min-width: 0; max-width: 100%; }
     dd small { color: var(--spi-apagado); font-size: var(--spi-texto-legenda); }
   }
 
@@ -182,9 +185,11 @@
     display: grid;
     gap: var(--spi-espaco-4);
     min-width: 0;
+    max-width: 100%;
 
     label { margin: 0; color: var(--spi-rotulo); font-size: var(--spi-texto-legenda); font-weight: 600; }
-    input, select, textarea { width: 100%; margin: 0; }
+    input, select, textarea { width: 100%; max-width: 100%; margin: 0; }
+    app-seletor-usuarios { min-width: 0; max-width: 100%; }
   }
   .formulario-linha-chamado { display: grid; gap: var(--spi-espaco-12); }
   .formulario-linha-chamado > button { justify-self: start; }

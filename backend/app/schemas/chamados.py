@@ -13,6 +13,8 @@ from pydantic import BaseModel, Field
 
 StatusBase = Literal["novo", "em_atendimento", "pendente", "em_aprovacao", "solucionado"]
 Prioridade = Literal["baixa", "normal", "alta", "urgente"]
+TipoRelacao = Literal["duplicata_de", "causado_por_problema", "relacionado"]
+StatusProblema = Literal["investigando", "contornado", "resolvido"]
 TipoChamado = Literal["incidente", "requisicao"]
 FiltroFila = Literal["abertos", "meus", "setor", "novos", "sem_responsavel", "sem_itil", "solucionados", "todos"]
 FiltroMeus = Literal["abertos", "aguardando", "resolvidos", "todos"]
@@ -87,6 +89,14 @@ class LocalResumo(BaseModel):
     andar: int | None = Field(None, description="Andar da sala (-1 subsolo, 0 térreo), para agrupar a lista.")
 
 
+class ProblemaResumo(BaseModel):
+    id: uuid.UUID
+    codigo: str
+    titulo: str
+    workaround: str | None
+    status: "StatusProblema"
+
+
 class ChamadoRelacionavel(BaseModel):
     id: uuid.UUID
     numero: int
@@ -135,6 +145,7 @@ class NovaResposta(BaseModel):
 class NovaSolucao(BaseModel):
     """JSON do campo `dados` do `POST /chamados/{numero}/solucao`."""
     texto: str = Field(min_length=1)
+    fcr: bool = Field(True, description="True (padrão) = resolvido no primeiro contato. False = exigiu retorno ao usuário.")
 
 
 class Motivo(BaseModel):
@@ -151,6 +162,9 @@ class Alteracao(BaseModel):
     responsavel_id: int | None = Field(None, description="Pessoa ativa do setor responsável; `null` tira o responsável.")
     prioridade: "Prioridade | None" = None
     motivo_prioridade: str | None = Field(None, description="Obrigatório ao mudar a prioridade (vai para o histórico).")
+    relacionado_id: uuid.UUID | None = Field(None, description="ID do chamado pai para merge/vínculo. Enviar null remove o relacionamento.")
+    tipo_relacao: "TipoRelacao | None" = Field(None, description="Semântica: duplicata_de, causado_por_problema ou relacionado.")
+    problema_id: uuid.UUID | None = Field(None, description="Problema ITIL vinculado; null remove o vínculo.")
 
 
 class InclusaoEmCopia(BaseModel):
@@ -369,6 +383,13 @@ class ChamadoDetalhe(ChamadoResumo):
     # Patrimônio vinculado
     bem: BemVinculadoResumo | None = None
     aguarda_patrimonio_em: datetime | None = Field(None, description="Preenchido enquanto o setor de patrimônio precisa validar a localização relatada pelo analista.")
+    # FCR e reincidência
+    fcr: bool | None = Field(None, description="True = resolvido no 1º contato; False = exigiu retorno; null = não avaliado.")
+    reincidencias: int = Field(0, description="Chamados do mesmo solicitante no mesmo serviço nos últimos 30 dias (exclui este).")
+    # itsm-5: semântica da relação chamado → chamado
+    tipo_relacao: "TipoRelacao | None" = Field(None, description="Semântica do campo relacionado: duplicata_de, causado_por_problema ou relacionado.")
+    # itsm-2: Problema ITIL vinculado
+    problema: ProblemaResumo | None = Field(None, description="Problema ITIL vinculado ao chamado (Problem Management).")
 
 
 class CategoriaItilResumo(BaseModel):

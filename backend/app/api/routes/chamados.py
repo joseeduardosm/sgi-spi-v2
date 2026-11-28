@@ -37,7 +37,7 @@ from app.schemas.chamados import (
     Direcao, ExpedienteLeitura, FaixaExpediente, FiltroFila, FiltroMeus, GravacaoServico, GravacaoExpediente, GravacaoSla, ItemLinhaTempo, ListaChamados,
     NovaResposta, NovaSolucao, OrdemChamados, PapeisChamados, PrazoSla, SetorResumo, SlaLeitura,
     CategoriaItilLeitura, CategoriaItilResumo, Classificacao, GravacaoCategoriaItil,
-    BemVinculadoResumo, VincularBem,
+    BemVinculadoResumo, VincularBem, ProblemaResumo,
 )
 from app.schemas.comum import RespostaErro
 from app.services import servico_anexos
@@ -239,11 +239,19 @@ class _Montador:
             satisfacao=qualidade.leitura(self.sessao, c, self.usuario, self.a),
             marcadores=[MarcadorChamadoLeitura(id=m.id, nome=m.nome, cor_indice=m.cor_indice) for m in c.marcadores],
             bem=bem_resumo, aguarda_patrimonio_em=c.aguarda_patrimonio_em,
+            fcr=c.fcr, reincidencias=servico.reincidencias(self.sessao, c),
+            tipo_relacao=c.tipo_relacao,
+            problema=(_prob_resumo(c.problema) if c.problema else None),
         )
 
 
 def _relacionavel(c: Chamado) -> ChamadoRelacionavel:
     return ChamadoRelacionavel(id=c.id, numero=c.numero, titulo=c.titulo, status_base=c.status_base, aberto_em=c.aberto_em)
+
+
+def _prob_resumo(p) -> "ProblemaResumo":
+    from app.schemas.chamados import ProblemaResumo as _PR
+    return _PR(id=p.id, codigo=p.codigo, titulo=p.titulo, workaround=p.workaround, status=p.status)
 
 
 def _campo(campo) -> CampoAdicional:
@@ -923,7 +931,7 @@ async def solucionar(numero: int, dados: str = Form(..., description="JSON de `N
     corpo = _json(NovaSolucao, dados)
     conteudos = await _arquivos(arquivos)
     with _traduzir(sessao):
-        servico.solucionar(sessao, usuario, p, numero, corpo.texto, conteudos)
+        servico.solucionar(sessao, usuario, p, numero, corpo.texto, conteudos, fcr=corpo.fcr)
         sessao.commit()
     chamado, a = servico.obter(sessao, usuario, p, numero)
     return _Montador(sessao, usuario, p, a).detalhe(chamado)

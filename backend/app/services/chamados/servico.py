@@ -603,7 +603,24 @@ def responder(sessao: Session, usuario: Usuario, p: Papeis, numero: int, texto: 
     return acompanhamento
 
 
-def solucionar(sessao: Session, usuario: Usuario, p: Papeis, numero: int, texto: str, arquivos: list[Arquivo]) -> SolucaoChamado:
+def reincidencias(sessao: Session, chamado: Chamado) -> int:
+    """Chamados do mesmo solicitante no mesmo serviço nos últimos 30 dias, excluindo o próprio."""
+    if chamado.solicitante_id is None:
+        return 0
+    from datetime import timedelta
+    limite = agora_utc() - timedelta(days=30)
+    return sessao.scalar(
+        select(func.count()).where(
+            Chamado.solicitante_id == chamado.solicitante_id,
+            Chamado.servico_id == chamado.servico_id,
+            Chamado.aberto_em >= limite,
+            Chamado.id != chamado.id,
+            Chamado.excluido_em.is_(None),
+        )
+    ) or 0
+
+
+def solucionar(sessao: Session, usuario: Usuario, p: Papeis, numero: int, texto: str, arquivos: list[Arquivo], *, fcr: bool = True) -> SolucaoChamado:
     """Resolve o chamado (o fim): grava a solução, para o relógio, abre a janela do "Não resolveu" e avisa o solicitante."""
     chamado, a = obter(sessao, usuario, p, numero)
     if not acesso.atende(a, p, chamado):
@@ -619,6 +636,7 @@ def solucionar(sessao: Session, usuario: Usuario, p: Papeis, numero: int, texto:
     chamado.solucoes.append(solucao)
     chamado.status_base = STATUS_SOLUCIONADO
     chamado.solucionado_em = agora
+    chamado.fcr = fcr
     chamado.tomado_em = chamado.tomado_em or agora
     if chamado.responsavel_id is None:
         chamado.responsavel_id = usuario.id
@@ -642,6 +660,27 @@ def solucionar(sessao: Session, usuario: Usuario, p: Papeis, numero: int, texto:
                 f"setor-solicitante:solucao:{solucao.id}", "chamados.setor_solicitante", usuario, forcar_email=True)
     _avisar(sessao, ids_em_copia(sessao, chamado), f"Chamado #{chamado.numero} resolvido", corpo, chamado, f"solucao:{solucao.id}:copia",
             "chamados.solucionado", usuario)
+    # Cascata de duplicatas: fecha todos os filhos com tipo_relacao = 'duplicata_de'
+    duplicatas = sessao.scalars(
+        select(Chamado).where(
+            Chamado.relacionado_id == chamado.id,
+            Chamado.tipo_relacao == 'duplicata_de',
+            Chamado.status_base != STATUS_SOLUCIONADO,
+            Chamado.excluido_em.is_(None),
+        )
+    ).all()
+    for filho in duplicatas:
+        filho.status_base = STATUS_SOLUCIONADO
+        filho.solucionado_em = agora
+        filho.fcr = None  # cascata não conta como FCR avaliado
+        filho.versao += 1
+        texto_cascata = (f"Chamado consolidado ao chamado #{chamado.numero}, que foi resolvido pela equipe.")
+        sessao.add(AcompanhamentoChamado(chamado_id=filho.id, autor_id=None, automatico=True, texto=texto_cascata))
+        if filho.solicitante_id:
+            _avisar(sessao, [filho.solicitante_id], f"Chamado #{filho.numero} resolvido",
+                    f"O chamado #{chamado.numero} ao qual o seu chamado estava relacionado foi resolvido. "
+                    f"Acesse o chamado #{filho.numero} para ver o resultado.",
+                    filho, f"cascata-duplicata:{chamado.id}:{filho.id}", "chamados.solucionado", usuario)
     return solucao
 
 

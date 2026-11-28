@@ -21,7 +21,7 @@ import { ChamadosTempoRealService } from './chamados-tempo-real.service';
 import {
   AlteracaoChamado, AnexoChamado, ServicoCatalogo, CategoriaItilResumo, ChamadoDetalhe, COR_STATUS, dataHora, ItemLinhaTempo, MarcadorChamado, nivelPrazo, PessoaResumo, PrazoSla, Prioridade,
   ROTULOS_PRIORIDADE, ROTULOS_STATUS, rotuloStatusSolicitante, SetorResumo, Substatus, tamanhoLegivel, textoPrazo, MotivoPendencia, NOTAS_SATISFACAO,
-  RespostaPronta,
+  RespostaPronta, TipoRelacaoChamado,
 } from './chamados.models';
 import { classeMarcador } from '../tarefas/marcadores.paleta';
 
@@ -267,7 +267,10 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
                   @if (modo() === 'responder' && c.acoes.responder_privado) {
                     <label class="linha-caixa"><input type="checkbox" name="privado" [(ngModel)]="privado" /> Mensagem privada (só a equipe que atende vê)</label>
                   }
-                  @if (modo() === 'resolver') { <p class="dica-formulario">Resolver encerra o chamado: o solicitante é avisado e tem alguns dias úteis para dizer que não resolveu.</p> }
+                  @if (modo() === 'resolver') {
+                    <label class="linha-caixa"><input type="checkbox" name="exigiu-retorno" [ngModel]="!fcr" (ngModelChange)="fcr = !$event" /> Exigiu retorno ao solicitante <small>(se marcado, não conta como FCR)</small></label>
+                    <p class="dica-formulario">Resolver encerra o chamado: o solicitante é avisado e tem alguns dias úteis para dizer que não resolveu.</p>
+                  }
                   @if (arquivos().length) {
                     <ul class="arquivos-chamado">@for (a of arquivos(); track $index) { <li>{{ a.name }} <small>{{ tamanho(a.size) }}</small>
                       <button type="button" class="acao-secundaria acao-pequena" [attr.aria-label]="'Remover ' + a.name" (click)="remover($index)">Remover</button></li> }</ul>
@@ -462,7 +465,31 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
                     }
                   </dd>
                 </div>
-                @if (c.relacionado) { <div><dt>Relacionado</dt><dd><a [routerLink]="['/chamados', c.relacionado.numero]">#{{ c.relacionado.numero }} · {{ c.relacionado.titulo }}</a></dd></div> }
+                @if (c.reincidencias) {
+                  <div>
+                    <dt>Reincidência</dt>
+                    <dd><span class="selo-status" data-chamado="alerta">{{ c.reincidencias }} chamado{{ c.reincidencias !== 1 ? 's' : '' }} anterior{{ c.reincidencias !== 1 ? 'es' : '' }} deste solicitante nos últimos 30 dias</span></dd>
+                  </div>
+                }
+                @if (c.relacionado) {
+                  <div>
+                    <dt>{{ c.tipo_relacao ? rotuloTipoRelacao(c.tipo_relacao) : 'Relacionado' }}</dt>
+                    <dd><a [routerLink]="['/chamados', c.relacionado.numero]">#{{ c.relacionado.numero }} · {{ c.relacionado.titulo }}</a></dd>
+                  </div>
+                }
+                @if (c.problema) {
+                  <div>
+                    <dt>Problema ITIL</dt>
+                    <dd>
+                      <span class="selo-status" [attr.data-chamado]="c.problema.status === 'resolvido' ? 'sucesso' : c.problema.status === 'contornado' ? 'alerta' : 'perigo'">
+                        {{ c.problema.codigo }} — {{ c.problema.titulo }}
+                      </span>
+                      @if (c.problema.workaround) {
+                        <small style="display:block;margin-top:.25rem"><strong>Contorno:</strong> {{ c.problema.workaround }}</small>
+                      }
+                    </dd>
+                  </div>
+                }
               </dl>
               @if (c.acoes.alterar) {
                 @if (!alterando()) {
@@ -495,6 +522,18 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
                     @if (alteracao.prioridade !== c.prioridade) {
                       <div class="campo-linha"><label for="dc-alt-motivo">Por que a prioridade mudou?</label>
                         <input id="dc-alt-motivo" name="alt-motivo" maxlength="300" [(ngModel)]="alteracao.motivo_prioridade" /></div>
+                    }
+                    <div class="campo-linha"><label for="dc-alt-rel-tipo">Tipo de relação com chamado pai</label>
+                      <select id="dc-alt-rel-tipo" name="alt-rel-tipo" [(ngModel)]="alteracao.tipo_relacao">
+                        <option [ngValue]="null">Nenhum (remover relação)</option>
+                        <option value="relacionado">Relacionado a</option>
+                        <option value="duplicata_de">Duplicata de</option>
+                        <option value="causado_por_problema">Causado por problema</option>
+                      </select></div>
+                    @if (alteracao.tipo_relacao) {
+                      <div class="campo-linha"><label for="dc-alt-rel-id">Nº do chamado pai</label>
+                        <input id="dc-alt-rel-id" name="alt-rel-id" type="number" min="1" placeholder="Ex: 1234"
+                          [ngModel]="alteracao._relacionado_numero" (ngModelChange)="alteracao._relacionado_numero = $event" /></div>
                     }
                     <footer class="acoes-formulario">
                       <button type="button" class="acao-secundaria acao-pequena" (click)="alterando.set(false)">Cancelar</button>
@@ -531,6 +570,8 @@ export class DetalheChamadoComponent implements OnInit {
   protected readonly formatos = FORMATOS;
   protected texto = '';
   protected privado = false;
+  // FCR: true = resolvido no primeiro contato (padrão); false = exigiu retorno
+  protected fcr = true;
   protected data = dataHora;
   protected tamanho = tamanhoLegivel;
 
@@ -593,7 +634,12 @@ export class DetalheChamadoComponent implements OnInit {
   protected pedidoAprovacao = '';
   protected alvoAprovacao: { tipo: 'pessoa' | 'setor'; id: number | null } = { tipo: 'pessoa', id: null };
   protected alvoCopia: string | null = null;
-  protected alteracao: AlteracaoChamado & { responsavel_id: number | null } = { versao: 0, responsavel_id: null };
+  protected alteracao: AlteracaoChamado & { responsavel_id: number | null; _relacionado_numero?: number | null } = { versao: 0, responsavel_id: null };
+
+  protected rotuloTipoRelacao(tipo: string): string {
+    const r: Record<string, string> = { duplicata_de: 'Duplicata de', causado_por_problema: 'Causado por problema', relacionado: 'Relacionado a' };
+    return r[tipo] ?? 'Relacionado';
+  }
   // --- Bem patrimonial ---
   private readonly patrimonioApi = inject(PatrimonioApiService);
   protected readonly vincularBemAberto = signal(false);
@@ -778,7 +824,7 @@ export class DetalheChamadoComponent implements OnInit {
   protected abrirAlteracao(): void {
     const c = this.chamado()!;
     this.alteracao = { versao: c.versao, responsavel_id: c.responsavel_id, setor_id: c.setor_id, servico_id: c.servico_id, prioridade: c.prioridade, motivo_prioridade: '',
-      substatus_id: c.substatus_id };
+      substatus_id: c.substatus_id, tipo_relacao: c.tipo_relacao ?? null, _relacionado_numero: c.relacionado?.numero ?? null };
     this.responsavelEscolhido = c.responsavel_id ? [{ id: c.responsavel_id, login: '', nome_completo: c.responsavel_nome, cargo: '', ativo: true }] : [];
     if (!this.listaSubstatus().length) this.api.substatus().subscribe((x) => this.listaSubstatus.set(x));
     this.carregarResponsaveis();
@@ -798,6 +844,27 @@ export class DetalheChamadoComponent implements OnInit {
     if (this.alteracao.prioridade !== c.prioridade) {
       dados.prioridade = this.alteracao.prioridade;
       dados.motivo_prioridade = this.alteracao.motivo_prioridade;
+    }
+    // itsm-5: tipo_relacao mudou — busca o chamado pai pelo número para obter o UUID
+    const novoTipo = this.alteracao.tipo_relacao ?? null;
+    const tipoMudou = novoTipo !== (c.tipo_relacao ?? null);
+    const numMudou = this.alteracao._relacionado_numero !== (c.relacionado?.numero ?? null);
+    if (tipoMudou || numMudou) {
+      if (!novoTipo || !this.alteracao._relacionado_numero) {
+        dados.tipo_relacao = null;
+        dados.relacionado_id = null;
+        this.executar(this.api.alterar(this.numero, dados), 'Não foi possível alterar o chamado', () => { this.alterando.set(false); this.responsaveis.set([]); });
+      } else {
+        this.api.detalhe(this.alteracao._relacionado_numero!).subscribe({
+          next: (pai) => {
+            dados.tipo_relacao = novoTipo;
+            dados.relacionado_id = pai.id;
+            this.executar(this.api.alterar(this.numero, dados), 'Não foi possível alterar o chamado', () => { this.alterando.set(false); this.responsaveis.set([]); });
+          },
+          error: () => this.dialogos.mostrarErro({ status: 404 } as any, `Chamado #${this.alteracao._relacionado_numero} não encontrado`),
+        });
+      }
+      return;
     }
     this.executar(this.api.alterar(this.numero, dados), 'Não foi possível alterar o chamado', () => {
       this.alterando.set(false);
@@ -901,7 +968,7 @@ export class DetalheChamadoComponent implements OnInit {
     this.enviando.set(true);
     this.recemAberto.set(false);
     const pedido = this.modo() === 'resolver'
-      ? this.api.solucionar(this.numero, this.texto, this.arquivos())
+      ? this.api.solucionar(this.numero, this.texto, this.arquivos(), this.fcr)
       : this.api.responder(this.numero, this.texto, this.privado, this.arquivos());
     pedido.subscribe({
       next: (c) => {
@@ -909,6 +976,7 @@ export class DetalheChamadoComponent implements OnInit {
         this.chamado.set(c);
         this.texto = '';
         this.privado = false;
+        this.fcr = true;
         this.arquivos.set([]);
         this.modo.set('responder');
       },

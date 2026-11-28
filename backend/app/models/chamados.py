@@ -31,6 +31,7 @@ Tabelas deste arquivo:
 import uuid
 from datetime import datetime, time
 
+import sqlalchemy as sa
 from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, SmallInteger, String, Text, Time, UniqueConstraint, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -258,6 +259,24 @@ class VinculoMarcadorChamado(Base):
     marcador_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados_marcadores.id", ondelete="CASCADE"), primary_key=True)
 
 
+class Problema(Base):
+    """Problema ITIL — causa-raiz de um ou mais incidentes. Código PRB-NNN gerado automaticamente."""
+    __tablename__ = "problemas"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    codigo: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
+    titulo: Mapped[str] = mapped_column(String(300), nullable=False)
+    causa_raiz: Mapped[str | None] = mapped_column(Text)
+    workaround: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(
+        sa.Enum('investigando', 'contornado', 'resolvido', name='status_problema'),
+        default='investigando', server_default='investigando',
+    )
+    responsavel_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
+    setor_id: Mapped[int | None] = mapped_column(ForeignKey("setores.id", ondelete="SET NULL"))
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
+    resolvido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Chamado(Base):
     """O chamado. Solucionado é o fim; o importado do GLPI é somente leitura e não tem o SLA recalculado."""
     __tablename__ = "chamados"
@@ -320,8 +339,14 @@ class Chamado(Base):
     # Até quando o solicitante pode dizer "Não resolveu" (5 dias úteis, parâmetro)
     reabrir_ate: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reaberturas: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # FCR: True = resolvido no primeiro contato; False = exigiu retorno; None = não avaliado
+    fcr: Mapped[bool | None] = mapped_column(Boolean)
     # Chamado anterior do mesmo solicitante (o serviço não aceita chamado de outra pessoa)
     relacionado_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chamados.id", ondelete="SET NULL"))
+    # Semântica da relação: 'duplicata_de' fecha em cascata; 'causado_por_problema' vincula ao Problema; 'relacionado' é informativo
+    tipo_relacao: Mapped[str | None] = mapped_column(sa.Enum('duplicata_de', 'causado_por_problema', 'relacionado', name='tipo_relacao_chamado'))
+    # Problema ITIL vinculado ao chamado (Problem Management — itsm-2)
+    problema_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("problemas.id", ondelete="SET NULL"))
     # Chamado-pai (Nomeação/Exoneração geram um filho por serviço)
     pai_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chamados.id", ondelete="RESTRICT"), index=True)
     admissao_id: Mapped[int | None] = mapped_column(ForeignKey("rh_admissoes.id", ondelete="SET NULL"), index=True)
@@ -353,6 +378,7 @@ class Chamado(Base):
 
     servico: Mapped[ServicoChamados] = relationship()
     marcadores: Mapped[list[MarcadorChamados]] = relationship(secondary="chamados_marcadores_vinculos", lazy="selectin")
+    problema: Mapped[Problema | None] = relationship(foreign_keys=[problema_id])
     categoria_itil: Mapped[CategoriaItilChamados | None] = relationship()
     acompanhamentos: Mapped[list["AcompanhamentoChamado"]] = relationship(
         back_populates="chamado", cascade="all, delete-orphan", order_by="AcompanhamentoChamado.criado_em"

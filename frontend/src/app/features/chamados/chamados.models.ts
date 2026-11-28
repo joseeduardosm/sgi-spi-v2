@@ -225,6 +225,31 @@ export interface ChamadoDetalhe extends ChamadoResumo {
   bem?: BemVinculadoChamado | null;
   /** Preenchido enquanto o setor de patrimônio precisa validar a localização relatada pelo analista. */
   aguarda_patrimonio_em?: string | null;
+  /** true = resolvido no primeiro contato (FCR); false = exigiu retorno; null = não avaliado. */
+  fcr?: boolean | null;
+  /** Chamados do mesmo solicitante no mesmo serviço nos últimos 30 dias (excluindo este). */
+  reincidencias?: number;
+  /** Semântica da relação com chamado pai (itsm-5). */
+  tipo_relacao?: TipoRelacaoChamado | null;
+  /** Problema ITIL vinculado ao chamado (itsm-2). */
+  problema?: ProblemaResumo | null;
+}
+
+export type TipoRelacaoChamado = 'duplicata_de' | 'causado_por_problema' | 'relacionado';
+export type StatusProblema = 'investigando' | 'contornado' | 'resolvido';
+
+export const ROTULOS_TIPO_RELACAO: Record<TipoRelacaoChamado, string> = {
+  duplicata_de: 'Duplicata de',
+  causado_por_problema: 'Causado por problema',
+  relacionado: 'Relacionado a',
+};
+
+export interface ProblemaResumo {
+  id: string;
+  codigo: string;
+  titulo: string;
+  workaround: string | null;
+  status: StatusProblema;
 }
 
 export interface BemVinculadoChamado {
@@ -273,6 +298,11 @@ export interface AlteracaoChamado {
   prioridade?: Prioridade;
   motivo_prioridade?: string;
   substatus_id?: string | null;
+  /** itsm-5: relação semântica com chamado pai. */
+  relacionado_id?: string | null;
+  tipo_relacao?: TipoRelacaoChamado | null;
+  /** itsm-2: vínculo com Problema ITIL. */
+  problema_id?: string | null;
 }
 
 // --- Parâmetros do marco 3 ---

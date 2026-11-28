@@ -59,8 +59,8 @@ export class ChamadosApiService {
     return this.http.post<ChamadoDetalhe>(`${this.base}/${numero}/acompanhamentos`, this.formulario({ texto, privado }, arquivos));
   }
 
-  solucionar(numero: number, texto: string, arquivos: File[]): Observable<ChamadoDetalhe> {
-    return this.http.post<ChamadoDetalhe>(`${this.base}/${numero}/solucao`, this.formulario({ texto }, arquivos));
+  solucionar(numero: number, texto: string, arquivos: File[], fcr = true): Observable<ChamadoDetalhe> {
+    return this.http.post<ChamadoDetalhe>(`${this.base}/${numero}/solucao`, this.formulario({ texto, fcr }, arquivos));
   }
 
   // --- Marco 2 ---

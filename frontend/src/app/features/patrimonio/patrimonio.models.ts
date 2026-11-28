@@ -31,7 +31,7 @@ export const ROTULOS_STATUS: Record<string, string> = {
 export const COR_SITUACAO: Record<SituacaoBem, number> = { ativo: 10, em_manutencao: 3, inservivel: 2, extraviado: 1, baixado: 0 };
 export const COR_STATUS: Record<string, number> = { pendente: 3, autorizada: 4, concluida: 10, recusada: 1, cancelada: 0, rascunho: 0, aprovada: 10, parcial: 3, aguardando_aceite: 3 };
 
-export interface AcessoPatrimonio { usuario_id: number; pode_operar: boolean; pode_administrar: boolean }
+export interface AcessoPatrimonio { usuario_id: number; pode_operar: boolean; pode_administrar: boolean; pode_excluir_bem?: boolean }
 
 export interface Localizacao {
   id: string; pai_id: string | null; tipo: 'predio' | 'andar' | 'lado' | 'sala' | 'reservado'; nome: string; codigo: string | null; rotulo: string;
@@ -44,6 +44,26 @@ export interface PrefixoChapa { id: string; codigo: string; padrao: boolean; ati
 
 export interface Grupo { id: string; codigo: string; nome: string; vida_util_meses: number | null; residual_percentual: string; deprecia: boolean; ativo: boolean }
 
+/** Categoria de equipamento TI (Notebook, Monitor, Desktop...) com as regras de campos e conexão. */
+export interface CategoriaTI {
+  id: string; nome: string; exige_modelo: boolean; exige_marca: boolean; exige_ip: boolean; exige_mac: boolean;
+  exige_ram: boolean; exige_processador: boolean; exige_armazenamento: boolean;
+  permite_ser_periferico: boolean; permite_ter_perifericos: boolean;
+  /** Quando true, exibe botão "Importar especificações (.txt)" no formulário do bem. */
+  exige_specs_txt: boolean;
+  ativo: boolean;
+}
+
+/** Versão resumida de um bem para exibir na lista de periféricos conectados. */
+export interface PerifericoLeitura {
+  id: string; rotulo: string; descricao: string; categoria_ti_nome: string | null; ip: string | null; mac: string | null; responsavel_nome: string | null; sala_rotulo: string; localizacao_id: string;
+}
+
+/** Decisão sobre um periférico em uma movimentação: acompanha o host ou fica com justificativa. */
+export interface PerifericoMovimentacao {
+  bem_id: string; acompanha: boolean; justificativa?: string | null; localizacao_destino_id?: string | null;
+}
+
 export interface Bem {
   id: string; chapa: string | null; rotulo: string; descricao: string; localizacao_id: string; sala_codigo: string | null; sala_rotulo: string; andar: number | null; setor_nome: string | null;
   responsavel_id: number | null; responsavel_nome: string | null; conservacao: number; situacao: SituacaoBem; origem: OrigemBem; grupo_id: string | null; grupo_nome: string | null;
@@ -53,6 +73,14 @@ export interface Bem {
   criado_por_nome: string | null; classificacao_pendente: boolean; categoria_inservivel?: CategoriaInservivel | null; em_movimentacao: boolean; dados_contabeis_pendentes: boolean; fotos: { id: string; nome: string }[]; avisos: string[];
   criado_em: string; atualizado_em: string; baixado_em: string | null;
   sam: DadosSam | null;
+  // Dados de TI: presentes quando o bem é um equipamento de tecnologia da informação
+  categoria_ti_id: string | null; categoria_ti_nome: string | null;
+  exige_modelo: boolean | null; exige_marca: boolean | null; exige_ip: boolean | null; exige_mac: boolean | null;
+  exige_ram: boolean | null; exige_processador: boolean | null; exige_armazenamento: boolean | null;
+  permite_ter_perifericos: boolean | null; permite_ser_periferico: boolean | null;
+  ip: string | null; mac: string | null;
+  ram_tipo: string | null; ram_qtd: string | null; processador: string | null; armazenamento_tipo: string | null; armazenamento_qtd: string | null;
+  bem_principal_id: string | null; bem_principal_rotulo: string | null; qtd_perifericos: number;
 }
 /** Dados que o SAM guarda sobre o bem (importação da Visão Geral). */
 export interface DadosSam {
@@ -71,6 +99,9 @@ export interface DadosBem {
   grupo_id?: string | null; uge?: string | null; ua?: string | null; divisao?: string | null; valor_aquisicao?: string | null; valor_atual?: string | null;
   data_aquisicao?: string | null; garantia_meses?: number | null; marca?: string | null; modelo?: string | null; numero_serie?: string | null;
   nota_fiscal?: string | null; fornecedor?: string | null; observacoes?: string | null;
+  // Campos de TI
+  categoria_ti_id?: string | null; ip?: string | null; mac?: string | null;
+  ram_tipo?: string | null; ram_qtd?: string | null; processador?: string | null; armazenamento_tipo?: string | null; armazenamento_qtd?: string | null;
 }
 
 export interface Evento {
@@ -123,6 +154,10 @@ export interface PainelPatrimonio {
 /** Filtros da lista de bens (viram parâmetros da consulta e da URL). */
 export interface FiltrosBens {
   q?: string; situacao?: SituacaoBem | ''; localizacao_id?: string; grupo_id?: string; conservacao?: number | ''; garantia?: GarantiaBem | ''; contabeis_pendentes?: boolean; pagina?: number; tamanho?: number;
+  /** Filtro rápido TI: true = só equipamentos TI; false = só bens não-TI. */
+  so_ti?: boolean;
+  /** true = só equipamentos que podem ter periféricos (categoria TI com permite_ter_perifericos). */
+  so_hosts?: boolean;
   /** Coluna e sentido da ordenação (feita no servidor, vale para todas as páginas). */
   ordenar_por?: string; direcao?: 'asc' | 'desc';
 }

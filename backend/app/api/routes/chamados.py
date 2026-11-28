@@ -41,7 +41,7 @@ from app.schemas.chamados import (
 )
 from app.schemas.comum import RespostaErro
 from app.services import servico_anexos
-from app.services.chamados import acesso, acoes, campos as campos_adicionais, configuracao, motor_sla, parametros, qualidade, servico, tarefas_agendadas
+from app.services.chamados import acesso, acoes, campos as campos_adicionais, configuracao, motor_sla, parametros, qualidade, servico, tarefas_agendadas, tempo_real
 from app.services.patrimonio import servico_bens, servico_localizacoes
 from app.services.chamados.acesso import Alcance, Papeis
 from app.services.chamados.campos import DadosCampo
@@ -1167,10 +1167,16 @@ def vincular_bem(numero: int, corpo: VincularBem, ctx: tuple[Usuario, Papeis] = 
             solicitante_id=usuario.id,
         )
         mov.itens.append(ItemMovimentacao(id=uuid.uuid4(), bem_id=bem.id, origem_id=bem.localizacao_id))
+        # Periféricos que o analista confirma no mesmo local que o bem principal
+        for pid in (corpo.perifericos_confirmados or []):
+            periferico = sessao.get(Bem, pid)
+            if periferico and periferico.bem_principal_id == bem.id and not periferico.baixado_em:
+                mov.itens.append(ItemMovimentacao(id=uuid.uuid4(), bem_id=periferico.id, origem_id=periferico.localizacao_id))
         sessao.add(mov)
         sessao.flush()
         chamado.aguarda_patrimonio_em = agora_utc()
         chamado.movimentacao_id = mov.id
+        tempo_real.marcar_acao(sessao, chamado, "aguarda_patrimonio")
     chamado.versao += 1
     sessao.commit()
     return _acao(sessao, usuario, p, numero)

@@ -10,6 +10,7 @@ import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto
 import { ChamadosApiService } from './chamados-api.service';
 import { ChamadosTempoRealService } from './chamados-tempo-real.service';
 import { ColunaPainel, EstadoPainel, EventoChamado, horaPainel, ItemPainel, tempoEspera, textoNivelPainel } from './chamados.models';
+import { classeMarcador } from '../tarefas/marcadores.paleta';
 
 /** Por garantia, mesmo sem evento ao vivo, o painel busca de novo a cada 2 min. */
 const RECARGA_MS = 120000;
@@ -61,7 +62,11 @@ const ROTULOS_COLUNA: Record<ColunaPainel, string> = {
                     @for (c of colunas(); track c) {
                       @switch (c) {
                         @case ('abertura') { <td class="texto-codigo">{{ hora(item.aberto_em) }}</td> }
-                        @case ('titulo') { <td><a class="painel-tv-link" [routerLink]="['/chamados', item.numero]" (click)="$event.stopPropagation()"><span class="painel-tv-numero texto-codigo">#{{ item.numero }}</span> {{ item.titulo }}</a></td> }
+                        @case ('titulo') { <td><a class="painel-tv-link" [routerLink]="['/chamados', item.numero]" (click)="$event.stopPropagation()"><span class="painel-tv-numero texto-codigo">#{{ item.numero }}</span> {{ item.titulo }}</a>
+                          @if (item.status_base === 'pendente') { <span class="marcador-tarefa marcador-cor-6">Pendente</span> }
+                          @else { @for (m of item.marcadores; track m.id) { <span [class]="classeMarcador(m.cor_indice)">{{ m.nome }}</span> } }
+                          @if (item.aguarda_patrimonio_em) { <span class="marcador-tarefa marcador-cor-5">Aguarda Patrimônio</span> }
+                          </td> }
                         @case ('usuario') { <td>{{ item.solicitante }}</td> }
                         @case ('local') { <td>{{ item.local || '—' }}</td> }
                         @case ('espera') { <td class="texto-codigo">{{ espera(item.aberto_em) }}</td> }
@@ -103,6 +108,7 @@ export class PainelChamadosComponent implements OnInit {
 
   protected readonly estado = signal<EstadoPainel | null>(null);
   protected readonly erro = signal('');
+  protected readonly classeMarcador = classeMarcador;
   protected readonly agora = signal(Date.now());
   protected readonly paginaAtual = signal(0);
   protected readonly destacados = signal<Set<number>>(new Set());
@@ -258,6 +264,12 @@ export class PainelChamadosComponent implements OnInit {
         destacar.push(numero);
       } else if (acao === 'transferido' && agora && !anteriores.has(numero)) {
         falas.push(`Chamado ${numero} transferido para este painel`);
+        destacar.push(numero);
+      } else if (acao === 'aguarda_patrimonio' && agora) {
+        falas.push(`Chamado ${numero} aguarda validação do patrimônio`);
+        destacar.push(numero);
+      } else if (acao === 'patrimonio_validado' && agora) {
+        falas.push(`Chamado ${numero} liberado pelo patrimônio`);
         destacar.push(numero);
       }
     }

@@ -513,6 +513,7 @@ export interface ItemPainel {
   aberto_em: string; solucionado_em: string | null; status_base: StatusBase; status_nome: string; prioridade: Prioridade;
   nivel: NivelPainel; percentual: number | null; estourado: boolean; pausado: boolean;
   marcadores: MarcadorChamado[];
+  aguarda_patrimonio_em?: string | null;
 }
 
 export interface EstadoPainel {
@@ -536,7 +537,7 @@ export interface ParametrosRh { destino: 'glpi' | 'chamados' | 'na_data'; destin
 
 /** Evento ao vivo: a tela busca de novo o que mostra. */
 /** Aviso ao vivo. `acao`: o que aconteceu de marcante (o painel anuncia por voz); vazio = outra mudança. */
-export interface EventoChamado { tipo: 'novo' | 'alterado'; numero: number; acao?: '' | 'assumido' | 'resolvido' | 'reaberto' | 'transferido'; autor?: string }
+export interface EventoChamado { tipo: 'novo' | 'alterado'; numero: number; acao?: '' | 'assumido' | 'resolvido' | 'reaberto' | 'transferido' | 'aguarda_patrimonio' | 'patrimonio_validado'; autor?: string }
 
 /** Texto da coluna "Situação" do painel (a cor nunca é o único sinal). */
 export function textoNivelPainel(item: ItemPainel): string {

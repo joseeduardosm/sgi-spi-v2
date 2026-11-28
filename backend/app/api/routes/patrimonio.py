@@ -25,6 +25,7 @@ from app.core.erros import ErroApi
 from app.models.acl import NivelAcl
 from sqlalchemy import update as sql_update
 from app.models.chamados import Chamado as ChamadoModel
+from app.services.chamados import tempo_real as tempo_real_chamados
 from app.models.patrimonio import Bem, Localizacao
 from app.models.usuario import Usuario
 from app.schemas import patrimonio as esquema
@@ -512,6 +513,7 @@ def listar_perifericos(bem_id: uuid.UUID, sessao: Session = Depends(obter_sessao
             ip=p.ip, mac=p.mac,
             responsavel_nome=(p.responsavel.nome_completo or p.responsavel.login) if p.responsavel else None,
             sala_rotulo=rotulo_curto(p.localizacao),
+            localizacao_id=p.localizacao_id,
         ) for p in bens
     ]
 
@@ -579,6 +581,9 @@ def recusar_movimentacao(movimentacao_id: uuid.UUID, dados: esquema.Motivo, sess
     with _traduzir(sessao):
         mov = servico_movimentacoes.recusar(sessao, movimentacao_id, dados.motivo, usuario)
         # Libera chamados que aguardavam validação desta movimentação (recusa não atualiza o local)
+        chamados_afetados = list(sessao.scalars(sessao.query(ChamadoModel).where(ChamadoModel.movimentacao_id == movimentacao_id)))
+        for ch in chamados_afetados:
+            tempo_real_chamados.marcar_acao(sessao, ch, "patrimonio_validado")
         sessao.execute(sql_update(ChamadoModel).where(ChamadoModel.movimentacao_id == movimentacao_id).values(aguarda_patrimonio_em=None, movimentacao_id=None))
         sessao.commit()
         return _movimentacao(mov)
@@ -606,6 +611,9 @@ def concluir_movimentacao(movimentacao_id: uuid.UUID, requisicao: Request, sessa
     with _traduzir(sessao):
         mov = servico_movimentacoes.concluir(sessao, movimentacao_id, usuario, origem=_origem(requisicao))
         # Libera chamados que aguardavam validação desta movimentação (localização já foi atualizada)
+        chamados_afetados = list(sessao.scalars(sessao.query(ChamadoModel).where(ChamadoModel.movimentacao_id == movimentacao_id)))
+        for ch in chamados_afetados:
+            tempo_real_chamados.marcar_acao(sessao, ch, "patrimonio_validado")
         sessao.execute(sql_update(ChamadoModel).where(ChamadoModel.movimentacao_id == movimentacao_id).values(aguarda_patrimonio_em=None, movimentacao_id=None))
         sessao.commit()
         return _movimentacao(mov)

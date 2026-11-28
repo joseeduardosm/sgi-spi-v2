@@ -118,8 +118,8 @@ export class ChamadosApiService {
     return this.http.delete<void>(`${this.base}/${numero}`);
   }
 
-  vincularBem(numero: number, bemId: string, localizacaoId: string, motivo: string): Observable<ChamadoDetalhe> {
-    return this.http.put<ChamadoDetalhe>(`${this.base}/${numero}/bem`, { bem_id: bemId, localizacao_id: localizacaoId, motivo });
+  vincularBem(numero: number, bemId: string, localizacaoId: string, motivo: string, perifericosConfirmados: string[] = []): Observable<ChamadoDetalhe> {
+    return this.http.put<ChamadoDetalhe>(`${this.base}/${numero}/bem`, { bem_id: bemId, localizacao_id: localizacaoId, motivo, perifericos_confirmados: perifericosConfirmados });
   }
 
   desvincularBem(numero: number): Observable<ChamadoDetalhe> {

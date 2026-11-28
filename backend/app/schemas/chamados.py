@@ -340,6 +340,8 @@ class VincularBem(BaseModel):
     localizacao_id: uuid.UUID
     # Observação do analista (vai para motivo da movimentação apenas se a localização diferir)
     motivo: str = Field("", max_length=2000)
+    # Periféricos do bem que o analista confirma no mesmo local informado
+    perifericos_confirmados: list[uuid.UUID] = Field(default_factory=list)
 
 
 class ChamadoDetalhe(ChamadoResumo):
@@ -604,6 +606,7 @@ class ItemPainel(BaseModel):
     estourado: bool
     pausado: bool
     marcadores: list[MarcadorChamadoLeitura] = Field(default_factory=list)
+    aguarda_patrimonio_em: datetime | None = Field(None, description="Preenchido enquanto o patrimônio precisa validar a localização relatada pelo analista.")
 
 
 class IndicadoresPainel(BaseModel):

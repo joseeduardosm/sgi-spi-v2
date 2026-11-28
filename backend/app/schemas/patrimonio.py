@@ -25,6 +25,7 @@ class AcessoPatrimonio(BaseModel):
     usuario_id: int
     pode_operar: bool = Field(..., description="MODIFICACAO ou mais: cadastra bens e solicita movimentações, classificações e baixas.")
     pode_administrar: bool = Field(..., description="CONTROLE_TOTAL (ou SuperRoot): autoriza, recebe, aprova, ajusta local e cadastra salas e parâmetros.")
+    pode_excluir_bem: bool = Field(False, description="SuperRoot ou ACL `patrimonio-excluir-bem` (MODIFICACAO): pode excluir bens permanentemente.")
 
 
 class OpcaoSetor(BaseModel):
@@ -119,6 +120,53 @@ class ParametrosPatrimonio(BaseModel):
     ufesp: str = Field(..., description="Valor da UFESP em reais (ex.: 37.02): base da regra de \"não patrimoniável\" (abaixo de 45 UFESP e vida útil menor que 2 anos).")
 
 
+# --- Categorias de TI ------------------------------------------------------------------------
+
+class CategoriaTILeitura(BaseModel):
+    id: uuid.UUID
+    nome: str
+    exige_modelo: bool = Field(..., description="Modelo obrigatório nesta categoria.")
+    exige_marca: bool = Field(..., description="Marca obrigatória nesta categoria.")
+    exige_ip: bool = Field(..., description="Endereço IP obrigatório nesta categoria (ex.: Desktop, Notebook, Telefone IP).")
+    exige_mac: bool = Field(..., description="Endereço MAC obrigatório nesta categoria.")
+    exige_ram: bool = Field(..., description="Memória RAM obrigatória nesta categoria (tipo e quantidade).")
+    exige_processador: bool = Field(..., description="Processador obrigatório nesta categoria.")
+    exige_armazenamento: bool = Field(..., description="Armazenamento obrigatório nesta categoria (tipo e quantidade).")
+    permite_ser_periferico: bool = Field(..., description="Pode ser conectado como periférico a um equipamento principal (ex.: Monitor).")
+    permite_ter_perifericos: bool = Field(..., description="Pode ter periféricos conectados a ele (ex.: Notebook, Desktop).")
+    exige_specs_txt: bool = Field(..., description="Exibe botão 'Importar especificações (.txt)' no formulário do bem para preencher hardware via arquivo do inventario_v2.bat.")
+    ativo: bool
+
+
+class GravacaoCategoriaTI(BaseModel):
+    nome: str = Field(..., min_length=1, max_length=80)
+    exige_modelo: bool = False
+    exige_marca: bool = False
+    exige_ip: bool = False
+    exige_mac: bool = False
+    exige_ram: bool = False
+    exige_processador: bool = False
+    exige_armazenamento: bool = False
+    permite_ser_periferico: bool = True
+    permite_ter_perifericos: bool = False
+    exige_specs_txt: bool = False
+
+
+class AtualizacaoCategoriaTI(BaseModel):
+    nome: str | None = Field(None, min_length=1, max_length=80)
+    exige_modelo: bool | None = None
+    exige_marca: bool | None = None
+    exige_ip: bool | None = None
+    exige_mac: bool | None = None
+    exige_ram: bool | None = None
+    exige_processador: bool | None = None
+    exige_armazenamento: bool | None = None
+    permite_ser_periferico: bool | None = None
+    permite_ter_perifericos: bool | None = None
+    exige_specs_txt: bool | None = None
+    ativo: bool | None = None
+
+
 # --- Bens ------------------------------------------------------------------------------------
 
 class FotoLeitura(BaseModel):
@@ -193,6 +241,28 @@ class BemLeitura(BaseModel):
     atualizado_em: datetime
     baixado_em: datetime | None
     sam: DadosSam | None = Field(None, description="Dados do SAM; nulo quando o bem não tem nenhum (cadastrado direto no sistema).")
+    # Dados de TI: preenchidos quando o bem é um equipamento de tecnologia da informação
+    categoria_ti_id: uuid.UUID | None = Field(None, description="Categoria de TI; nulo = bem não é equipamento de TI.")
+    categoria_ti_nome: str | None = Field(None, description="Nome da categoria de TI (ex.: Notebook, Monitor).")
+    exige_modelo: bool | None = Field(None, description="Modelo obrigatório nesta categoria.")
+    exige_marca: bool | None = Field(None, description="Marca obrigatória nesta categoria.")
+    exige_ip: bool | None = Field(None, description="IP obrigatório nesta categoria.")
+    exige_mac: bool | None = Field(None, description="MAC obrigatório nesta categoria.")
+    permite_ter_perifericos: bool | None = Field(None, description="Pode ter periféricos conectados.")
+    permite_ser_periferico: bool | None = Field(None, description="Pode ser conectado como periférico.")
+    exige_ram: bool | None = Field(None, description="RAM obrigatória nesta categoria.")
+    exige_processador: bool | None = Field(None, description="Processador obrigatório nesta categoria.")
+    exige_armazenamento: bool | None = Field(None, description="Armazenamento obrigatório nesta categoria.")
+    ip: str | None = Field(None, description="Endereço IP (IPv4 ou IPv6).")
+    mac: str | None = Field(None, description="Endereço MAC no formato XX:XX:XX:XX:XX:XX.")
+    ram_tipo: str | None = Field(None, description="Tipo de memória RAM (ex.: DDR4, DDR5).")
+    ram_qtd: str | None = Field(None, description="Quantidade de RAM (ex.: 16 GB).")
+    processador: str | None = Field(None, description="Descrição do processador (ex.: Intel Core i5-12400).")
+    armazenamento_tipo: str | None = Field(None, description="Tipo de armazenamento (ex.: SSD, HDD).")
+    armazenamento_qtd: str | None = Field(None, description="Capacidade de armazenamento (ex.: 512 GB).")
+    bem_principal_id: uuid.UUID | None = Field(None, description="Equipamento principal ao qual este bem está conectado como periférico.")
+    bem_principal_rotulo: str | None = Field(None, description="Chapa ou identificação do equipamento principal (para exibição).")
+    qtd_perifericos: int = Field(0, description="Quantidade de periféricos atualmente conectados a este bem.")
 
 
 class ListaBens(BaseModel):
@@ -224,6 +294,15 @@ class GravacaoBem(BaseModel):
     nota_fiscal: str | None = Field(None, max_length=60)
     fornecedor: str | None = Field(None, max_length=200)
     observacoes: str | None = None
+    # Campos de TI: preenchidos ao selecionar uma categoria de TI
+    categoria_ti_id: uuid.UUID | None = Field(None, description="Selecionar uma categoria de TI classifica o bem como equipamento de TI.")
+    ip: str | None = Field(None, max_length=45, description="Endereço IP (IPv4 ou IPv6); obrigatório quando a categoria exige_ip = True.")
+    mac: str | None = Field(None, max_length=17, description="MAC no formato XX:XX:XX:XX:XX:XX; obrigatório quando a categoria exige_mac = True.")
+    ram_tipo: str | None = Field(None, max_length=30, description="Tipo de memória RAM; obrigatório quando exige_ram = True.")
+    ram_qtd: str | None = Field(None, max_length=20, description="Quantidade de RAM (ex.: 16 GB).")
+    processador: str | None = Field(None, max_length=120, description="Descrição do processador; obrigatório quando exige_processador = True.")
+    armazenamento_tipo: str | None = Field(None, max_length=30, description="Tipo de armazenamento; obrigatório quando exige_armazenamento = True.")
+    armazenamento_qtd: str | None = Field(None, max_length=20, description="Capacidade de armazenamento (ex.: 512 GB).")
 
 
 class AtualizacaoBem(BaseModel):
@@ -248,6 +327,15 @@ class AtualizacaoBem(BaseModel):
     nota_fiscal: str | None = None
     fornecedor: str | None = None
     observacoes: str | None = None
+    # Campos de TI
+    categoria_ti_id: uuid.UUID | None = None
+    ip: str | None = Field(None, max_length=45)
+    mac: str | None = Field(None, max_length=17)
+    ram_tipo: str | None = Field(None, max_length=30)
+    ram_qtd: str | None = Field(None, max_length=20)
+    processador: str | None = Field(None, max_length=120)
+    armazenamento_tipo: str | None = Field(None, max_length=30)
+    armazenamento_qtd: str | None = Field(None, max_length=20)
 
 
 class LocalizacaoBem(BaseModel):
@@ -257,6 +345,32 @@ class LocalizacaoBem(BaseModel):
 class AjusteLocal(BaseModel):
     localizacao_id: uuid.UUID = Field(..., description="Sala de destino.")
     motivo: str = Field(..., min_length=1, description="Obrigatório; fica no histórico do bem.")
+
+
+class ConexaoBem(BaseModel):
+    bem_principal_id: uuid.UUID = Field(..., description="ID do equipamento principal ao qual este bem será conectado como periférico.")
+    confirmar_reconexao: bool = Field(False, description="True quando o periférico já está conectado a outro equipamento e o analista confirmou a troca no modal.")
+
+
+class PerifericoLeitura(BaseModel):
+    """Periférico conectado a um equipamento principal (versão resumida do bem para exibição na lista)."""
+    id: uuid.UUID
+    rotulo: str
+    descricao: str
+    categoria_ti_nome: str | None
+    ip: str | None
+    mac: str | None
+    responsavel_nome: str | None
+    sala_rotulo: str
+    localizacao_id: uuid.UUID
+
+
+class PerifericoMovimentacao(BaseModel):
+    """Periférico que pode acompanhar o host em uma movimentação."""
+    bem_id: uuid.UUID
+    acompanha: bool = Field(..., description="True = segue para o mesmo destino do host; False = fica no local atual.")
+    justificativa: str | None = Field(None, description="Obrigatória quando acompanha = False: explica por que o periférico não acompanha o host.")
+    localizacao_destino_id: uuid.UUID | None = Field(None, description="Obrigatória quando acompanha = False: sala onde o periférico ficará.")
 
 
 class Reversao(BaseModel):
@@ -313,6 +427,11 @@ class GravacaoMovimentacao(BaseModel):
     chapas: list[str] = Field(default_factory=list, description="Chapas lidas (usadas quando o pedido foi feito sem sinal e o aparelho só conhece a chapa). Pelo menos um bem, por id ou chapa.")
     destino_id: uuid.UUID
     motivo: str = Field(..., min_length=1)
+    # Periféricos conectados aos bens da movimentação: informados ao confirmar quais acompanham o host
+    perifericos: list[PerifericoMovimentacao] = Field(
+        default_factory=list,
+        description="Periféricos conectados aos bens movidos. Cada um informa se acompanha o host ou fica (com justificativa e destino).",
+    )
 
 
 class Motivo(BaseModel):

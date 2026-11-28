@@ -28,7 +28,7 @@ from app.models.chamados import STATUS_PENDENTE
 from app.models.patrimonio import Localizacao
 from app.models.usuario import Usuario
 from app.schemas.chamados import (
-    ConfigPainel, EstadoPainel, GravacaoParametrosRh, IndicadoresPainel, ItemPainel, ParametrosRh, ServicoRhLeitura,
+    ConfigPainel, EstadoPainel, GravacaoParametrosRh, IndicadoresPainel, ItemPainel, MarcadorChamadoLeitura, ParametrosRh, ServicoRhLeitura,
 )
 from app.schemas.comum import RespostaErro
 from app.schemas.rh_admissao import SOLICITACOES
@@ -68,6 +68,8 @@ def _estado(sessao: Session, setores: set[int] | None, area: str) -> EstadoPaine
             local=locais.get(c.localizacao_id, ""), setor_nome=c.setor_nome, aberto_em=c.aberto_em, solucionado_em=c.solucionado_em, status_base=c.status_base,
             status_nome=r["status_nome"], prioridade=c.prioridade, nivel=nivel, percentual=pior.percentual if pior else None,
             estourado=bool(pior and pior.estourado), pausado=c.status_base == STATUS_PENDENTE,
+            marcadores=[MarcadorChamadoLeitura(id=m.id, nome=m.nome, cor_indice=m.cor_indice) for m in c.marcadores],
+            aguarda_patrimonio_em=c.aguarda_patrimonio_em,
         )
         aberto = c.aberto_em if c.aberto_em.tzinfo else c.aberto_em.replace(tzinfo=UTC)
         # Sempre pela cor (decisão do usuário): todos os vermelhos, depois os laranjas, os amarelos e os brancos;

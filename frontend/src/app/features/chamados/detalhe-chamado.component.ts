@@ -14,7 +14,7 @@ import { DialogosService } from '../../shared/servicos/dialogos.service';
 import { EditorRicoComponent } from '../contratacoes/editor-rico.component';
 import { BuscaBemComponent } from '../patrimonio/busca-bem.component';
 import { PatrimonioApiService } from '../patrimonio/patrimonio-api.service';
-import { Bem, Localizacao } from '../patrimonio/patrimonio.models';
+import { Bem, Localizacao, PerifericoLeitura } from '../patrimonio/patrimonio.models';
 import { CabecalhoChamadosComponent } from './cabecalho-chamados.component';
 import { ChamadosApiService } from './chamados-api.service';
 import { ChamadosTempoRealService } from './chamados-tempo-real.service';
@@ -429,6 +429,17 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
                             @if (l.tipo === 'sala') { <option [value]="l.id">{{ l.rotulo }}</option> }
                           }
                         </select>
+                        @if (perifericos().length) {
+                          <div style="margin-bottom:.5rem;border-top:1px solid var(--borda);padding-top:.5rem">
+                            <small style="display:block;margin-bottom:.25rem;font-weight:600">Periféricos conectados — confirmar localização junto?</small>
+                            @for (pf of perifericos(); track pf.id) {
+                              <label style="display:flex;align-items:center;gap:.4rem;margin-bottom:.2rem;font-size:.85em;cursor:pointer">
+                                <input type="checkbox" [checked]="perifericosConfirmados().has(pf.id)" (change)="togglePeriferico(pf.id)" />
+                                {{ pf.rotulo }} — {{ pf.descricao }} <span style="color:var(--texto-discreto)">({{ pf.sala_rotulo }})</span>
+                              </label>
+                            }
+                          </div>
+                        }
                         <button type="button" class="acao-primaria acao-pequena" (click)="iniciarVincularBem()" [disabled]="!localizacaoIdBem">Vincular</button>
                         <button type="button" class="acao-terciaria acao-pequena" style="margin-left:.25rem" (click)="fecharVincularBem()">Cancelar</button>
                       } @else {
@@ -593,6 +604,8 @@ export class DetalheChamadoComponent implements OnInit {
   protected localizacaoIdBem = '';
   protected motivoBem = '';
   protected bemTexto = '';
+  protected readonly perifericos = signal<PerifericoLeitura[]>([]);
+  protected readonly perifericosConfirmados = signal<Set<string>>(new Set());
   private countdownTimer?: ReturnType<typeof setInterval>;
 
   private readonly tempoReal = inject(ChamadosTempoRealService);
@@ -924,12 +937,23 @@ export class DetalheChamadoComponent implements OnInit {
     this.localizacaoIdBem = '';
     this.motivoBem = '';
     this.bemTexto = '';
+    this.perifericos.set([]);
+    this.perifericosConfirmados.set(new Set());
   }
 
   protected selecionarBem(bem: Bem): void {
     this.bemSelecionado.set(bem);
     this.localizacaoIdBem = bem.localizacao_id;
     this.bemTexto = bem.rotulo;
+    this.perifericos.set([]);
+    this.perifericosConfirmados.set(new Set());
+    if (bem.qtd_perifericos > 0) {
+      this.patrimonioApi.perifericos(bem.id).subscribe((p) => {
+        this.perifericos.set(p);
+        // Pré-selecionar periféricos que já estão no mesmo local que o bem principal
+        this.perifericosConfirmados.set(new Set(p.filter((x) => x.localizacao_id === bem.localizacao_id).map((x) => x.id)));
+      });
+    }
   }
 
   protected iniciarVincularBem(): void {
@@ -958,7 +982,8 @@ export class DetalheChamadoComponent implements OnInit {
     const bem = this.bemSelecionado();
     if (!bem) return;
     this.enviando.set(true);
-    this.api.vincularBem(this.numero, bem.id, this.localizacaoIdBem, this.motivoBem)
+    const confirmados = [...this.perifericosConfirmados()];
+    this.api.vincularBem(this.numero, bem.id, this.localizacaoIdBem, this.motivoBem, confirmados)
       .subscribe({
         next: (c) => { this.chamado.set(c); this.fecharVincularBem(); this.enviando.set(false); },
         error: (e) => { this.enviando.set(false); this.dialogos.mostrarErro(e, 'Não foi possível vincular o bem'); },
@@ -967,6 +992,12 @@ export class DetalheChamadoComponent implements OnInit {
 
   protected desvincularBem(): void {
     this.api.desvincularBem(this.numero).subscribe({ next: (c) => this.chamado.set(c), error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível desvincular') });
+  }
+
+  protected togglePeriferico(id: string): void {
+    const atual = new Set(this.perifericosConfirmados());
+    if (atual.has(id)) atual.delete(id); else atual.add(id);
+    this.perifericosConfirmados.set(atual);
   }
 
   protected rotuloLocalizacao(): string {

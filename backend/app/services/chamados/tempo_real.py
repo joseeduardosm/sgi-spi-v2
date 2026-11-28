@@ -176,7 +176,7 @@ def _escutar() -> None:
 # ---------------------------------------------------------------------------------------------
 
 # Ordem de importância: se várias coisas mudam juntas (ex.: resolveu e trocou o responsável), vale a primeira da lista
-_ACOES = ("resolvido", "reaberto", "transferido", "assumido")
+_ACOES = ("resolvido", "reaberto", "transferido", "assumido", "aguarda_patrimonio", "patrimonio_validado")
 
 
 def _acao(chamado: Chamado) -> tuple[str, int | None]:

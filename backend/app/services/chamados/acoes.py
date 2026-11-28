@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.banco import agora_utc
 from app.models.chamados import (
     PRIORIDADES, STATUS_EM_APROVACAO, STATUS_EM_ATENDIMENTO, STATUS_NOVO, STATUS_PENDENTE, STATUS_SOLUCIONADO, AcompanhamentoChamado, AtorChamado,
-    CategoriaChamados, Chamado, TarefaChamado, ValidacaoChamado,
+    Chamado, ServicoChamados, TarefaChamado, ValidacaoChamado,
 )
 from app.models.patrimonio import Bem, Localizacao
 from app.models.setor import MembroSetor, Setor
@@ -66,11 +66,14 @@ def pendente(sessao: Session, usuario: Usuario, p: Papeis, numero: int, motivo: 
     chamado.status_base = STATUS_PENDENTE
     chamado.espera_desde = agora_utc()
     chamado.versao += 1
-    texto = f"{_nome(usuario)} pôs o chamado em pendente" + (f": {motivo.strip()}" if motivo.strip() else ".")
+    motivo_texto = motivo.strip() if motivo.strip() else ""
+    texto = f"{_nome(usuario)} pôs o chamado em pendente" + (f": {motivo_texto}" if motivo_texto else ".")
     _registrar(chamado, usuario, texto)
     if chamado.solicitante_id:
-        _avisar(sessao, [chamado.solicitante_id], f"Seu chamado #{chamado.numero} aguarda você", texto, chamado,
-                f"pendente:{chamado.versao}", "chamados.acompanhamento", usuario)
+        corpo = (f"{_nome(usuario)} pausou o atendimento do seu chamado \"{chamado.titulo}\" e aguarda uma informação sua."
+                 + (f"\n\nMotivo: {motivo_texto}" if motivo_texto else ""))
+        _avisar(sessao, [chamado.solicitante_id], f"Seu chamado #{chamado.numero} aguarda uma informação sua", corpo, chamado,
+                f"pendente:{chamado.versao}", "chamados.pendente", usuario, forcar_email=True)
     return chamado
 
 
@@ -82,6 +85,10 @@ def retomar(sessao: Session, usuario: Usuario, p: Papeis, numero: int) -> Chamad
     retomar_relogio(sessao, chamado, agora_utc())
     chamado.versao += 1
     _registrar(chamado, usuario, f"{_nome(usuario)} retomou o atendimento.")
+    if chamado.solicitante_id:
+        _avisar(sessao, [chamado.solicitante_id], f"Atendimento do chamado #{chamado.numero} retomado",
+                f"{_nome(usuario)} retomou o atendimento do chamado \"{chamado.titulo}\". A equipe está trabalhando na resolução.",
+                chamado, f"retomado:{chamado.versao}", "chamados.retomado", usuario)
     return chamado
 
 
@@ -139,13 +146,13 @@ def alterar(sessao: Session, usuario: Usuario, p: Papeis, numero: int, versao: i
     mudancas: list[str] = []
     novo_setor_id: int | None = None
 
-    if "categoria_id" in campos and campos["categoria_id"] != chamado.categoria_id:
-        categoria = sessao.get(CategoriaChamados, campos["categoria_id"])
+    if "servico_id" in campos and campos["servico_id"] != chamado.servico_id:
+        categoria = sessao.get(ServicoChamados, campos["servico_id"])
         if categoria is None or categoria not in catalogo(sessao, p):
-            raise ErroChamado("Escolha uma categoria disponível.", 400, "categoria_invalida")
+            raise ErroChamado("Escolha um serviço disponível.", 400, "categoria_invalida")
         efetiva = parametros.efetiva(categoria)
-        antiga = chamado.categoria.caminho
-        chamado.categoria_id, chamado.categoria = categoria.id, categoria
+        antiga = chamado.servico.caminho
+        chamado.servico_id, chamado.servico = categoria.id, categoria
         feriados = parametros.feriados_do_sla(sessao)
         chamado.sla_tto_id, chamado.prazo_tto = _prazo(sessao, efetiva.sla_tto_id, chamado.aberto_em, feriados)
         chamado.sla_ttr_id, chamado.prazo_ttr = _prazo(sessao, efetiva.sla_ttr_id, chamado.aberto_em, feriados)
@@ -155,7 +162,7 @@ def alterar(sessao: Session, usuario: Usuario, p: Papeis, numero: int, versao: i
             chamado.prazo_ttr = motor_sla.somar_minutos_uteis(chamado.prazo_ttr, chamado.espera_minutos_uteis, faixas, feriados)
         if chamado.prioridade_origem == "categoria":
             chamado.prioridade = efetiva.prioridade_padrao
-        mudancas.append(f"categoria: {antiga} → {categoria.caminho}")
+        mudancas.append(f"serviço: {antiga} → {categoria.caminho}")
         # Ainda sem classificação ITIL: o novo assunto traz a dele (a que o técnico já escolheu não muda)
         if chamado.categoria_itil_id is None:
             chamado.categoria_itil_id = efetiva.categoria_itil_id

@@ -24,12 +24,14 @@ from html import escape
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.chamados import AcompanhamentoChamado, CategoriaChamados, Chamado, ServicoRhChamados
+from app.models.chamados import AcompanhamentoChamado, ServicoChamados, Chamado, ServicoRhChamados
+from app.models.setor import MembroSetor
 from app.models.usuario import Usuario
+from app.services import notificacoes
 from app.services.chamados import configuracao, parametros
 from app.services.chamados.acesso import Papeis
 from app.services.chamados.parametros import ErroParametro
-from app.services.chamados.servico import DadosAbertura, abrir
+from app.services.chamados.servico import DadosAbertura, abrir, membros_ativos
 
 # O que se grava em `rh_destino`; o que vale numa dada hora (`destino()`) é sempre `glpi` ou `chamados`
 DESTINOS = ("glpi", "chamados", "na_data")
@@ -142,15 +144,15 @@ class DadosNomeacao:
 ASSUNTOS_FIXOS = {FLUXO_NOMEACAO: "Nomeação (RH)", FLUXO_EXONERACAO: "Exoneração (RH)"}
 
 
-def assunto_fixo(sessao: Session, fluxo: str) -> CategoriaChamados:
+def assunto_fixo(sessao: Session, fluxo: str) -> ServicoChamados:
     """O "lugar" dos chamados do RH de cada fluxo (criado na primeira vez). Fora de uso para quem abre chamado: só agrupa nos relatórios e
     filtros; a fila, a prioridade e os prazos vêm do serviço."""
     from sqlalchemy import func
 
     nome = ASSUNTOS_FIXOS[fluxo]
-    c = sessao.scalar(select(CategoriaChamados).where(CategoriaChamados.pai_id.is_(None), func.lower(CategoriaChamados.nome) == nome.lower()))
+    c = sessao.scalar(select(ServicoChamados).where(ServicoChamados.pai_id.is_(None), func.lower(ServicoChamados.nome) == nome.lower()))
     if c is None:
-        c = CategoriaChamados(nome=nome, caminho=nome, nivel=1, ativa=False, visivel_solicitante=False, perguntar_impedindo=False)
+        c = ServicoChamados(nome=nome, caminho=nome, nivel=1, ativa=False, visivel_solicitante=False, perguntar_impedindo=False)
         sessao.add(c)
         sessao.flush()
     return c
@@ -170,7 +172,7 @@ def _abrir_servicos(sessao: Session, fluxo: str, pedidos: dict[str, str], autor:
     for chave, rotulo in pedidos.items():
         s = mapa[chave]
         chamado = abrir(sessao, autor, Papeis(True, True, True), DadosAbertura(
-            titulo=titulo_de(rotulo)[:250], categoria_id=assunto.id, tipo="requisicao", descricao=descricao,
+            titulo=titulo_de(rotulo)[:250], servico_id=assunto.id, tipo="requisicao", descricao=descricao,
             fixas=RegrasFixas(setor_id=s.setor_id, prioridade=s.prioridade, sla_tto_id=s.sla_tto_id, sla_ttr_id=s.sla_ttr_id),
         ))
         criados.append((chave, chamado))
@@ -179,6 +181,24 @@ def _abrir_servicos(sessao: Session, fluxo: str, pedidos: dict[str, str], autor:
 
 def _linhas(itens: list[tuple[str, str]]) -> str:
     return "".join(f"<li><strong>{escape(rotulo)}:</strong> {escape(valor)}</li>" for rotulo, valor in itens if valor)
+
+
+def _notificar_setores_rh(sessao: Session, fluxo: str, chamados_criados: list[Chamado], assunto: str, corpo: str, autor: Usuario) -> None:
+    """Envia e-mail consolidado aos membros de TODOS os setores configurados no fluxo RH, informando os chamados abertos."""
+    setores_ids = set(sessao.scalars(select(ServicoRhChamados.setor_id).where(ServicoRhChamados.fluxo == fluxo, ServicoRhChamados.setor_id.isnot(None))))
+    ids_destinatarios: list[int] = []
+    for setor_id in setores_ids:
+        ids_destinatarios.extend(membros_ativos(sessao, setor_id))
+    if not ids_destinatarios or not chamados_criados:
+        return
+    links_chamados = "".join(f"<li>#{c.numero} — {escape(c.titulo)}</li>" for c in chamados_criados)
+    corpo_completo = f"{corpo}<ul>{links_chamados}</ul>"
+    notificacoes.notificar(
+        sessao, ids_destinatarios, assunto, corpo_completo,
+        chave=f"chamados:rh:{fluxo}:{chamados_criados[0].id}",
+        categoria="atribuicao", link=f"/chamados",
+        autor=autor, evento="chamados.novo", forcar_email=True,
+    )
 
 
 def abrir_nomeacao(sessao: Session, admissao_id: int, pedidos: dict[str, str], dados: DadosNomeacao, autor: Usuario) -> list[Chamado]:
@@ -196,6 +216,10 @@ def abrir_nomeacao(sessao: Session, admissao_id: int, pedidos: dict[str, str], d
                 autor_id=autor.id, privado=True, texto=f"<p>Dados pessoais para o atendimento (só a equipe vê):</p><ul>{privado}</ul>"))
         criados.append(chamado)
     sessao.flush()
+    _notificar_setores_rh(sessao, FLUXO_NOMEACAO, criados,
+                          f"Nomeação RH: {len(criados)} chamado(s) aberto(s) para {dados.nome}",
+                          f"<p>O RH abriu {len(criados)} chamado(s) para a nomeação de <strong>{escape(dados.nome)}</strong>.</p>",
+                          autor)
     return criados
 
 
@@ -221,6 +245,10 @@ def abrir_exoneracao(sessao: Session, ocupacao_id: int, pedidos: dict[str, str],
         chamado.rh_ocupacao_id, chamado.servico_rh = ocupacao_id, chave
         criados.append(chamado)
     sessao.flush()
+    _notificar_setores_rh(sessao, FLUXO_EXONERACAO, criados,
+                          f"Exoneração RH: {len(criados)} chamado(s) aberto(s) para {dados.nome}",
+                          f"<p>O RH abriu {len(criados)} chamado(s) para a exoneração de <strong>{escape(dados.nome)}</strong>.</p>",
+                          autor)
     return criados
 
 

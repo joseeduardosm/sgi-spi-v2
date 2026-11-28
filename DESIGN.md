@@ -339,6 +339,54 @@ Só implementar depois da escolha.
 
 ---
 
+## 6B. Padrão Lista → Detalhe (telas de parâmetros e cadastros)
+
+**Regra:** em telas de parâmetros e cadastros — Chamados, Patrimônio, RH etc. — cada entidade editável (serviço, SLA, marcador, substatus, resposta pronta, recorrente, campo adicional, serviço RH, motivo de pendência…) **tem sua própria página de detalhe**. Nenhum formulário de edição é exibido na mesma tela que a lista.
+
+**Por quê:**  
+- Listas com edição embutida crescem indefinidamente: a tela de parâmetros de Chamados já tem 10+ entidades inline, tornando a navegação confusa.  
+- Páginas de detalhe têm URL própria → permitem marcador no navegador, link direto e breadcrumb claro.  
+- O detalhe exibe contexto extra que a lista não comporta (histórico, dependências, pré-visualização).
+
+**Como implementar (padrão Angular):**
+
+```
+/chamados/parametros                  → lista de seções (links)
+/chamados/parametros/servicos         → lista de serviços
+/chamados/parametros/servicos/:id     → detalhe/edição de um serviço
+/chamados/parametros/servicos/novo    → criar serviço
+```
+
+- Botão **Editar** na linha da lista: `[routerLink]="['./', item.id]"` ou `router.navigate([...])`.
+- Botão **Novo**: `router.navigate(['./novo'])`.
+- Rota do detalhe carrega o registro pelo `id` via `ActivatedRoute.snapshot.paramMap`.
+- Breadcrumb: `Parâmetros > Serviços > [nome do serviço]` usando `<app-breadcrumb>` ou título dinâmico.
+- Formulário de edição segue `.grade-formulario` com `footer.acoes-formulario` (Cancelar fantasma + Salvar principal).
+- Cancelar volta com `location.back()` ou `router.navigate(['../'])`.
+
+**Quando não usar:** tabelas operacionais pequenas com apenas 1–2 campos editáveis inline, como a grade de horários de expediente — nesses casos o form inline é aceitável.
+
+**Status de migração de /chamados/parametros:** pendente — a tela atual é monolítica (tudo em `parametros-chamados.component.ts`). Migrar entidade por entidade, priorizando as mais usadas.
+
+### Formulário de criação nunca pré-aberto (regra de UX)
+
+**Regra:** em qualquer tela de parâmetros ou cadastro, ao abrir uma aba ou seção, **o formulário de criação NÃO aparece automaticamente**. A tela exibe a lista dos elementos já cadastrados. O formulário só abre ao clicar em "Adicionar [elemento]" (botão no final da lista ou no cabeçalho da seção).
+
+**Por quê:** formulários pré-abertos empurram a lista para baixo, confundem quem quer editar um item existente, e sugerem "você precisa preencher algo" mesmo quando não há necessidade. É um anti-padrão em sistemas de gestão — a leitura deve ser o estado padrão, não a escrita.
+
+**Padrão correto:**
+```
+[ Aba "Serviços" clicada ]
+  → Tabela com todos os serviços cadastrados
+  → Botão "Adicionar serviço" ao final ou no cabeçalho
+     ↓ clique
+  → Formulário aparece (seja na mesma tela, num modal ou numa página nova conforme seção 6B)
+```
+
+**Implementação Angular:** use um signal `criando = signal(false)`. O formulário renderiza só quando `criando()` é `true`. O botão "Adicionar" faz `criando.set(true)`. "Cancelar" faz `criando.set(false)`. Após salvar, `criando.set(false)` e recarrega a lista.
+
+---
+
 ## 7. O que fazer e o que evitar
 
 ### Faça

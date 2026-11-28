@@ -102,8 +102,13 @@ def _entrega(sessao: Session, entrega_id: uuid.UUID) -> EntregaNotificacao:
 def _email_da_entrega(sessao: Session, entrega: EntregaNotificacao, prefixo_assunto: str = "") -> tuple[bool, str | None]:
     usuario = sessao.get(Usuario, entrega.destinatario_id)
     n = entrega.notificacao
-    texto = f"{modelo_email.corpo_texto(entrega.corpo_copia)}\n\nEnviada por {n.autor_nome}.\n{layout_email.url_completa(n.link)}"
-    html = layout_email.html_mensagem(entrega.assunto_copia, entrega.corpo_copia, n.autor_nome, n.link)
+    # Chamados usam nota de rodapé própria ("Evolua pelo SGI, não por e-mail")
+    if n.evento and n.evento.startswith("chamados."):
+        texto = f"{modelo_email.corpo_texto(entrega.corpo_copia)}\n\n{layout_email.url_completa(n.link)}"
+        html = layout_email.html_chamado(entrega.assunto_copia, [entrega.corpo_copia], n.link)
+    else:
+        texto = f"{modelo_email.corpo_texto(entrega.corpo_copia)}\n\nEnviada por {n.autor_nome}.\n{layout_email.url_completa(n.link)}"
+        html = layout_email.html_mensagem(entrega.assunto_copia, entrega.corpo_copia, n.autor_nome, n.link)
     return _enviar_smtp(sessao, usuario, f"{prefixo_assunto}{entrega.assunto_copia}", texto, html)
 
 

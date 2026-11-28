@@ -24,6 +24,18 @@ def html_email(titulo: str, paragrafos: list[str], link: str | None, rotulo_link
     )
 
 
+NOTA_CHAMADO_SGI = "Este chamado deve ser tratado e evoluído pelo SGI SPI. Não responda por e-mail — clique no botão acima para acessar o chamado e registrar sua resposta diretamente no sistema."
+
+
+def html_chamado(titulo: str, paragrafos: list[str], link: str | None, rotulo_link: str = "Abrir o chamado") -> str:
+    """E-mail de chamado no layout oficial, com nota de rodapé específica para chamados (evoluir pelo SGI, não por e-mail)."""
+    rodape = NOTA_CHAMADO_SGI + " | " + NOTA_RODAPE
+    return modelo_email.pagina(
+        titulo, modelo_email.paragrafos(paragrafos), link_url=url_completa(link), rotulo_link=rotulo_link, sobretitulo="Chamados SGI SPI",
+        nota_rodape=rodape,
+    )
+
+
 def html_mensagem(assunto: str, corpo: str, autor_nome: str, link: str | None) -> str:
     """E-mail da notificação no mesmo layout do changelog: o texto aceita `## título`, `- lista` e `**negrito**`."""
     return modelo_email.pagina(

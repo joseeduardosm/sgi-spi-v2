@@ -148,7 +148,7 @@
   // Detalhe do chamado (DESIGN.md): conversa à esquerda, dados à direita; cada bloco é um card com borda de 1px, sem sombra
   .detalhe-chamado {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 255px);
     gap: var(--spi-espaco-16);
     align-items: start;
   }

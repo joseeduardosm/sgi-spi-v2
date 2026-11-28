@@ -1,7 +1,7 @@
 // Criado por José Eduardo Santana Martins
 // Este arquivo serve para listar chamados: "Meus chamados" (quem pediu) e a "Fila de atendimento" (quem atende), com filtros e busca.
 
-import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -39,8 +39,7 @@ const TAMANHO = 50;
   imports: [FormsModule, RouterLink, CabecalhoChamadosComponent, EsqueletoComponent],
   template: `
     <div class="modulo-chamados">
-      <app-cabecalho-chamados [titulo]="fila ? 'Fila de atendimento' : 'Meus chamados'"
-        [descricao]="fila ? 'Chamados dos seus setores, do mais urgente para o menos urgente.' : 'Chamados que você abriu ou que foram abertos em nome do seu setor.'" />
+      <app-cabecalho-chamados [titulo]="titulo()" [descricao]="descricao()" />
       <section class="painel-gestao protocolo">
         <div class="chips-filtro" role="group" aria-label="Filtros rápidos">
           @for (f of filtros; track f.valor) {
@@ -81,7 +80,7 @@ const TAMANHO = 50;
                 @for (c of itens(); track c.id) {
                   <tr>
                     <td data-rotulo="Nº"><a class="numero-chamado" [routerLink]="['/chamados', c.numero]">#{{ c.numero }}</a></td>
-                    <td data-rotulo="Chamado"><span><a [routerLink]="['/chamados', c.numero]"><strong>{{ c.titulo }}</strong></a><br /><small>{{ c.categoria_caminho }}</small></span></td>
+                    <td data-rotulo="Chamado"><span><a [routerLink]="['/chamados', c.numero]"><strong>{{ c.titulo }}</strong></a><br /><small>{{ c.servico_caminho }}</small></span></td>
                     <td [attr.data-rotulo]="fila ? 'Solicitante' : 'Setor'"><span>{{ fila ? c.solicitante_nome : c.setor_nome }}@if (fila && c.responsavel_nome) { <br /><small>Com {{ c.responsavel_nome }}</small> }</span></td>
                     <td data-rotulo="Situação"><span><span class="selo-status" [attr.data-chamado]="cor(c)">{{ status(c) }}</span>
                       @if (c.importado) { <span class="selo-status" data-chamado="neutro">Importado do GLPI</span> }</span></td>
@@ -91,7 +90,7 @@ const TAMANHO = 50;
                     <td data-rotulo="Aberto em">{{ data(c.aberto_em) }}</td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="7" class="estado-vazio">{{ fila ? 'Nenhum chamado com este filtro.' : 'Você não tem chamados com este filtro.' }}
+                  <tr><td colspan="7" class="estado-vazio">Nenhum chamado com este filtro.
                     @if (!fila) { <a class="acao-primaria acao-pequena" routerLink="/chamados">Abrir chamado</a> }</td></tr>
                 }
               </tbody>
@@ -109,14 +108,15 @@ export class ListaChamadosComponent implements OnInit {
   private readonly api = inject(ChamadosApiService);
   private readonly dialogos = inject(DialogosService);
   private readonly rota = inject(ActivatedRoute);
-  protected readonly fila = this.rota.snapshot.data['modo'] === 'fila';
+  private readonly modo = this.rota.snapshot.data['modo'] as 'meus' | 'fila' | 'todos';
+  protected readonly fila = this.modo === 'fila' || this.modo === 'todos';
   /** Clique num número dos Relatórios: os parâmetros do recorte (vão para a API como vieram) e o texto que explica o que está na lista. */
-  private recorte: Record<string, string> = this.fila ? this.lerRecorte() : {};
+  private recorte: Record<string, string> = this.modo === 'fila' ? this.lerRecorte() : {};
   private readonly roteador = inject(Router);
-  protected readonly tituloRecorte = signal(this.fila ? this.rota.snapshot.queryParamMap.get('titulo') ?? '' : '');
+  protected readonly tituloRecorte = signal(this.modo === 'fila' ? this.rota.snapshot.queryParamMap.get('titulo') ?? '' : '');
 
   protected readonly filtros: { valor: string; rotulo: string }[] = this.fila ? FILTROS_FILA : FILTROS_MEUS;
-  protected readonly filtro = signal<string>(this.rota.snapshot.queryParamMap.get('filtro') ?? 'abertos');
+  protected readonly filtro = signal<string>(this.rota.snapshot.queryParamMap.get('filtro') ?? (this.modo === 'todos' ? 'todos' : 'abertos'));
   protected readonly ordem = signal<Ordenacao | null>(null);
   // Colunas da tabela, na ordem em que aparecem (a 3ª muda conforme a lista)
   protected readonly colunas: { chave: ColunaOrdem; rotulo: string }[] = [
@@ -125,6 +125,12 @@ export class ListaChamadosComponent implements OnInit {
     { chave: 'situacao', rotulo: 'Situação' }, { chave: 'prioridade', rotulo: 'Prioridade' }, { chave: 'prazo', rotulo: 'Prazo de solução' },
     { chave: 'aberto_em', rotulo: 'Aberto em' },
   ];
+  protected readonly titulo = computed(() =>
+    this.modo === 'todos' ? 'Todos os chamados' : this.fila ? 'Fila de atendimento' : 'Meus chamados');
+  protected readonly descricao = computed(() =>
+    this.modo === 'todos' ? 'Todos os chamados da organização, independente do setor.' :
+    this.fila ? 'Chamados dos seus setores, do mais urgente para o menos urgente.' :
+    'Chamados que você abriu ou que foram abertos em nome do seu setor.');
   protected readonly itens = signal<ChamadoResumo[]>([]);
   protected readonly total = signal(0);
   protected readonly carregando = signal(true);
@@ -170,7 +176,7 @@ export class ListaChamadosComponent implements OnInit {
   /** Parâmetros do recorte vindos da URL (só os que a API conhece; `filtro` e `titulo` são da tela). */
   private lerRecorte(): Record<string, string> {
     const chaves = ['escopo_relatorio', 'relatorio_setor_id', 'aberto_de', 'aberto_ate', 'resolvido_de', 'resolvido_ate', 'resolvido_por', 'assumido_por',
-      'assumido_de', 'assumido_ate', 'categoria_id', 'setor_id', 'nota', 'reabertos'];
+      'assumido_de', 'assumido_ate', 'servico_id', 'setor_id', 'nota', 'reabertos'];
     const mapa = this.rota.snapshot.queryParamMap;
     return Object.fromEntries(chaves.filter((c) => mapa.has(c)).map((c) => [c, mapa.get(c)!]));
   }
@@ -206,9 +212,9 @@ export class ListaChamadosComponent implements OnInit {
   }
 
   private buscar(aplicar: (itens: ChamadoResumo[]) => void): void {
-    const pedido = this.fila
-      ? this.api.fila(this.filtro() as FiltroFila, this.busca, this.pagina, TAMANHO, this.ordem(), this.recorte)
-      : this.api.meus(this.filtro() as FiltroMeus, this.busca, this.pagina, this.ordem());
+    const pedido = this.modo === 'meus'
+      ? this.api.meus(this.filtro() as FiltroMeus, this.busca, this.pagina, this.ordem())
+      : this.api.fila(this.filtro() as FiltroFila, this.busca, this.pagina, TAMANHO, this.ordem(), this.modo === 'fila' ? this.recorte : {});
     pedido.subscribe({
       next: (r) => {
         aplicar(r.itens);

@@ -23,6 +23,9 @@ import { TrilhaComponent } from '../../shared/componentes/trilha/trilha.componen
         @if (papeis()?.abrir) {
           <a class="acao-secundaria" routerLink="/chamados/meus" routerLinkActive="ativo">Meus chamados</a>
         }
+        @if (papeis()?.administrar) {
+          <a class="acao-secundaria" routerLink="/chamados/todos" routerLinkActive="ativo">Todos os chamados</a>
+        }
         @if (papeis()?.abrir) {
           <a class="acao-secundaria" routerLink="/chamados/aprovacoes" routerLinkActive="ativo">Minhas aprovações</a>
         }

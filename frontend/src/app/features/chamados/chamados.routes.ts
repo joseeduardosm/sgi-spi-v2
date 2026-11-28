@@ -49,6 +49,10 @@ export const ROTAS_CHAMADOS: Routes = [
     loadComponent: () => import('./lista-chamados.component').then((m) => m.ListaChamadosComponent),
   },
   {
+    path: 'todos', title: 'Todos os chamados | SGI SPI', data: { modo: 'todos', papelChamados: 'administrar' }, canActivate: [guardaChamados],
+    loadComponent: () => import('./lista-chamados.component').then((m) => m.ListaChamadosComponent),
+  },
+  {
     path: 'parametros', title: 'Parâmetros dos Chamados | SGI SPI', data: { papelChamados: 'administrar' }, canActivate: [guardaChamados],
     loadComponent: () => import('./parametros-chamados.component').then((m) => m.ParametrosChamadosComponent),
   },

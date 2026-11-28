@@ -242,6 +242,7 @@ class DadosServico:
     prioridade_padrao: str | None = None
     perguntar_impedindo: bool = True
     sigilosa: bool = False
+    exige_patrimonio: bool = False
     ordem: int = 0
     categoria_itil_id: uuid.UUID | None = None
     # "Quem pode escolher este assunto": vazio = vale `visivel_solicitante`; com setores = só os membros deles (e dos setores abaixo)

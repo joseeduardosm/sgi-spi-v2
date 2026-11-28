@@ -51,10 +51,10 @@ const ROTULOS_COLUNA: Record<ColunaPainel, string> = {
         <div class="painel-tv-aviso" role="alert"><strong>{{ erro() }}</strong></div>
       } @else if (estado(); as e) {
         <dl class="painel-tv-indicadores">
-          <div><dt>Abertos</dt><dd>{{ e.indicadores.abertos }}</dd></div>
-          <div [attr.data-destaque]="e.indicadores.sem_responsavel ? 'atencao' : null"><dt>Sem responsável</dt><dd>{{ e.indicadores.sem_responsavel }}</dd></div>
-          <div [attr.data-destaque]="e.indicadores.estourados ? 'perigo' : null"><dt>Prazo estourado</dt><dd>{{ e.indicadores.estourados }}</dd></div>
-          <div [attr.data-destaque]="'sucesso'"><dt>Resolvidos hoje</dt><dd>{{ e.indicadores.resolvidos_hoje }}</dd></div>
+          <div data-tipo="info"><dt>Abertos</dt><dd>{{ e.indicadores.abertos }}</dd></div>
+          <div [attr.data-tipo]="e.indicadores.sem_responsavel ? 'atencao' : 'neutro'" [attr.data-destaque]="e.indicadores.sem_responsavel ? 'atencao' : null"><dt>Sem responsável</dt><dd>{{ e.indicadores.sem_responsavel }}</dd></div>
+          <div [attr.data-tipo]="e.indicadores.estourados ? 'perigo' : 'neutro'" [attr.data-destaque]="e.indicadores.estourados ? 'perigo' : null"><dt>Prazo estourado</dt><dd>{{ e.indicadores.estourados }}</dd></div>
+          <div data-tipo="sucesso" data-destaque="sucesso"><dt>Resolvidos hoje</dt><dd>{{ e.indicadores.resolvidos_hoje }}</dd></div>
         </dl>
 
         <div #area class="painel-tv-area">
@@ -66,17 +66,38 @@ const ROTULOS_COLUNA: Record<ColunaPainel, string> = {
                   <tr [attr.data-nivel]="item.nivel" [class.linha-nova]="destacados().has(item.numero)" class="linha-clicavel" (click)="abrir(item.numero)">
                     @for (c of colunas(); track c) {
                       @switch (c) {
-                        @case ('abertura') { <td class="texto-codigo">{{ hora(item.aberto_em) }}</td> }
-                        @case ('titulo') { <td><a class="painel-tv-link" [routerLink]="['/chamados', item.numero]" (click)="$event.stopPropagation()"><span class="painel-tv-numero texto-codigo">#{{ item.numero }}</span> {{ item.titulo }}</a>
-                          @if (item.status_base === 'pendente') { <span class="marcador-tarefa marcador-cor-6">Pendente</span> }
-                          @else { @for (m of item.marcadores; track m.id) { <span [class]="classeMarcador(m.cor_indice)">{{ m.nome }}</span> } }
-                          @if (item.aguarda_patrimonio_em) { <span class="marcador-tarefa marcador-cor-5">Aguarda Patrimônio</span> }
-                          </td> }
+                        @case ('abertura') { <td class="texto-codigo painel-td-abertura">{{ hora(item.aberto_em) }}</td> }
+                        @case ('titulo') {
+                          <td class="painel-td-titulo">
+                            @if (destacados().has(item.numero)) { <span class="painel-badge-novo" aria-label="Novo chamado">NOVO</span> }
+                            <a class="painel-tv-link" [routerLink]="['/chamados', item.numero]" (click)="$event.stopPropagation()">
+                              <span class="painel-tv-numero texto-codigo">#{{ item.numero }}</span> {{ item.titulo }}
+                            </a>
+                            <span class="painel-tv-marcadores">
+                              @if (item.status_base === 'pendente') { <span class="marcador-tarefa marcador-cor-6">Pendente</span> }
+                              @else { @for (m of item.marcadores; track m.id) { <span [class]="classeMarcador(m.cor_indice)">{{ m.nome }}</span> } }
+                              @if (item.aguarda_patrimonio_em) { <span class="marcador-tarefa marcador-cor-5">Aguarda Patrimônio</span> }
+                            </span>
+                          </td>
+                        }
                         @case ('usuario') { <td>{{ item.solicitante }}</td> }
                         @case ('local') { <td>{{ item.local || '—' }}</td> }
-                        @case ('espera') { <td class="texto-codigo">{{ espera(item.aberto_em) }}</td> }
-                        @case ('situacao') { <td><span class="selo-situacao" [attr.data-painel]="item.nivel">{{ situacao(item) }}</span></td> }
-                        @case ('responsavel') { <td>{{ item.responsavel || 'Sem responsável' }}</td> }
+                        @case ('espera') {
+                          <td class="texto-codigo painel-td-espera" [attr.data-nivel]="item.nivel">{{ espera(item.aberto_em) }}</td>
+                        }
+                        @case ('situacao') {
+                          <td class="painel-td-situacao">
+                            <span class="selo-situacao" [attr.data-painel]="item.nivel">{{ situacao(item) }}</span>
+                            @if (item.percentual !== null) {
+                              <div class="painel-sla-barra" [title]="item.percentual + '% do prazo consumido'">
+                                <div class="painel-sla-barra-fill" [attr.data-nivel]="item.nivel"
+                                     [style.width.%]="item.percentual > 100 ? 100 : item.percentual"></div>
+                              </div>
+                              <span class="painel-sla-pct" [attr.data-nivel]="item.nivel">{{ item.percentual }}%</span>
+                            }
+                          </td>
+                        }
+                        @case ('responsavel') { <td>{{ item.responsavel || '—' }}</td> }
                       }
                     }
                   </tr>
@@ -97,8 +118,16 @@ const ROTULOS_COLUNA: Record<ColunaPainel, string> = {
       } @else {
         <app-esqueleto tipo="tabela" [linhas]="8" [colunas]="6" rotulo="" />
       }
-      <p class="painel-tv-limites">Em ordem pela cor do prazo consumido: vermelho a partir de {{ estado()?.limites?.perigo ?? 90 }}%, laranja a partir de {{ estado()?.limites?.atencao ?? 75 }}%,
-        amarelo a partir de {{ estado()?.limites?.alerta ?? 50 }}% e, por último, os que estão no prazo. Clique numa linha para abrir o chamado; ← e → trocam de página.</p>
+      <footer class="painel-tv-rodape">
+        <span class="painel-tv-instituicao">{{ estado()?.area || 'Secretaria de Parcerias em Investimentos' }}</span>
+        <span class="painel-tv-legenda">
+          <span class="painel-legenda-item" data-nivel="sem">No prazo</span>
+          <span class="painel-legenda-item" data-nivel="alerta">a partir de {{ estado()?.limites?.alerta ?? 50 }}%</span>
+          <span class="painel-legenda-item" data-nivel="atencao">a partir de {{ estado()?.limites?.atencao ?? 75 }}%</span>
+          <span class="painel-legenda-item" data-nivel="perigo">a partir de {{ estado()?.limites?.perigo ?? 90 }}%</span>
+        </span>
+        <span class="painel-tv-limites-dica">← → trocam de página</span>
+      </footer>
     </section>
   `,
 })

@@ -6,6 +6,22 @@ Toda alteração é registrada aqui assim que é feita; commit e push só quando
 Formato de cada entrada: data, e as seções **Adicionado**, **Alterado**, **Corrigido** e **Removido**, conforme o caso.
 Informe também migrações do banco e endpoints novos ou alterados.
 
+## 2026-11-26
+
+### Adicionado
+- **Chamados — Marcadores por serviço**: cada serviço (catálogo de chamados) pode ter marcadores coloridos (paleta de 12 cores, igual a Tarefas). O chamado nasce com o marcador padrão do serviço; durante o atendimento a equipe pode adicionar/remover marcadores. Os marcadores aparecem no painel ao vivo; quando pendente, exibe só badge "Pendente".
+  - `GET/POST /api/chamados/parametros/servicos/{id}/marcadores`, `PUT/DELETE .../marcadores/{mid}` (CONTROLE_TOTAL)
+  - `PUT /api/chamados/{numero}/marcadores` (atendente)
+  - Migrações: tabelas `chamados_marcadores`, `chamados_marcadores_vinculos`
+
+### Alterado
+- **RH — Fluxo de férias/LP: líder imediato e autoridade**: o líder imediato passa a ser chamado de autorizador (etapa 1 = "autorizar"); o autorizador configurado em Dados Funcionais passa a ser "autoridade" (etapa 2 = "dar ciência"). Só a ciência da autoridade (verde) agenda definitivamente. Campo "Autorizador de férias e LP" renomeado para "Ciência da autoridade"; "Substituto do autorizador" vira "Substituto da autoridade". Calendário agora tem 3 cores: cinza (aguardando líder), amarelo (líder autorizou), verde (autoridade deu ciência).
+- **Chamados — Renomeação interna categoria→serviço**: tabelas `chamados_categorias→chamados_servicos`, `chamados_categorias_setores→chamados_servicos_setores`; coluna `categoria_id→servico_id` em chamados e tabelas relacionadas; rotas `/parametros/categorias→/parametros/servicos`. A classificação ITIL (`chamados_categorias_itil`) não foi alterada.
+
+### Corrigido
+- **Chamados — layout responsivo do detalhe**: coluna da direita (Situação, Prazos, Pessoas, Classificação) não aparecia em telas com escala do sistema elevada (ex.: 125%). Corrigido substituindo o media query `max-width: 1100px` por container query `@container (max-width: 900px)` no `.modulo-chamados`.
+
+
 ## 2026-11-17
 
 ### Alterado

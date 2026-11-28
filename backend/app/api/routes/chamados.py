@@ -24,7 +24,7 @@ from app.api.respostas import CONFLITO, INVALIDO, VALIDACAO, resposta_nao_encont
 from app.core.banco import agora_utc, obter_sessao
 from app.core.erros import ErroApi
 from app.models.chamados import STATUS_PENDENTE, STATUS_SOLUCIONADO, Chamado, MarcadorChamados, ServicoChamados, SlaChamados, SubstatusChamados, VinculoMarcadorChamado
-from app.models.patrimonio import Localizacao
+from app.models.patrimonio import Bem, ItemMovimentacao, Localizacao, Movimentacao
 from app.models.setor import Setor
 from app.models.usuario import Usuario
 from app.schemas.chamados import (
@@ -37,11 +37,12 @@ from app.schemas.chamados import (
     Direcao, ExpedienteLeitura, FaixaExpediente, FiltroFila, FiltroMeus, GravacaoServico, GravacaoExpediente, GravacaoSla, ItemLinhaTempo, ListaChamados,
     NovaResposta, NovaSolucao, OrdemChamados, PapeisChamados, PrazoSla, SetorResumo, SlaLeitura,
     CategoriaItilLeitura, CategoriaItilResumo, Classificacao, GravacaoCategoriaItil,
+    BemVinculadoResumo, VincularBem,
 )
 from app.schemas.comum import RespostaErro
 from app.services import servico_anexos
 from app.services.chamados import acesso, acoes, campos as campos_adicionais, configuracao, motor_sla, parametros, qualidade, servico, tarefas_agendadas
-from app.services.patrimonio import servico_localizacoes
+from app.services.patrimonio import servico_bens, servico_localizacoes
 from app.services.chamados.acesso import Alcance, Papeis
 from app.services.chamados.campos import DadosCampo
 from app.services.chamados.parametros import DadosFaixa, DadosServico, ErroParametro
@@ -195,6 +196,13 @@ class _Montador:
         setores = {s.id: s.nome for s in self.sessao.query(Setor).filter(Setor.id.in_({x.setor_id for x in c.atores} | {v.alvo_setor_id for v in c.validacoes}))}
         local = self.sessao.get(Localizacao, c.localizacao_id) if c.localizacao_id else None
         relacionado = self.sessao.get(Chamado, c.relacionado_id) if c.relacionado_id else None
+        bem_obj = self.sessao.get(Bem, c.bem_id) if c.bem_id else None
+        bem_resumo = BemVinculadoResumo(
+            id=bem_obj.id, chapa=bem_obj.chapa, rotulo=bem_obj.rotulo, descricao=bem_obj.descricao,
+            marca=bem_obj.marca, modelo=bem_obj.modelo, numero_serie=bem_obj.numero_serie,
+            localizacao_id=bem_obj.localizacao_id,
+            localizacao_nome=servico_localizacoes.rotulo_curto(bem_obj.localizacao),
+        ) if bem_obj else None
         return ChamadoDetalhe(
             **self.resumo(c), descricao="" if sigiloso else c.descricao, impedindo_trabalho=c.impedindo_trabalho,
             setor_solicitante_id=c.setor_solicitante_id, setor_solicitante_nome=setor_sol.nome if setor_sol else "", versao=c.versao,
@@ -230,6 +238,7 @@ class _Montador:
             reaberturas=c.reaberturas, pendente_desde=c.espera_desde if c.status_base == STATUS_PENDENTE else None,
             satisfacao=qualidade.leitura(self.sessao, c, self.usuario, self.a),
             marcadores=[MarcadorChamadoLeitura(id=m.id, nome=m.nome, cor_indice=m.cor_indice) for m in c.marcadores],
+            bem=bem_resumo, aguarda_patrimonio_em=c.aguarda_patrimonio_em,
         )
 
 
@@ -1123,3 +1132,62 @@ def dado_pessoal(numero: int, campo_id: uuid.UUID, ctx: tuple[Usuario, Papeis] =
         valor = acoes.dado_pessoal(sessao, usuario, p, numero, campo_id)
         sessao.commit()
     return {"valor": valor}
+
+
+@roteador.put("/{numero}/bem", response_model=ChamadoDetalhe, summary="Vincular bem patrimonial",
+              description="Associa um bem do patrimônio ao chamado. Se a localização informada divergir do cadastro, cria uma movimentação "
+                          "pendente e bloqueia a conclusão até o setor de patrimônio validar ou recusar. Só quem atende pode vincular.",
+              responses={**NAO_ENCONTRADO, **SEM_ACESSO, **INVALIDO})
+def vincular_bem(numero: int, corpo: VincularBem, ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario),
+                 sessao: Session = Depends(obter_sessao)) -> ChamadoDetalhe:
+    usuario, p = ctx
+    chamado, a = servico.obter(sessao, usuario, p, numero)
+    if not acesso.atende(a, p, chamado):
+        raise ErroApi(status.HTTP_403_FORBIDDEN, "Só quem atende pode vincular um bem.", "acesso_negado")
+    bem = sessao.get(Bem, corpo.bem_id)
+    if bem is None or bem.baixado_em is not None:
+        raise ErroApi(status.HTTP_404_NOT_FOUND, "Bem não encontrado ou baixado.", "nao_encontrado")
+    localizacao = sessao.get(Localizacao, corpo.localizacao_id)
+    if localizacao is None:
+        raise ErroApi(status.HTTP_404_NOT_FOUND, "Localização não encontrada.", "nao_encontrado")
+    # Se havia movimentação anterior pendente, desvincula sem cancelar (patrimônio decide o que fazer)
+    chamado.bem_id = bem.id
+    chamado.aguarda_patrimonio_em = None
+    chamado.movimentacao_id = None
+    if corpo.localizacao_id != bem.localizacao_id:
+        # Localização diverge: cria movimentação pendente e bloqueia a conclusão
+        if not corpo.motivo.strip():
+            raise ErroApi(status.HTTP_422_UNPROCESSABLE_ENTITY, "Informe a observação sobre a localização divergente.", "motivo_obrigatorio")
+        mov = Movimentacao(
+            id=uuid.uuid4(),
+            id_cliente=f"chamado-bem-{chamado.id}",
+            destino_id=corpo.localizacao_id,
+            motivo=corpo.motivo.strip(),
+            status="pendente",
+            solicitante_id=usuario.id,
+        )
+        mov.itens.append(ItemMovimentacao(id=uuid.uuid4(), bem_id=bem.id, origem_id=bem.localizacao_id))
+        sessao.add(mov)
+        sessao.flush()
+        chamado.aguarda_patrimonio_em = agora_utc()
+        chamado.movimentacao_id = mov.id
+    chamado.versao += 1
+    sessao.commit()
+    return _acao(sessao, usuario, p, numero)
+
+
+@roteador.delete("/{numero}/bem", response_model=ChamadoDetalhe, summary="Desvincular bem patrimonial",
+                 description="Remove o bem vinculado. Não cancela movimentações pendentes no patrimônio — o setor de patrimônio decide.",
+                 responses={**NAO_ENCONTRADO, **SEM_ACESSO})
+def desvincular_bem(numero: int, ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario),
+                    sessao: Session = Depends(obter_sessao)) -> ChamadoDetalhe:
+    usuario, p = ctx
+    chamado, a = servico.obter(sessao, usuario, p, numero)
+    if not acesso.atende(a, p, chamado):
+        raise ErroApi(status.HTTP_403_FORBIDDEN, "Só quem atende pode desvincular o bem.", "acesso_negado")
+    chamado.bem_id = None
+    chamado.aguarda_patrimonio_em = None
+    chamado.movimentacao_id = None
+    chamado.versao += 1
+    sessao.commit()
+    return _acao(sessao, usuario, p, numero)

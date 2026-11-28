@@ -23,6 +23,8 @@ from app.api.respostas import CONFLITO, INVALIDO, VALIDACAO, resposta_nao_encont
 from app.core.banco import hoje_sao_paulo, obter_sessao
 from app.core.erros import ErroApi
 from app.models.acl import NivelAcl
+from sqlalchemy import update as sql_update
+from app.models.chamados import Chamado as ChamadoModel
 from app.models.patrimonio import Bem, Localizacao
 from app.models.usuario import Usuario
 from app.schemas import patrimonio as esquema
@@ -75,6 +77,7 @@ def _nome_de(sessao: Session, usuario_id: int | None) -> str | None:
 
 def _bem(sessao: Session, b: Bem, em_mov: bool) -> esquema.BemLeitura:
     sala = b.localizacao
+    cat = b.categoria_ti
     return esquema.BemLeitura(
         id=b.id, chapa=b.chapa, rotulo=b.rotulo, descricao=b.descricao, localizacao_id=b.localizacao_id, sala_codigo=sala.codigo, sala_rotulo=rotulo_curto(sala), andar=sala.andar,
         setor_nome=sala.setor.nome if sala.setor else None, responsavel_id=b.responsavel_id,
@@ -85,7 +88,19 @@ def _bem(sessao: Session, b: Bem, em_mov: bool) -> esquema.BemLeitura:
         modelo=b.modelo, numero_serie=b.numero_serie, nota_fiscal=b.nota_fiscal, fornecedor=b.fornecedor, observacoes=b.observacoes,
         criado_por_nome=_nome_de(sessao, b.criado_por_id), classificacao_pendente=b.classificacao_pendente, categoria_inservivel=b.categoria_inservivel if b.situacao == "inservivel" else None, em_movimentacao=em_mov, dados_contabeis_pendentes=b.dados_contabeis_pendentes,
         fotos=[esquema.FotoLeitura(id=f.id, nome=f.anexo.nome_original) for f in b.fotos], avisos=servico_bens.avisos(sessao, b), criado_em=b.criado_em,
-        atualizado_em=b.atualizado_em, baixado_em=b.baixado_em, sam=_dados_sam(b))
+        atualizado_em=b.atualizado_em, baixado_em=b.baixado_em, sam=_dados_sam(b),
+        # Dados de TI
+        categoria_ti_id=b.categoria_ti_id, categoria_ti_nome=cat.nome if cat else None,
+        exige_modelo=cat.exige_modelo if cat else None, exige_marca=cat.exige_marca if cat else None,
+        exige_ip=cat.exige_ip if cat else None, exige_mac=cat.exige_mac if cat else None,
+        exige_ram=cat.exige_ram if cat else None, exige_processador=cat.exige_processador if cat else None, exige_armazenamento=cat.exige_armazenamento if cat else None,
+        permite_ter_perifericos=cat.permite_ter_perifericos if cat else None, permite_ser_periferico=cat.permite_ser_periferico if cat else None,
+        ip=b.ip, mac=b.mac,
+        ram_tipo=b.ram_tipo, ram_qtd=b.ram_qtd, processador=b.processador, armazenamento_tipo=b.armazenamento_tipo, armazenamento_qtd=b.armazenamento_qtd,
+        bem_principal_id=b.bem_principal_id,
+        bem_principal_rotulo=b.bem_principal.rotulo if b.bem_principal else None,
+        qtd_perifericos=len(b.perifericos),
+    )
 
 
 # Campos do bem que vêm do SAM (importação da Visão Geral)
@@ -147,7 +162,10 @@ def acesso(sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(v
 
     nivel = None if usuario.superusuario else servico_acl.resolver_acesso(sessao, usuario, RECURSO)
     operar_ = usuario.superusuario or nivel in (NivelAcl.MODIFICACAO, NivelAcl.CONTROLE_TOTAL)
-    return esquema.AcessoPatrimonio(usuario_id=usuario.id, pode_operar=operar_, pode_administrar=controle_total(sessao, usuario))
+    # Exclusão de bem: recurso separado, além do SuperRoot
+    nivel_excluir = None if usuario.superusuario else servico_acl.resolver_acesso(sessao, usuario, "patrimonio-excluir-bem")
+    pode_excluir = usuario.superusuario or nivel_excluir in (NivelAcl.MODIFICACAO, NivelAcl.CONTROLE_TOTAL)
+    return esquema.AcessoPatrimonio(usuario_id=usuario.id, pode_operar=operar_, pode_administrar=controle_total(sessao, usuario), pode_excluir_bem=pode_excluir)
 
 
 @roteador.get("/opcoes-setores", response_model=list[esquema.OpcaoSetor], summary="Setores para a sala",
@@ -284,6 +302,45 @@ def salvar_parametros(dados: esquema.ParametrosPatrimonio, sessao: Session = Dep
         return esquema.ParametrosPatrimonio(**servico_parametros.salvar_parametros(sessao, dados.model_dump()))
 
 
+# --- Categorias de TI --------------------------------------------------------------------------
+
+@roteador.get("/categorias-ti", response_model=list[esquema.CategoriaTILeitura], summary="Categorias de equipamentos TI",
+              description="Lista as categorias cadastradas. Com `so_ativas=true` (padrão), retorna apenas as ativas.")
+def listar_categorias_ti(so_ativas: bool = True, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(ver)) -> list[esquema.CategoriaTILeitura]:
+    return [esquema.CategoriaTILeitura.model_validate(c, from_attributes=True) for c in servico_bens.listar_categorias_ti(sessao, so_ativas=so_ativas)]
+
+
+@roteador.post("/categorias-ti", response_model=esquema.CategoriaTILeitura, status_code=status.HTTP_201_CREATED, summary="Criar categoria de TI",
+               description="Só CONTROLE_TOTAL.", responses={**SEM_ADMIN, **INVALIDO})
+def criar_categoria_ti(dados: esquema.GravacaoCategoriaTI, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(administrar)) -> esquema.CategoriaTILeitura:
+    with _traduzir(sessao):
+        return esquema.CategoriaTILeitura.model_validate(servico_bens.criar_categoria_ti(sessao, dados.model_dump()), from_attributes=True)
+
+
+@roteador.put("/categorias-ti/{categoria_id}", response_model=esquema.CategoriaTILeitura, summary="Alterar categoria de TI",
+              description="Só CONTROLE_TOTAL. Inativar categoria em uso em bens: `409 em_uso`.", responses={**SEM_ADMIN, **CONFLITO, **INVALIDO, **resposta_nao_encontrado("Categoria TI")})
+def atualizar_categoria_ti(categoria_id: uuid.UUID, dados: esquema.AtualizacaoCategoriaTI, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(administrar)) -> esquema.CategoriaTILeitura:
+    with _traduzir(sessao):
+        return esquema.CategoriaTILeitura.model_validate(servico_bens.atualizar_categoria_ti(sessao, categoria_id, dados.model_dump(exclude_unset=True)), from_attributes=True)
+
+
+@roteador.delete("/categorias-ti/{categoria_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Excluir categoria de TI",
+                 description="Só CONTROLE_TOTAL. Se houver bens usando-a: sem parâmetros → `409 em_uso`; "
+                             "`migrar_para_id=<uuid>` → move os bens para outra categoria antes de excluir; "
+                             "`forcar=true` → remove a categoria dos bens (campo fica nulo) e exclui.",
+                 responses={**SEM_ADMIN, **CONFLITO, **resposta_nao_encontrado("Categoria TI")})
+def excluir_categoria_ti(
+    categoria_id: uuid.UUID,
+    migrar_para_id: uuid.UUID | None = None,
+    forcar: bool = False,
+    sessao: Session = Depends(obter_sessao),
+    usuario: Usuario = Depends(administrar),
+) -> Response:
+    with _traduzir(sessao):
+        servico_bens.excluir_categoria_ti(sessao, categoria_id, migrar_para_id=migrar_para_id, forcar=forcar)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 # --- Bens --------------------------------------------------------------------------------------
 
 BEM_NAO_ENCONTRADO = resposta_nao_encontrado("Bem")
@@ -295,12 +352,14 @@ BEM_NAO_ENCONTRADO = resposta_nao_encontrado("Bem")
 def listar_bens(
     q: str | None = None, situacao: str | None = Query(None, description="Uma situação ou várias separadas por vírgula (ex.: `inservivel,extraviado`).", max_length=100), localizacao_id: uuid.UUID | None = None, grupo_id: uuid.UUID | None = None,
     conservacao: int | None = Query(None, ge=1, le=5), garantia: esquema.GarantiaBem | None = None, contabeis_pendentes: bool | None = None, incluir_baixados: bool = False,
+    so_ti: bool | None = Query(None, description="`true` = só equipamentos TI; `false` = só bens não-TI; omitido = todos."),
+    so_hosts: bool | None = Query(None, description="`true` = só equipamentos que podem ter periféricos (categoria TI com `permite_ter_perifericos`); omitido = todos."),
     ordenar_por: str = Query("chapa", description="Coluna de ordenação: " + ", ".join(servico_bens.ORDENAVEIS) + "."), direcao: Literal["asc", "desc"] = "asc",
     pagina: int = Query(1, ge=1), tamanho: int = Query(30, ge=1, le=200), sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(ver),
 ) -> esquema.ListaBens:
     with _traduzir():
         bens, total = servico_bens.listar(sessao, q=q, situacao=situacao, localizacao_id=localizacao_id, grupo_id=grupo_id, conservacao=conservacao, garantia=garantia,
-                                          contabeis_pendentes=contabeis_pendentes, incluir_baixados=incluir_baixados, pagina=pagina, tamanho=tamanho,
+                                          contabeis_pendentes=contabeis_pendentes, incluir_baixados=incluir_baixados, so_ti=so_ti, so_hosts=so_hosts, pagina=pagina, tamanho=tamanho,
                                           ordenar_por=ordenar_por, direcao=direcao)
     return esquema.ListaBens(total=total, pagina=pagina, itens=[_bem_completo(sessao, b) for b in bens])
 
@@ -324,11 +383,31 @@ def sugestoes_descricao(q: str = Query("", max_length=100), sessao: Session = De
     return servico_bens.sugerir_descricoes(sessao, q)
 
 
+@roteador.get("/bens/sugestoes-marca", response_model=list[str], summary="Sugestões de marca",
+              description="Marcas já cadastradas que casam com o texto digitado (mínimo 2 caracteres, até 8). Passando `categoria_ti_id`, filtra pelas marcas dessa categoria.")
+def sugestoes_marca(q: str = Query("", max_length=100), categoria_ti_id: str = Query("", max_length=40), sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(ver)) -> list[str]:
+    return servico_bens.sugerir_marcas(sessao, q, categoria_ti_id or None)
+
+
+@roteador.get("/bens/sugestoes-modelo", response_model=list[str], summary="Sugestões de modelo",
+              description="Modelos já cadastrados que casam com o texto digitado (mínimo 2 caracteres, até 8). Passando `marca` e/ou `categoria_ti_id`, filtra os resultados.")
+def sugestoes_modelo(q: str = Query("", max_length=100), marca: str = Query("", max_length=100), categoria_ti_id: str = Query("", max_length=40), sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(ver)) -> list[str]:
+    return servico_bens.sugerir_modelos(sessao, q, marca or None, categoria_ti_id or None)
+
+
 @roteador.get("/bens/chapa/{chapa}", response_model=esquema.BemLeitura, summary="Buscar bem pela chapa ou pelo número de série",
               description="Usado na leitura do código pela câmera e na digitação: acha o bem pela chapa ou, se não houver, pelo número de série. Abre o bem ou, se não existir (`404`), a tela abre o cadastro com a chapa preenchida. Número de série repetido em mais de um bem: `409 ambiguo` (use a chapa). A mesma busca vale para movimentações (`chapas`), listas de inservíveis/extraviados e baixa.", responses={**BEM_NAO_ENCONTRADO, **CONFLITO})
 def bem_por_chapa(chapa: str, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(ver)) -> esquema.BemLeitura:
     with _traduzir():
         return _bem_completo(sessao, servico_bens.obter_por_chapa(sessao, chapa))
+
+
+@roteador.get("/bens/por-mac/{mac}", response_model=esquema.BemLeitura, summary="Buscar bem pelo endereço MAC",
+              description="Usado pelo agente de inventário: localiza o bem pelo MAC da placa de rede (sem diferenciar maiúsculas/minúsculas). "
+              "`404` quando nenhum bem tem esse MAC.", responses=BEM_NAO_ENCONTRADO)
+def bem_por_mac(mac: str, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(ver)) -> esquema.BemLeitura:
+    with _traduzir():
+        return _bem_completo(sessao, servico_bens.obter_por_mac(sessao, mac))
 
 
 @roteador.get("/bens/{bem_id}", response_model=esquema.BemLeitura, summary="Detalhe do bem", responses=BEM_NAO_ENCONTRADO)
@@ -360,6 +439,18 @@ def localizar_bem(bem_id: uuid.UUID, dados: esquema.LocalizacaoBem, requisicao: 
 def ajustar_local(bem_id: uuid.UUID, dados: esquema.AjusteLocal, requisicao: Request, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(administrar)) -> esquema.BemLeitura:
     with _traduzir(sessao):
         return _bem_completo(sessao, servico_bens.ajustar_local(sessao, bem_id, dados.localizacao_id, dados.motivo, usuario, origem=_origem(requisicao)))
+
+
+@roteador.delete("/bens/{bem_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Excluir bem permanentemente",
+                 description="Exige ACL `patrimonio-excluir-bem` (MODIFICACAO) ou SuperRoot. "
+                             "Remove o bem e todo o histórico. Ação irreversível.",
+                 responses={status.HTTP_403_FORBIDDEN: {"description": "Sem ACL `patrimonio-excluir-bem` (`acl_negado`)."},
+                            **BEM_NAO_ENCONTRADO})
+def excluir_bem(bem_id: uuid.UUID, sessao: Session = Depends(obter_sessao),
+                usuario: Usuario = Depends(exigir_acl("patrimonio-excluir-bem", NivelAcl.MODIFICACAO))) -> Response:
+    with _traduzir(sessao):
+        servico_bens.excluir_bem(sessao, bem_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @roteador.post("/bens/{bem_id}/reverter", response_model=esquema.BemLeitura, summary="Devolver inservível ou extraviado a Ativo",
@@ -409,6 +500,39 @@ def trajeto_bem(bem_id: uuid.UUID, sessao: Session = Depends(obter_sessao), usua
         return [_evento(e) for e in servico_bens.trajeto(sessao, bem_id)]
 
 
+@roteador.get("/bens/{bem_id}/perifericos", response_model=list[esquema.PerifericoLeitura], summary="Periféricos conectados ao equipamento",
+              description="Lista os equipamentos atualmente conectados a este bem como periféricos. Retorna lista vazia se não houver nenhum.", responses=BEM_NAO_ENCONTRADO)
+def listar_perifericos(bem_id: uuid.UUID, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(ver)) -> list[esquema.PerifericoLeitura]:
+    with _traduzir():
+        bens = servico_bens.listar_perifericos(sessao, bem_id)
+    return [
+        esquema.PerifericoLeitura(
+            id=p.id, rotulo=p.rotulo, descricao=p.descricao,
+            categoria_ti_nome=p.categoria_ti.nome if p.categoria_ti else None,
+            ip=p.ip, mac=p.mac,
+            responsavel_nome=(p.responsavel.nome_completo or p.responsavel.login) if p.responsavel else None,
+            sala_rotulo=rotulo_curto(p.localizacao),
+        ) for p in bens
+    ]
+
+
+@roteador.post("/bens/{bem_id}/conectar", response_model=esquema.BemLeitura, summary="Conectar periférico a um equipamento principal",
+               description="MODIFICACAO. Conecta este bem como periférico do `bem_principal_id` informado. Se já estiver conectado a outro host, `409 ja_conectado`; envie novamente com `confirmar_reconexao=true` para trocar.",
+               responses={**CONFLITO, **INVALIDO, **BEM_NAO_ENCONTRADO})
+def conectar_periferico(bem_id: uuid.UUID, dados: esquema.ConexaoBem, requisicao: Request, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(operar)) -> esquema.BemLeitura:
+    with _traduzir(sessao):
+        bem = servico_bens.conectar_periferico(sessao, bem_id, dados.bem_principal_id, usuario, dados.confirmar_reconexao, origem=_origem(requisicao))
+    return _bem_completo(sessao, bem)
+
+
+@roteador.delete("/bens/{bem_id}/conectar", response_model=esquema.BemLeitura, summary="Desconectar periférico do seu equipamento principal",
+                 description="MODIFICACAO. Remove a conexão deste bem com o equipamento principal ao qual estava conectado. `409 nao_conectado` se não estiver conectado.", responses={**CONFLITO, **BEM_NAO_ENCONTRADO})
+def desconectar_periferico(bem_id: uuid.UUID, requisicao: Request, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(operar)) -> esquema.BemLeitura:
+    with _traduzir(sessao):
+        bem = servico_bens.desconectar_periferico(sessao, bem_id, usuario, origem=_origem(requisicao))
+    return _bem_completo(sessao, bem)
+
+
 # --- Movimentações -----------------------------------------------------------------------------
 
 MOV_NAO_ENCONTRADA = resposta_nao_encontrado("Movimentação")
@@ -427,8 +551,10 @@ def listar_movimentacoes(status_: Literal["pendente", "autorizada", "concluida",
                "ou inservível com destino que não seja \"Depósito inservível\". Avisa quem autoriza. Reenvio com o mesmo `id_cliente` devolve a existente (`200`).",
                responses={**CONFLITO, **INVALIDO, 200: {"description": "Reenvio já recebido (`id_cliente`)."}})
 def solicitar_movimentacao(dados: esquema.GravacaoMovimentacao, resposta: Response, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(operar)) -> esquema.MovimentacaoLeitura:
+    # Converte os periféricos do schema Pydantic para dicts que o serviço entende
+    perifericos = [p.model_dump() for p in dados.perifericos] if dados.perifericos else None
     with _traduzir(sessao):
-        mov, criada = servico_movimentacoes.solicitar(sessao, dados.bens_ids, dados.destino_id, dados.motivo, usuario, id_cliente=dados.id_cliente, chapas=dados.chapas)
+        mov, criada = servico_movimentacoes.solicitar(sessao, dados.bens_ids, dados.destino_id, dados.motivo, usuario, id_cliente=dados.id_cliente, chapas=dados.chapas, perifericos=perifericos)
     if not criada:
         resposta.status_code = status.HTTP_200_OK
     return _movimentacao(mov)
@@ -451,7 +577,11 @@ def autorizar_movimentacao(movimentacao_id: uuid.UUID, sessao: Session = Depends
                description="Só CONTROLE_TOTAL e nunca o próprio solicitante. A recusa exige motivo.", responses={**SEM_ADMIN, **CONFLITO, **INVALIDO, **MOV_NAO_ENCONTRADA})
 def recusar_movimentacao(movimentacao_id: uuid.UUID, dados: esquema.Motivo, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(administrar)) -> esquema.MovimentacaoLeitura:
     with _traduzir(sessao):
-        return _movimentacao(servico_movimentacoes.recusar(sessao, movimentacao_id, dados.motivo, usuario))
+        mov = servico_movimentacoes.recusar(sessao, movimentacao_id, dados.motivo, usuario)
+        # Libera chamados que aguardavam validação desta movimentação (recusa não atualiza o local)
+        sessao.execute(sql_update(ChamadoModel).where(ChamadoModel.movimentacao_id == movimentacao_id).values(aguarda_patrimonio_em=None, movimentacao_id=None))
+        sessao.commit()
+        return _movimentacao(mov)
 
 
 @roteador.post("/movimentacoes/{movimentacao_id}/cancelar", response_model=esquema.MovimentacaoLeitura, summary="Cancelar movimentação",
@@ -474,7 +604,11 @@ def receber_bem(movimentacao_id: uuid.UUID, dados: esquema.Recebimento, requisic
                responses={**SEM_ADMIN, **CONFLITO, **MOV_NAO_ENCONTRADA})
 def concluir_movimentacao(movimentacao_id: uuid.UUID, requisicao: Request, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(administrar)) -> esquema.MovimentacaoLeitura:
     with _traduzir(sessao):
-        return _movimentacao(servico_movimentacoes.concluir(sessao, movimentacao_id, usuario, origem=_origem(requisicao)))
+        mov = servico_movimentacoes.concluir(sessao, movimentacao_id, usuario, origem=_origem(requisicao))
+        # Libera chamados que aguardavam validação desta movimentação (localização já foi atualizada)
+        sessao.execute(sql_update(ChamadoModel).where(ChamadoModel.movimentacao_id == movimentacao_id).values(aguarda_patrimonio_em=None, movimentacao_id=None))
+        sessao.commit()
+        return _movimentacao(mov)
 
 
 # --- Inservíveis e extraviados -----------------------------------------------------------------

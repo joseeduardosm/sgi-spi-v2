@@ -221,6 +221,22 @@ export interface ChamadoDetalhe extends ChamadoResumo {
   categoria_itil_id?: string | null;
   categoria_itil?: string;
   marcadores: MarcadorChamado[];
+  /** Bem patrimonial vinculado ao chamado (CMDB leve). */
+  bem?: BemVinculadoChamado | null;
+  /** Preenchido enquanto o setor de patrimônio precisa validar a localização relatada pelo analista. */
+  aguarda_patrimonio_em?: string | null;
+}
+
+export interface BemVinculadoChamado {
+  id: string;
+  chapa: string | null;
+  rotulo: string;
+  descricao: string;
+  marca: string | null;
+  modelo: string | null;
+  numero_serie: string | null;
+  localizacao_id: string;
+  localizacao_nome: string;
 }
 
 export interface TarefaChamado {
@@ -369,6 +385,8 @@ export interface GravacaoServico {
   prioridade_padrao: Prioridade | null;
   perguntar_impedindo: boolean;
   sigilosa: boolean;
+  /** Chamados deste serviço exigem vínculo com um bem patrimonial antes de resolver. */
+  exige_patrimonio: boolean;
   ordem: number;
   /** Categoria ITIL que o chamado recebe ao abrir neste assunto (vazio = herda da mãe ou fica pendente para o técnico). */
   categoria_itil_id: string | null;

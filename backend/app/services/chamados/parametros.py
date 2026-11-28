@@ -16,7 +16,7 @@ from datetime import date, time
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models.chamados import PRIORIDADES, CategoriaChamados, CategoriaItilChamados, CategoriaSetorPermitido, ExpedienteChamados, FaixaExpedienteChamados, ParametroChamados, SlaChamados
+from app.models.chamados import PRIORIDADES, CategoriaItilChamados, ExpedienteChamados, FaixaExpedienteChamados, ParametroChamados, ServicoChamados, ServicoSetorPermitido, SlaChamados
 from app.models.rh import Feriado
 from app.models.setor import Setor
 from app.services.chamados.motor_sla import Expediente
@@ -211,11 +211,11 @@ def excluir_sla(sessao: Session, sla_id: uuid.UUID) -> None:
 
     sla = obter_sla(sessao, sla_id)
     categorias = list(sessao.scalars(
-        select(CategoriaChamados.caminho).where((CategoriaChamados.sla_tto_id == sla.id) | (CategoriaChamados.sla_ttr_id == sla.id)).order_by(CategoriaChamados.caminho)
+        select(ServicoChamados.caminho).where((ServicoChamados.sla_tto_id == sla.id) | (ServicoChamados.sla_ttr_id == sla.id)).order_by(ServicoChamados.caminho)
     ))
     if categorias:
-        raise ErroParametro(f"Este SLA é usado pelas categorias: {', '.join(categorias[:5])}{'…' if len(categorias) > 5 else ''}. "
-                            "Troque o SLA dessas categorias ou desative este, em vez de excluir.", 409, "em_uso")
+        raise ErroParametro(f"Este SLA é usado pelos serviços: {', '.join(categorias[:5])}{'…' if len(categorias) > 5 else ''}. "
+                            "Troque o SLA desses serviços ou desative este, em vez de excluir.", 409, "em_uso")
     chamados = sessao.scalar(select(func.count()).where((Chamado.sla_tto_id == sla.id) | (Chamado.sla_ttr_id == sla.id))) or 0
     if chamados:
         raise ErroParametro(f"Este SLA já foi usado em {chamados} chamado(s) e faz parte do histórico deles. Desative-o em vez de excluir.", 409, "em_uso")
@@ -228,7 +228,7 @@ def excluir_sla(sessao: Session, sla_id: uuid.UUID) -> None:
 # ---------------------------------------------------------------------------------------------
 
 @dataclass
-class DadosCategoria:
+class DadosServico:
     nome: str
     pai_id: uuid.UUID | None = None
     ativa: bool = True
@@ -260,22 +260,22 @@ class CategoriaEfetiva:
     categoria_itil_id: uuid.UUID | None = None
 
 
-def listar_categorias(sessao: Session) -> list[CategoriaChamados]:
-    return list(sessao.scalars(select(CategoriaChamados).order_by(CategoriaChamados.caminho)))
+def listar_servicos(sessao: Session) -> list[ServicoChamados]:
+    return list(sessao.scalars(select(ServicoChamados).order_by(ServicoChamados.caminho)))
 
 
-def obter_categoria(sessao: Session, categoria_id: uuid.UUID) -> CategoriaChamados:
-    categoria = sessao.get(CategoriaChamados, categoria_id)
-    if categoria is None:
-        raise ErroParametro("Categoria não encontrada.", 404, "nao_encontrado")
-    return categoria
+def obter_servico(sessao: Session, servico_id: uuid.UUID) -> ServicoChamados:
+    servico = sessao.get(ServicoChamados, servico_id)
+    if servico is None:
+        raise ErroParametro("Serviço não encontrado.", 404, "nao_encontrado")
+    return servico
 
 
-def efetiva(categoria: CategoriaChamados) -> CategoriaEfetiva:
-    """Sobe a árvore preenchendo o que a categoria deixou vazio. A sigilosa vale se qualquer ancestral for sigiloso."""
+def efetiva(servico: ServicoChamados) -> CategoriaEfetiva:
+    """Sobe a árvore preenchendo o que o serviço deixou vazio. A sigilosa vale se qualquer ancestral for sigiloso."""
     setor = responsavel = tto = ttr = prioridade = itil = None
     sigilosa = False
-    atual: CategoriaChamados | None = categoria
+    atual: ServicoChamados | None = servico
     while atual is not None:
         itil = itil if itil is not None else atual.categoria_itil_id
         setor = setor if setor is not None else atual.setor_id
@@ -288,42 +288,42 @@ def efetiva(categoria: CategoriaChamados) -> CategoriaEfetiva:
     return CategoriaEfetiva(setor, responsavel, tto, ttr, prioridade or "normal", sigilosa, itil)
 
 
-def _ancestrais(categoria: CategoriaChamados | None) -> set[uuid.UUID]:
+def _ancestrais(servico: ServicoChamados | None) -> set[uuid.UUID]:
     ids = set()
-    while categoria is not None:
-        ids.add(categoria.id)
-        categoria = categoria.pai
+    while servico is not None:
+        ids.add(servico.id)
+        servico = servico.pai
     return ids
 
 
-def _recalcular_caminho(categoria: CategoriaChamados) -> None:
-    """Caminho e nível da categoria e de toda a subárvore."""
-    if categoria.pai is None:
-        categoria.caminho, categoria.nivel = categoria.nome, 1
+def _recalcular_caminho(servico: ServicoChamados) -> None:
+    """Caminho e nível do serviço e de toda a subárvore."""
+    if servico.pai is None:
+        servico.caminho, servico.nivel = servico.nome, 1
     else:
-        categoria.caminho, categoria.nivel = f"{categoria.pai.caminho}{SEPARADOR_CAMINHO}{categoria.nome}", categoria.pai.nivel + 1
-    for filha in categoria.filhas:
+        servico.caminho, servico.nivel = f"{servico.pai.caminho}{SEPARADOR_CAMINHO}{servico.nome}", servico.pai.nivel + 1
+    for filha in servico.filhas:
         _recalcular_caminho(filha)
 
 
-def salvar_categoria(sessao: Session, categoria_id: uuid.UUID | None, dados: DadosCategoria) -> CategoriaChamados:
+def salvar_servico(sessao: Session, servico_id: uuid.UUID | None, dados: DadosServico) -> ServicoChamados:
     nome = dados.nome.strip()
     if not nome:
-        raise ErroParametro("Informe o nome da categoria.")
+        raise ErroParametro("Informe o nome do serviço.")
     if SEPARADOR_CAMINHO.strip() in nome:
         raise ErroParametro("O nome não pode ter o caractere \">\" (ele separa os níveis do caminho).")
     if dados.prioridade_padrao is not None and dados.prioridade_padrao not in PRIORIDADES:
         raise ErroParametro("Prioridade inválida.")
-    categoria = obter_categoria(sessao, categoria_id) if categoria_id else CategoriaChamados()
-    pai = obter_categoria(sessao, dados.pai_id) if dados.pai_id else None
-    if categoria_id and pai is not None and categoria.id in _ancestrais(pai):
-        raise ErroParametro("Uma categoria não pode ficar dentro dela mesma ou de uma subcategoria sua.")
+    servico = obter_servico(sessao, servico_id) if servico_id else ServicoChamados()
+    pai = obter_servico(sessao, dados.pai_id) if dados.pai_id else None
+    if servico_id and pai is not None and servico.id in _ancestrais(pai):
+        raise ErroParametro("Um serviço não pode ficar dentro dele mesmo ou de um subserviço seu.")
     # Nome único dentro da mesma mãe (sem diferenciar maiúsculas)
-    consulta = select(CategoriaChamados.id).where(func.lower(CategoriaChamados.nome) == nome.lower(),
-                                                   CategoriaChamados.pai_id.is_(None) if pai is None else CategoriaChamados.pai_id == pai.id)
+    consulta = select(ServicoChamados.id).where(func.lower(ServicoChamados.nome) == nome.lower(),
+                                                ServicoChamados.pai_id.is_(None) if pai is None else ServicoChamados.pai_id == pai.id)
     repetida = sessao.scalar(consulta)
-    if repetida is not None and repetida != categoria_id:
-        raise ErroParametro("Já existe uma categoria com esse nome neste nível.", 409, "conflito")
+    if repetida is not None and repetida != servico_id:
+        raise ErroParametro("Já existe um serviço com esse nome neste nível.", 409, "conflito")
     if dados.categoria_itil_id is not None:
         itil = sessao.get(CategoriaItilChamados, dados.categoria_itil_id)
         if itil is None or not itil.ativa:
@@ -339,54 +339,54 @@ def salvar_categoria(sessao: Session, categoria_id: uuid.UUID | None, dados: Dad
     if permitidos and len(list(sessao.scalars(select(Setor.id).where(Setor.id.in_(permitidos), Setor.ativo.is_(True))))) != len(permitidos):
         raise ErroParametro("Um dos setores de \"Quem pode escolher este assunto\" não existe ou está inativo.")
     for campo in ("ativa", "visivel_solicitante", "permite_incidente", "permite_requisicao", "setor_id", "responsavel_id", "sla_tto_id",
-                  "sla_ttr_id", "prioridade_padrao", "perguntar_impedindo", "sigilosa", "ordem", "categoria_itil_id"):
-        setattr(categoria, campo, getattr(dados, campo))
-    categoria.nome, categoria.pai = nome, pai
+                  "sla_ttr_id", "prioridade_padrao", "perguntar_impedindo", "sigilosa", "exige_patrimonio", "ordem", "categoria_itil_id"):
+        setattr(servico, campo, getattr(dados, campo))
+    servico.nome, servico.pai = nome, pai
     # Setores que podem escolher: tira os que saíram e põe os novos (sem regravar os que ficaram)
-    for vinculo in list(categoria.setores_permitidos):
+    for vinculo in list(servico.setores_permitidos):
         if vinculo.setor_id not in permitidos:
-            categoria.setores_permitidos.remove(vinculo)
-    atuais = {v.setor_id for v in categoria.setores_permitidos}
+            servico.setores_permitidos.remove(vinculo)
+    atuais = {v.setor_id for v in servico.setores_permitidos}
     for setor_id in sorted(permitidos - atuais):
-        categoria.setores_permitidos.append(CategoriaSetorPermitido(setor_id=setor_id))
-    if categoria_id is None:
-        sessao.add(categoria)
-    # A1: categoria ativa sem setor efetivo (nem próprio, nem herdado) é recusada
-    if categoria.ativa and efetiva(categoria).setor_id is None:
-        raise ErroParametro("Toda categoria ativa precisa de um setor responsável (próprio ou herdado da categoria-mãe).", 400, "categoria_sem_setor")
-    if not categoria.ativa and categoria_id:
+        servico.setores_permitidos.append(ServicoSetorPermitido(setor_id=setor_id))
+    if servico_id is None:
+        sessao.add(servico)
+    # A1: serviço ativo sem setor efetivo (nem próprio, nem herdado) é recusado
+    if servico.ativa and efetiva(servico).setor_id is None:
+        raise ErroParametro("Todo serviço ativo precisa de um setor responsável (próprio ou herdado do serviço de cima).", 400, "categoria_sem_setor")
+    if not servico.ativa and servico_id:
         # Sem filha ativa debaixo de mãe inativa
-        for filha in categoria.filhas:
+        for filha in servico.filhas:
             if filha.ativa:
-                raise ErroParametro("Desative antes as subcategorias ativas.", 409, "conflito")
-    _recalcular_caminho(categoria)
+                raise ErroParametro("Desative antes os subserviços ativos.", 409, "conflito")
+    _recalcular_caminho(servico)
     # Tirar o setor de uma mãe não pode deixar uma filha ativa sem setor herdado
-    pendentes = [f.caminho for f in _descendentes(categoria) if f.ativa and efetiva(f).setor_id is None]
+    pendentes = [f.caminho for f in _descendentes(servico) if f.ativa and efetiva(f).setor_id is None]
     if pendentes:
-        raise ErroParametro(f"Estas subcategorias ficariam sem setor responsável: {', '.join(pendentes[:5])}.", 400, "categoria_sem_setor")
+        raise ErroParametro(f"Estes subserviços ficariam sem setor responsável: {', '.join(pendentes[:5])}.", 400, "categoria_sem_setor")
     sessao.flush()
-    return categoria
+    return servico
 
 
-def _descendentes(categoria: CategoriaChamados) -> list[CategoriaChamados]:
+def _descendentes(servico: ServicoChamados) -> list[ServicoChamados]:
     resultado = []
-    for filha in categoria.filhas:
+    for filha in servico.filhas:
         resultado.append(filha)
         resultado.extend(_descendentes(filha))
     return resultado
 
 
-def excluir_categoria(sessao: Session, categoria_id: uuid.UUID) -> None:
-    """Exclui a categoria sem subcategorias e sem chamados. Senão recusa: subcategorias ficariam soltas e o histórico aponta para ela."""
+def excluir_servico(sessao: Session, servico_id: uuid.UUID) -> None:
+    """Exclui o serviço sem subserviços e sem chamados. Senão recusa: subserviços ficariam soltos e o histórico aponta para ele."""
     from app.models.chamados import Chamado
 
-    categoria = obter_categoria(sessao, categoria_id)
-    if categoria.filhas:
-        raise ErroParametro(f"\"{categoria.nome}\" tem subcategorias. Exclua ou mova as subcategorias antes, ou desative a categoria.", 409, "em_uso")
-    chamados = sessao.scalar(select(func.count()).where(Chamado.categoria_id == categoria.id)) or 0
+    servico = obter_servico(sessao, servico_id)
+    if servico.filhas:
+        raise ErroParametro(f"\"{servico.nome}\" tem subserviços. Exclua ou mova os subserviços antes, ou desative o serviço.", 409, "em_uso")
+    chamados = sessao.scalar(select(func.count()).where(Chamado.servico_id == servico.id)) or 0
     if chamados:
-        raise ErroParametro(f"\"{categoria.nome}\" já tem {chamados} chamado(s) e faz parte do histórico deles. Desative-a em vez de excluir.", 409, "em_uso")
-    sessao.delete(categoria)
+        raise ErroParametro(f"\"{servico.nome}\" já tem {chamados} chamado(s) e faz parte do histórico deles. Desative-o em vez de excluir.", 409, "em_uso")
+    sessao.delete(servico)
     sessao.flush()
 
 
@@ -426,7 +426,7 @@ def salvar_categoria_itil(sessao: Session, itil_id: uuid.UUID | None, nome: str,
     atual = pai
     while itil_id and atual is not None:
         if atual.id == itil_id:
-            raise ErroParametro("Uma categoria não pode ficar dentro dela mesma ou de uma subcategoria sua.")
+            raise ErroParametro("Um serviço não pode ficar dentro dele mesmo ou de um subserviço seu.")
         atual = atual.pai
     repetida = sessao.scalar(select(CategoriaItilChamados.id).where(
         func.lower(CategoriaItilChamados.nome) == nome.lower(),
@@ -434,7 +434,7 @@ def salvar_categoria_itil(sessao: Session, itil_id: uuid.UUID | None, nome: str,
     if repetida is not None and repetida != itil_id:
         raise ErroParametro("Já existe uma categoria ITIL com esse nome neste nível.", 409, "conflito")
     if not ativa and itil_id and any(f.ativa for f in itil.filhas):
-        raise ErroParametro("Desative antes as subcategorias ativas.", 409, "conflito")
+        raise ErroParametro("Desative antes os subserviços ativos.", 409, "conflito")
     itil.nome, itil.pai, itil.ativa, itil.ordem = nome, pai, ativa, ordem
     if itil_id is None:
         sessao.add(itil)
@@ -449,12 +449,12 @@ def excluir_categoria_itil(sessao: Session, itil_id: uuid.UUID) -> None:
 
     itil = obter_categoria_itil(sessao, itil_id)
     if itil.filhas:
-        raise ErroParametro(f"\"{itil.nome}\" tem subcategorias. Exclua ou mova as subcategorias antes, ou desative a categoria.", 409, "em_uso")
+        raise ErroParametro(f"\"{itil.nome}\" tem subserviços. Exclua ou mova os subserviços antes, ou desative o serviço.", 409, "em_uso")
     chamados = sessao.scalar(select(func.count()).where(Chamado.categoria_itil_id == itil.id)) or 0
     if chamados:
         raise ErroParametro(f"\"{itil.nome}\" classifica {chamados} chamado(s). Desative-a em vez de excluir.", 409, "em_uso")
     sessao.flush()
-    for assunto in sessao.scalars(select(CategoriaChamados).where(CategoriaChamados.categoria_itil_id == itil.id)):
+    for assunto in sessao.scalars(select(ServicoChamados).where(ServicoChamados.categoria_itil_id == itil.id)):
         assunto.categoria_itil_id = None
     sessao.delete(itil)
     sessao.flush()

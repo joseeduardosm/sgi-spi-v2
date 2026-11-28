@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.banco import FUSO_SAO_PAULO, agora_utc, em_sao_paulo
 from app.models.chamados import (
     PRIORIDADES, STATUS_ABERTOS, STATUS_EM_ATENDIMENTO, STATUS_NOVO, STATUS_PENDENTE, STATUS_SOLUCIONADO, TIPOS, AcompanhamentoChamado, AnexoChamado,
-    AtorChamado, CategoriaChamados, Chamado, SlaChamados, SolucaoChamado, ValorCampoChamado,
+    AtorChamado, Chamado, MarcadorChamados, ServicoChamados, SlaChamados, SolucaoChamado, ValorCampoChamado, VinculoMarcadorChamado,
 )
 from app.models.patrimonio import Localizacao
 from app.models.setor import MembroSetor, Setor
@@ -79,7 +79,7 @@ class RegrasFixas:
 class DadosAbertura:
     titulo: str
     descricao: str
-    categoria_id: uuid.UUID
+    servico_id: uuid.UUID
     tipo: str = "incidente"
     impedindo_trabalho: bool | None = None
     setor_solicitante_id: int | None = None
@@ -170,19 +170,19 @@ def _titulo_aviso(chamado: Chamado, sigilosa: bool) -> str:
 # Catálogo e abertura
 # ---------------------------------------------------------------------------------------------
 
-def catalogo(sessao: Session, p: Papeis, usuario: Usuario | None = None) -> list[CategoriaChamados]:
+def catalogo(sessao: Session, p: Papeis, usuario: Usuario | None = None) -> list[ServicoChamados]:
     """Categorias que a pessoa pode escolher na abertura: ativas (com os ancestrais), com setor responsável e que ela pode escolher.
 
     "Quem pode escolher" vale para a categoria e para cada ancestral: com setores escolhidos, só os membros deles (e dos setores abaixo);
     sem setores, qualquer pessoa ou só quem atende (`visivel_solicitante`). Controle total vê todas. Sem `usuario` (troca de assunto feita
     por quem atende), a restrição por setor não se aplica.
     """
-    todas = parametros.listar_categorias(sessao)
+    todas = parametros.listar_servicos(sessao)
     ativas = {c.id for c in todas if c.ativa}
     membro = acesso.setores_do_usuario(sessao, usuario) if usuario is not None and not p.administrar else set()
     cache_setores: dict[uuid.UUID, set[int]] = {}
 
-    def pode(x: CategoriaChamados) -> bool:
+    def pode(x: ServicoChamados) -> bool:
         if p.administrar:
             return True
         if x.setores_permitidos and usuario is not None:
@@ -200,7 +200,7 @@ def catalogo(sessao: Session, p: Papeis, usuario: Usuario | None = None) -> list
     return escolhiveis
 
 
-def _linha(categoria: CategoriaChamados) -> list[CategoriaChamados]:
+def _linha(categoria: ServicoChamados) -> list[ServicoChamados]:
     """A categoria e os ancestrais dela."""
     linha, atual = [], categoria
     while atual is not None:
@@ -209,7 +209,7 @@ def _linha(categoria: CategoriaChamados) -> list[CategoriaChamados]:
     return linha
 
 
-def _ancestrais_ids(categoria: CategoriaChamados) -> list[uuid.UUID]:
+def _ancestrais_ids(categoria: ServicoChamados) -> list[uuid.UUID]:
     return [c.id for c in _linha(categoria)[1:]]
 
 
@@ -242,7 +242,7 @@ def abrir(sessao: Session, usuario: Usuario, p: Papeis, dados: DadosAbertura) ->
         raise ErroChamado("O título precisa ter de 3 a 250 caracteres.")
     if dados.tipo not in TIPOS:
         raise ErroChamado("Tipo inválido (incidente ou requisição).")
-    categoria = sessao.get(CategoriaChamados, dados.categoria_id)
+    categoria = sessao.get(ServicoChamados, dados.servico_id)
     if categoria is None or (dados.fixas is None and categoria not in catalogo(sessao, p, usuario)):
         raise ErroChamado("Escolha um serviço disponível.", 400, "categoria_invalida")
     if dados.fixas is None and ((dados.tipo == "incidente" and not categoria.permite_incidente) or (dados.tipo == "requisicao" and not categoria.permite_requisicao)):
@@ -288,7 +288,7 @@ def abrir(sessao: Session, usuario: Usuario, p: Papeis, dados: DadosAbertura) ->
         numero=parametros.reservar_numero(sessao), tipo=dados.tipo, titulo=titulo, descricao=descricao,
         status_base=STATUS_EM_ATENDIMENTO if efetiva.responsavel_id else STATUS_NOVO,
         prioridade=prioridade, prioridade_origem=origem, impedindo_trabalho=dados.impedindo_trabalho if categoria.perguntar_impedindo else None,
-        categoria_id=categoria.id, categoria_itil_id=efetiva.categoria_itil_id, setor_id=setor.id, setor_nome=setor.nome, responsavel_id=efetiva.responsavel_id,
+        servico_id=categoria.id, categoria_itil_id=efetiva.categoria_itil_id, setor_id=setor.id, setor_nome=setor.nome, responsavel_id=efetiva.responsavel_id,
         solicitante_id=usuario.id, setor_solicitante_id=dados.setor_solicitante_id, aberto_por_id=usuario.id,
         sla_tto_id=sla_tto_id, prazo_tto=prazo_tto, sla_ttr_id=sla_ttr_id, prazo_ttr=prazo_ttr, aberto_em=agora,
         relacionado_id=dados.relacionado_id, localizacao_id=dados.localizacao_id, rede_porta_id=dados.rede_porta_id, rede_ponto_id=dados.rede_ponto_id,
@@ -297,6 +297,12 @@ def abrir(sessao: Session, usuario: Usuario, p: Papeis, dados: DadosAbertura) ->
     sessao.flush()
     for campo_id, valor in respostas.items():
         chamado.valores.append(ValorCampoChamado(campo_id=campo_id, valor=valor))
+    # Marcador padrão do serviço: aplicar automaticamente ao abrir
+    marcador_padrao = sessao.scalar(
+        select(MarcadorChamados).where(MarcadorChamados.servico_id == categoria.id, MarcadorChamados.padrao.is_(True)).limit(1)
+    )
+    if marcador_padrao is not None:
+        sessao.add(VinculoMarcadorChamado(chamado_id=chamado.id, marcador_id=marcador_padrao.id))
     _guardar_anexos(sessao, chamado, imagens + dados.arquivos, usuario, "chamado", None, False)
     auditar(sessao, usuario.login, "chamados.abrir", f"#{chamado.numero}", titulo, autor_id=usuario.id, alvo_tipo="chamado", alvo_id=chamado.id)
 
@@ -322,7 +328,7 @@ FILTROS_MEUS = ("abertos", "aguardando", "resolvidos", "todos")
 
 
 def _base_consulta():
-    return select(Chamado).where(Chamado.excluido_em.is_(None)).options(selectinload(Chamado.categoria))
+    return select(Chamado).where(Chamado.excluido_em.is_(None)).options(selectinload(Chamado.servico))
 
 
 def _aplicar_busca(consulta, busca: str):
@@ -395,7 +401,7 @@ class Recorte:
     assumido_por: int | None = None
     assumido_de: date | None = None
     assumido_ate: date | None = None
-    categoria_id: uuid.UUID | None = None
+    servico_id: uuid.UUID | None = None
     nota: int | None = None
     reabertos: bool = False
 
@@ -428,8 +434,8 @@ def _aplicar_recorte(sessao: Session, usuario: Usuario, p: Papeis, consulta, r: 
         consulta = consulta.where(Chamado.status_base == STATUS_SOLUCIONADO, *_intervalo(Chamado.solucionado_em, r.resolvido_de, r.resolvido_ate))
     if r.assumido_por is not None:
         consulta = consulta.where(Chamado.responsavel_id == r.assumido_por, *_intervalo(Chamado.tomado_em, r.assumido_de, r.assumido_ate))
-    if r.categoria_id is not None:
-        consulta = consulta.where(Chamado.categoria_id == r.categoria_id)
+    if r.servico_id is not None:
+        consulta = consulta.where(Chamado.servico_id == r.servico_id)
     if r.nota is not None:
         consulta = consulta.where(Chamado.id.in_(select(SatisfacaoChamado.chamado_id).where(SatisfacaoChamado.nota == r.nota)))
     if r.reabertos:
@@ -502,7 +508,7 @@ def obter(sessao: Session, usuario: Usuario, p: Papeis, numero: int) -> tuple[Ch
     chamado = sessao.scalar(
         select(Chamado).where(Chamado.numero == numero, Chamado.excluido_em.is_(None))
         .options(selectinload(Chamado.acompanhamentos), selectinload(Chamado.solucoes), selectinload(Chamado.anexos).selectinload(AnexoChamado.anexo),
-                 selectinload(Chamado.categoria), selectinload(Chamado.atores), selectinload(Chamado.tarefas), selectinload(Chamado.validacoes),
+                 selectinload(Chamado.servico), selectinload(Chamado.atores), selectinload(Chamado.tarefas), selectinload(Chamado.validacoes),
                  selectinload(Chamado.valores).selectinload(ValorCampoChamado.campo))
     )
     a = acesso.alcance(sessao, usuario, p)
@@ -603,6 +609,10 @@ def solucionar(sessao: Session, usuario: Usuario, p: Papeis, numero: int, texto:
     if not acesso.atende(a, p, chamado):
         raise ErroChamado("Só quem atende o setor responsável resolve este chamado.", 403, "acesso_negado")
     _exigir_aberto(chamado)
+    if chamado.servico.exige_patrimonio and chamado.bem_id is None:
+        raise ErroChamado("Vincule um bem patrimonial ao chamado antes de resolver.", 409, "bem_exigido")
+    if chamado.aguarda_patrimonio_em is not None:
+        raise ErroChamado("Aguardando validação de localização pelo setor de Patrimônio.", 409, "aguarda_patrimonio")
     html, imagens = preparar_texto(texto)
     agora = agora_utc()
     solucao = SolucaoChamado(autor_id=usuario.id, texto=html, criado_em=agora)
@@ -622,7 +632,7 @@ def solucionar(sessao: Session, usuario: Usuario, p: Papeis, numero: int, texto:
     qualidade.pedir(sessao, chamado, agora)
     _guardar_anexos(sessao, chamado, imagens + arquivos, usuario, "solucao", solucao.id, False)
     auditar(sessao, usuario.login, "chamados.solucionar", f"#{chamado.numero}", autor_id=usuario.id, alvo_tipo="chamado", alvo_id=chamado.id)
-    sigilosa = parametros.efetiva(chamado.categoria).sigilosa
+    sigilosa = parametros.efetiva(chamado.servico).sigilosa
     corpo = (f"{_nome(usuario)} resolveu o chamado {_titulo_aviso(chamado, sigilosa)}: {texto_da_descricao(html)[:300]}"
              " Dê uma nota ao atendimento na página do chamado.")
     if chamado.solicitante_id:

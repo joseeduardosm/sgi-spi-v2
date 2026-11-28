@@ -12,16 +12,17 @@ Tabelas deste arquivo:
 - `SetorAtendimentoChamados`: ajustes opcionais de um setor no atendimento (ver todos os chamados, área do painel de TV).
 - `ExpedienteChamados` + `FaixaExpedienteChamados`: horário de trabalho usado no cálculo dos prazos (os feriados vêm do RH).
 - `SlaChamados`: prazo de atendimento (TTO) ou de solução (TTR); **sempre** ligado a um expediente.
-- `CategoriaChamados`: árvore de N níveis; o setor responsável e os SLAs herdam da categoria-mãe quando vazios.
+- `ServicoChamados`: árvore de N níveis; o setor responsável e os SLAs herdam do serviço-pai quando vazios.
+- `MarcadorChamados` + `VinculoMarcadorChamado`: marcadores coloridos por serviço; exibidos no painel ao vivo.
 - `Chamado`, `AcompanhamentoChamado`, `SolucaoChamado`, `AnexoChamado`: o chamado e a linha do tempo.
-- `CampoChamados` + `ValorCampoChamado`: campos adicionais por categoria (valem para as subcategorias) e as respostas de cada chamado.
+- `CampoChamados` + `ValorCampoChamado`: campos adicionais por serviço (valem para os sub-serviços) e as respostas de cada chamado.
 - `AtorChamado`: pessoas e setores **em cópia** (veem o chamado e recebem os avisos).
 - `TarefaChamado`: tarefas da equipe dentro do chamado.
 - `ValidacaoChamado`: aprovação pedida a uma pessoa ou a um setor.
 - `StatusApresentacaoChamados` + `SubstatusChamados`: nome exibido e cor de cada status-base, e os sub-status dentro deles (Parâmetros).
 - `RecorrenteChamados`: chamado aberto sozinho a cada período (ex.: "Validar os backups", todo dia útil às 8h).
 - `ExecucaoChamados`: registro de cada rodada das tarefas automáticas (o vigia e o painel de saúde leem daqui).
-- `ServicoRhChamados`: em qual categoria cai cada serviço pedido pelo RH na Nomeação (rede, e-mail, SEI...).
+- `ServicoRhChamados`: em qual serviço cai cada pedido do RH na Nomeação (rede, e-mail, SEI...).
 - `SatisfacaoChamado`: nota de 1 a 5 que o solicitante dá ao atendimento depois de resolvido.
 - `RespostaProntaChamados`: textos que quem atende insere com um clique (Parâmetros).
 - `MotivoPendenciaChamados`: motivos padronizados de "Pendente" (Parâmetros), para os relatórios.
@@ -30,7 +31,7 @@ Tabelas deste arquivo:
 import uuid
 from datetime import datetime, time
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, SmallInteger, String, Text, Time, Uuid, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, SmallInteger, String, Text, Time, UniqueConstraint, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.banco import Base, agora_utc
@@ -152,7 +153,7 @@ class SlaChamados(Base):
 class CategoriaItilChamados(Base):
     """Categoria ITIL: a classificação técnica do chamado (ex.: "Infraestrutura > Servidores", "Acessos > Liberação de acesso").
 
-    É separada da categoria de **assunto** (`CategoriaChamados`, o que quem abre escolhe: Impressoras, Crachás...). Só quem atende vê e muda.
+    É separada do **serviço** (`ServicoChamados`, o que quem abre escolhe: Impressoras, Crachás...). Só quem atende vê e muda.
     O assunto pode ter uma ITIL padrão (o chamado já nasce classificado) ou nenhuma (fica pendente para o técnico classificar).
     As categorias do GLPI entram aqui na migração, e não nos assuntos.
     """
@@ -177,39 +178,39 @@ class CategoriaItilChamados(Base):
     filhas: Mapped[list["CategoriaItilChamados"]] = relationship(back_populates="pai", order_by="CategoriaItilChamados.ordem, CategoriaItilChamados.nome")
 
 
-class CategoriaSetorPermitido(Base):
-    """"Quem pode escolher este assunto": só os membros destes setores (e dos setores abaixo deles) veem o assunto na abertura.
+class ServicoSetorPermitido(Base):
+    """"Quem pode escolher este serviço": só os membros destes setores (e dos setores abaixo deles) veem o serviço na abertura.
     Sem nenhuma linha, vale `visivel_solicitante` (qualquer pessoa ou só quem atende). Ex.: "CGP > Nomeação" só para a CGP."""
-    __tablename__ = "chamados_categorias_setores"
+    __tablename__ = "chamados_servicos_setores"
 
-    categoria_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados_categorias.id", ondelete="CASCADE"), primary_key=True)
+    servico_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados_servicos.id", ondelete="CASCADE"), primary_key=True)
     setor_id: Mapped[int] = mapped_column(ForeignKey("setores.id", ondelete="CASCADE"), primary_key=True, index=True)
 
 
-class CategoriaChamados(Base):
-    """Nó da árvore de categorias. Campos vazios (setor, SLAs, prioridade) herdam da categoria-mãe."""
-    __tablename__ = "chamados_categorias"
+class ServicoChamados(Base):
+    """Nó da árvore de serviços. Campos vazios (setor, SLAs, prioridade) herdam do serviço-pai."""
+    __tablename__ = "chamados_servicos"
     __table_args__ = (
-        # O nome não se repete dentro da mesma categoria-mãe (a raiz conta como uma mãe só)
-        Index("ux_chamados_categorias_pai_nome", text("coalesce(CAST(pai_id AS VARCHAR), '')"), text("lower(nome)"), unique=True),
-        Index("ux_chamados_categorias_glpi", "origem_glpi_id", unique=True,
+        # O nome não se repete dentro do mesmo serviço-pai (a raiz conta como um pai só)
+        Index("ux_chamados_servicos_pai_nome", text("coalesce(CAST(pai_id AS VARCHAR), '')"), text("lower(nome)"), unique=True),
+        Index("ux_chamados_servicos_glpi", "origem_glpi_id", unique=True,
               postgresql_where=text("origem_glpi_id IS NOT NULL"), sqlite_where=text("origem_glpi_id IS NOT NULL")),
-        CheckConstraint(f"prioridade_padrao IS NULL OR prioridade_padrao IN ({_lista(PRIORIDADES)})", name="ck_chamados_categorias_prioridade"),
+        CheckConstraint(f"prioridade_padrao IS NULL OR prioridade_padrao IN ({_lista(PRIORIDADES)})", name="ck_chamados_servicos_prioridade"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    pai_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chamados_categorias.id", ondelete="RESTRICT"), index=True)
+    pai_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chamados_servicos.id", ondelete="RESTRICT"), index=True)
     nome: Mapped[str] = mapped_column(String(150))
     # Caminho completo para busca e exibição ("INFORMÁTICA > Rede e Internet > Ponto de Rede"), recalculado ao renomear ou mover
     caminho: Mapped[str] = mapped_column(String(800))
     nivel: Mapped[int] = mapped_column(SmallInteger, default=1)
     ordem: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     ativa: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
-    # Aparece para quem abre o chamado (as internas, como "Internos > Redes", só para os responsáveis)
+    # Aparece para quem abre o chamado (os internos, como "Internos > Redes", só para os responsáveis)
     visivel_solicitante: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     permite_incidente: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     permite_requisicao: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
-    # Setor responsável (nulo = herda da mãe; a raiz ativa precisa ter, regra do serviço)
+    # Setor responsável (nulo = herda do pai; a raiz ativa precisa ter, regra do serviço)
     setor_id: Mapped[int | None] = mapped_column(ForeignKey("setores.id", ondelete="RESTRICT"), index=True)
     # Responsável padrão (pessoa), opcional
     responsavel_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
@@ -220,16 +221,41 @@ class CategoriaChamados(Base):
     perguntar_impedindo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     # Sigilosa: título oculto para quem não atende e no painel de TV
     sigilosa: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    # Categoria ITIL que o chamado recebe ao ser aberto neste assunto (nula = herda da mãe; sem nenhuma, fica pendente para o técnico)
+    # Chamados deste serviço exigem vínculo com um bem patrimonial antes de resolver
+    exige_patrimonio: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Categoria ITIL que o chamado recebe ao ser aberto neste serviço (nula = herda do pai; sem nenhuma, fica pendente para o técnico)
     categoria_itil_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chamados_categorias_itil.id", ondelete="SET NULL"))
     origem_glpi_id: Mapped[int | None] = mapped_column(Integer)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc, onupdate=agora_utc)
 
-    pai: Mapped["CategoriaChamados | None"] = relationship(remote_side="CategoriaChamados.id", back_populates="filhas")
-    filhas: Mapped[list["CategoriaChamados"]] = relationship(back_populates="pai", order_by="CategoriaChamados.ordem, CategoriaChamados.nome")
+    pai: Mapped["ServicoChamados | None"] = relationship(remote_side="ServicoChamados.id", back_populates="filhas")
+    filhas: Mapped[list["ServicoChamados"]] = relationship(back_populates="pai", order_by="ServicoChamados.ordem, ServicoChamados.nome")
     campos: Mapped[list["CampoChamados"]] = relationship(order_by="CampoChamados.ordem, CampoChamados.criado_em", cascade="all, delete-orphan")
-    setores_permitidos: Mapped[list[CategoriaSetorPermitido]] = relationship(cascade="all, delete-orphan")
+    setores_permitidos: Mapped[list[ServicoSetorPermitido]] = relationship(cascade="all, delete-orphan")
+    marcadores: Mapped[list["MarcadorChamados"]] = relationship(order_by="MarcadorChamados.ordem, MarcadorChamados.nome", cascade="all, delete-orphan")
+
+
+class MarcadorChamados(Base):
+    """Marcador colorido de um serviço. A paleta de 12 cores é a mesma dos marcadores de Tarefas (cor_indice 0–11).
+    `padrao=True` indica o marcador atribuído automaticamente ao abrir um chamado neste serviço."""
+    __tablename__ = "chamados_marcadores"
+    __table_args__ = (UniqueConstraint("servico_id", "nome", name="uq_chamados_marcadores_servico_nome"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    servico_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados_servicos.id", ondelete="CASCADE"), index=True)
+    nome: Mapped[str] = mapped_column(String(120))
+    cor_indice: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    ordem: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    padrao: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class VinculoMarcadorChamado(Base):
+    """N:N entre Chamado e MarcadorChamados. Excluir o marcador remove o vínculo (CASCADE)."""
+    __tablename__ = "chamados_marcadores_vinculos"
+
+    chamado_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados.id", ondelete="CASCADE"), primary_key=True)
+    marcador_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados_marcadores.id", ondelete="CASCADE"), primary_key=True)
 
 
 class Chamado(Base):
@@ -263,7 +289,7 @@ class Chamado(Base):
     prioridade: Mapped[str] = mapped_column(String(7), default="normal")
     prioridade_origem: Mapped[str] = mapped_column(String(11), default="categoria")
     impedindo_trabalho: Mapped[bool | None] = mapped_column(Boolean)
-    categoria_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados_categorias.id", ondelete="RESTRICT"), index=True)
+    servico_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados_servicos.id", ondelete="RESTRICT"), index=True)
     # Classificação técnica (só quem atende vê); nula = pendente de classificação
     categoria_itil_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chamados_categorias_itil.id", ondelete="SET NULL"), index=True)
     # Setor responsável (obrigatório: todo chamado nasce com um setor) e o nome dele no momento da atribuição (histórico legível)
@@ -313,13 +339,20 @@ class Chamado(Base):
     gerado_para: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     importado: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     origem_glpi_id: Mapped[int | None] = mapped_column(Integer)
+    # Patrimônio vinculado ao chamado (CMDB leve)
+    bem_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("patrimonio_bens.id", ondelete="SET NULL"), index=True)
+    # Preenchido enquanto uma movimentação de localização aguarda validação do setor de patrimônio
+    aguarda_patrimonio_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Movimentação criada quando o analista relatou localização diferente do cadastro
+    movimentacao_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("patrimonio_movimentacoes.id", ondelete="SET NULL"))
     # Trava otimista: duas pessoas não assumem nem alteram o mesmo chamado sem perceber
     versao: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     excluido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc, onupdate=agora_utc)
 
-    categoria: Mapped[CategoriaChamados] = relationship()
+    servico: Mapped[ServicoChamados] = relationship()
+    marcadores: Mapped[list[MarcadorChamados]] = relationship(secondary="chamados_marcadores_vinculos", lazy="selectin")
     categoria_itil: Mapped[CategoriaItilChamados | None] = relationship()
     acompanhamentos: Mapped[list["AcompanhamentoChamado"]] = relationship(
         back_populates="chamado", cascade="all, delete-orphan", order_by="AcompanhamentoChamado.criado_em"
@@ -390,7 +423,7 @@ class CampoChamados(Base):
     __table_args__ = (CheckConstraint(f"tipo IN ({_lista(TIPOS_CAMPO)})", name="ck_chamados_campos_tipo"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    categoria_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados_categorias.id", ondelete="CASCADE"), index=True)
+    servico_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados_servicos.id", ondelete="CASCADE"), index=True)
     rotulo: Mapped[str] = mapped_column(String(150))
     ajuda: Mapped[str | None] = mapped_column(String(300))
     tipo: Mapped[str] = mapped_column(String(12))
@@ -525,7 +558,7 @@ class RecorrenteChamados(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     nome: Mapped[str] = mapped_column(String(200))
-    categoria_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados_categorias.id", ondelete="RESTRICT"))
+    servico_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados_servicos.id", ondelete="RESTRICT"))
     titulo: Mapped[str] = mapped_column(String(250))
     descricao: Mapped[str] = mapped_column(Text, default="")
     # Em nome de quem o chamado é aberto (quem cadastrou o recorrente, por padrão)
@@ -542,7 +575,7 @@ class RecorrenteChamados(Base):
     origem_glpi_id: Mapped[int | None] = mapped_column(Integer)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
 
-    categoria: Mapped[CategoriaChamados] = relationship()
+    servico: Mapped[ServicoChamados] = relationship()
 
 
 class ExecucaoChamados(Base):
@@ -566,7 +599,7 @@ class ServicoRhChamados(Base):
     """Fila de cada serviço pedido pelo RH (ex.: Nomeação › "Criar usuário de rede" → TI · Helpdesk), com a prioridade e os prazos dele.
 
     O chamado nasce no assunto fixo do fluxo ("Nomeação (RH)" ou "Exoneração (RH)", fora de uso para quem abre); a fila, a prioridade e os SLAs
-    vêm daqui. `categoria_id` é da regra antiga (assunto por serviço) e não é mais usado."""
+    vêm daqui. `servico_id` é da regra antiga (assunto por serviço de RH) e não é mais usado."""
     __tablename__ = "chamados_servicos_rh"
     __table_args__ = (
         CheckConstraint(f"fluxo IN ({_lista(FLUXOS_RH)})", name="ck_chamados_servicos_rh_fluxo"),
@@ -576,7 +609,7 @@ class ServicoRhChamados(Base):
     fluxo: Mapped[str] = mapped_column(String(12), primary_key=True)
     # Chave do serviço (as de `SOLICITACOES` do RH: rede, email, sei...)
     servico: Mapped[str] = mapped_column(String(30), primary_key=True)
-    categoria_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chamados_categorias.id", ondelete="RESTRICT"))
+    servico_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chamados_servicos.id", ondelete="RESTRICT"))
     # Fila: o setor que atende o pedido
     setor_id: Mapped[int | None] = mapped_column(ForeignKey("setores.id", ondelete="SET NULL"))
     prioridade: Mapped[str] = mapped_column(String(7), default="normal", server_default="normal")
@@ -584,7 +617,7 @@ class ServicoRhChamados(Base):
     sla_ttr_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chamados_slas.id", ondelete="SET NULL"))
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc, onupdate=agora_utc)
 
-    categoria: Mapped[CategoriaChamados | None] = relationship()
+    servico_chamado: Mapped[ServicoChamados | None] = relationship()
 
 
 class SatisfacaoChamado(Base):

@@ -12,6 +12,9 @@ import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto
 import { SeletorUsuariosComponent } from '../../shared/componentes/seletor-usuarios/seletor-usuarios.component';
 import { DialogosService } from '../../shared/servicos/dialogos.service';
 import { EditorRicoComponent } from '../contratacoes/editor-rico.component';
+import { BuscaBemComponent } from '../patrimonio/busca-bem.component';
+import { PatrimonioApiService } from '../patrimonio/patrimonio-api.service';
+import { Bem, Localizacao } from '../patrimonio/patrimonio.models';
 import { CabecalhoChamadosComponent } from './cabecalho-chamados.component';
 import { ChamadosApiService } from './chamados-api.service';
 import { ChamadosTempoRealService } from './chamados-tempo-real.service';
@@ -38,7 +41,7 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
 
 @Component({
   selector: 'app-detalhe-chamado',
-  imports: [FormsModule, RouterLink, CabecalhoChamadosComponent, EditorRicoComponent, EsqueletoComponent, SeletorUsuariosComponent],
+  imports: [FormsModule, RouterLink, CabecalhoChamadosComponent, EditorRicoComponent, EsqueletoComponent, SeletorUsuariosComponent, BuscaBemComponent],
   template: `
     <div class="modulo-chamados">
       <app-cabecalho-chamados [titulo]="chamado()?.titulo || 'Chamado #' + numero"
@@ -391,6 +394,63 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
                   <div><dt>Categoria ITIL</dt><dd>{{ c.categoria_itil }}</dd></div>
                 }
                 <div><dt>Local</dt><dd>{{ c.local?.rotulo || 'Não informado' }}</dd></div>
+                <!-- Bem patrimonial vinculado -->
+                <div>
+                  <dt>Bem patrimonial</dt>
+                  <dd>
+                    @if (c.bem) {
+                      <strong>{{ c.bem.rotulo }}</strong> — {{ c.bem.descricao }}
+                      @if (c.bem.marca || c.bem.modelo) { <small> · {{ c.bem.marca }}{{ c.bem.marca && c.bem.modelo ? ' ' : '' }}{{ c.bem.modelo }}</small> }
+                      <br><small>{{ c.bem.localizacao_nome }}</small>
+                      @if (c.aguarda_patrimonio_em) {
+                        <span class="selo-status" data-chamado="alerta" style="margin-left:.5rem">Aguarda Patrimônio</span>
+                      }
+                      @if (c.acoes.solucionar && !c.aguarda_patrimonio_em) {
+                        <button type="button" class="acao-terciaria acao-pequena" style="margin-left:.5rem" (click)="desvincularBem()">Desvincular</button>
+                      }
+                    } @else if (c.acoes.solucionar || c.acoes.alterar) {
+                      @if (!vincularBemAberto()) {
+                        <button type="button" class="acao-secundaria acao-pequena" (click)="abrirVincularBem()">
+                          Vincular bem patrimonial
+                        </button>
+                      } @else if (!bemSelecionado()) {
+                        <app-busca-bem [(texto)]="bemTexto" (escolhido)="selecionarBem($event)" rotulo="Buscar por chapa, série ou descrição" />
+                        <button type="button" class="acao-terciaria acao-pequena" style="margin-top:.5rem" (click)="fecharVincularBem()">Cancelar</button>
+                      } @else if (!confirmandoLocal()) {
+                        <!-- Bem encontrado: mostrar info e pedir confirmação de local -->
+                        <div style="margin-bottom:.5rem">
+                          <strong>{{ bemSelecionado()!.rotulo }}</strong> — {{ bemSelecionado()!.descricao }}<br>
+                          @if (bemSelecionado()!.marca || bemSelecionado()!.modelo) { <small>{{ bemSelecionado()!.marca }}{{ bemSelecionado()!.marca && bemSelecionado()!.modelo ? ' ' : '' }}{{ bemSelecionado()!.modelo }}</small><br> }
+                          <small>Cadastrado em: <strong>{{ bemSelecionado()!.sala_rotulo }}</strong></small>
+                        </div>
+                        <label style="display:block;margin-bottom:.25rem;font-size:.85em">O bem está neste local?</label>
+                        <select [(ngModel)]="localizacaoIdBem" name="dc-bem-local" style="width:100%;margin-bottom:.5rem">
+                          @for (l of localizacoes(); track l.id) {
+                            @if (l.tipo === 'sala') { <option [value]="l.id">{{ l.rotulo }}</option> }
+                          }
+                        </select>
+                        <button type="button" class="acao-primaria acao-pequena" (click)="iniciarVincularBem()" [disabled]="!localizacaoIdBem">Vincular</button>
+                        <button type="button" class="acao-terciaria acao-pequena" style="margin-left:.25rem" (click)="fecharVincularBem()">Cancelar</button>
+                      } @else {
+                        <!-- Localização diverge: confirmação com countdown de 5s -->
+                        <div class="caixa-aviso" style="margin-bottom:.5rem">
+                          <p style="margin:0 0 .5rem">O bem está cadastrado em <strong>{{ bemSelecionado()!.sala_rotulo }}</strong> e você relatou que está em <strong>{{ rotuloLocalizacao() }}</strong>.</p>
+                          <p style="margin:0 0 .5rem;font-size:.85em">Uma movimentação será aberta para o setor de Patrimônio validar. O chamado fica com o badge <em>Aguarda Patrimônio</em> até a validação.</p>
+                          <label style="display:block;margin-bottom:.25rem;font-size:.85em">Sua observação (obrigatória):</label>
+                          <textarea [(ngModel)]="motivoBem" name="dc-bem-motivo" rows="2" style="width:100%;margin-bottom:.5rem" placeholder="Ex.: Encontrei o equipamento na sala 310, prateleira 2."></textarea>
+                        </div>
+                        @if (countdown() > 0) {
+                          <button type="button" class="acao-primaria acao-pequena" disabled>Confirmar ({{ countdown() }}s)</button>
+                        } @else {
+                          <button type="button" class="acao-primaria acao-pequena" (click)="confirmarVinculoBem()" [disabled]="!motivoBem.trim() || enviando()">Confirmar localização e vincular</button>
+                        }
+                        <button type="button" class="acao-terciaria acao-pequena" style="margin-left:.25rem" (click)="fecharVincularBem()">Cancelar</button>
+                      }
+                    } @else {
+                      <span class="texto-discreto">Nenhum</span>
+                    }
+                  </dd>
+                </div>
                 @if (c.relacionado) { <div><dt>Relacionado</dt><dd><a [routerLink]="['/chamados', c.relacionado.numero]">#{{ c.relacionado.numero }} · {{ c.relacionado.titulo }}</a></dd></div> }
               </dl>
               @if (c.acoes.alterar) {
@@ -523,6 +583,17 @@ export class DetalheChamadoComponent implements OnInit {
   protected alvoAprovacao: { tipo: 'pessoa' | 'setor'; id: number | null } = { tipo: 'pessoa', id: null };
   protected alvoCopia: string | null = null;
   protected alteracao: AlteracaoChamado & { responsavel_id: number | null } = { versao: 0, responsavel_id: null };
+  // --- Bem patrimonial ---
+  private readonly patrimonioApi = inject(PatrimonioApiService);
+  protected readonly vincularBemAberto = signal(false);
+  protected readonly bemSelecionado = signal<Bem | null>(null);
+  protected readonly confirmandoLocal = signal(false);
+  protected readonly localizacoes = signal<Localizacao[]>([]);
+  protected readonly countdown = signal(0);
+  protected localizacaoIdBem = '';
+  protected motivoBem = '';
+  protected bemTexto = '';
+  private countdownTimer?: ReturnType<typeof setInterval>;
 
   private readonly tempoReal = inject(ChamadosTempoRealService);
   private readonly destruir = inject(DestroyRef);
@@ -833,5 +904,72 @@ export class DetalheChamadoComponent implements OnInit {
         this.dialogos.mostrarErro(e, 'Não foi possível enviar');
       },
     });
+  }
+
+  // --- Bem patrimonial ---
+
+  protected abrirVincularBem(): void {
+    this.vincularBemAberto.set(true);
+    if (!this.localizacoes().length) {
+      this.patrimonioApi.localizacoes().subscribe((l) => this.localizacoes.set(l));
+    }
+  }
+
+  protected fecharVincularBem(): void {
+    clearInterval(this.countdownTimer);
+    this.vincularBemAberto.set(false);
+    this.bemSelecionado.set(null);
+    this.confirmandoLocal.set(false);
+    this.countdown.set(0);
+    this.localizacaoIdBem = '';
+    this.motivoBem = '';
+    this.bemTexto = '';
+  }
+
+  protected selecionarBem(bem: Bem): void {
+    this.bemSelecionado.set(bem);
+    this.localizacaoIdBem = bem.localizacao_id;
+    this.bemTexto = bem.rotulo;
+  }
+
+  protected iniciarVincularBem(): void {
+    const bem = this.bemSelecionado();
+    if (!bem || !this.localizacaoIdBem) return;
+    if (this.localizacaoIdBem !== bem.localizacao_id) {
+      // Localização diverge: exige confirmação com countdown de 5 segundos
+      this.confirmandoLocal.set(true);
+      this.countdown.set(5);
+      this.countdownTimer = setInterval(() => {
+        const v = this.countdown() - 1;
+        this.countdown.set(v);
+        if (v <= 0) clearInterval(this.countdownTimer);
+      }, 1000);
+    } else {
+      this.chamarVincularBem();
+    }
+  }
+
+  protected confirmarVinculoBem(): void {
+    if (!this.motivoBem.trim()) return;
+    this.chamarVincularBem();
+  }
+
+  private chamarVincularBem(): void {
+    const bem = this.bemSelecionado();
+    if (!bem) return;
+    this.enviando.set(true);
+    this.api.vincularBem(this.numero, bem.id, this.localizacaoIdBem, this.motivoBem)
+      .subscribe({
+        next: (c) => { this.chamado.set(c); this.fecharVincularBem(); this.enviando.set(false); },
+        error: (e) => { this.enviando.set(false); this.dialogos.mostrarErro(e, 'Não foi possível vincular o bem'); },
+      });
+  }
+
+  protected desvincularBem(): void {
+    this.api.desvincularBem(this.numero).subscribe({ next: (c) => this.chamado.set(c), error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível desvincular') });
+  }
+
+  protected rotuloLocalizacao(): string {
+    return this.localizacoes().find((l) => l.id === this.localizacaoIdBem)?.rotulo ?? this.localizacaoIdBem;
   }
 }

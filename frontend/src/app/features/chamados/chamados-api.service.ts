@@ -118,6 +118,14 @@ export class ChamadosApiService {
     return this.http.delete<void>(`${this.base}/${numero}`);
   }
 
+  vincularBem(numero: number, bemId: string, localizacaoId: string, motivo: string): Observable<ChamadoDetalhe> {
+    return this.http.put<ChamadoDetalhe>(`${this.base}/${numero}/bem`, { bem_id: bemId, localizacao_id: localizacaoId, motivo });
+  }
+
+  desvincularBem(numero: number): Observable<ChamadoDetalhe> {
+    return this.http.delete<ChamadoDetalhe>(`${this.base}/${numero}/bem`);
+  }
+
   /** `null`: a pessoa saiu da própria cópia e deixou de ver o chamado. */
   removerEmCopia(numero: number, atorId: string): Observable<ChamadoDetalhe | null> {
     return this.http.delete<ChamadoDetalhe | null>(`${this.base}/${numero}/em-copia/${atorId}`);

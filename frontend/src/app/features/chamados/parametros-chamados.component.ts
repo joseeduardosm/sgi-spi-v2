@@ -7,21 +7,23 @@ import { ActivatedRoute } from '@angular/router';
 import { Observable } from 'rxjs';
 
 import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto.component';
+import { SeletorCorComponent } from '../../shared/componentes/seletor-cor/seletor-cor.component';
 import { DialogosService } from '../../shared/servicos/dialogos.service';
 import { CabecalhoChamadosComponent } from './cabecalho-chamados.component';
 import { ChamadosApiService } from './chamados-api.service';
 import { MigracaoGlpiComponent } from './migracao-glpi.component';
 import { CampoEscolhaComponent, OpcaoEscolha } from '../../shared/componentes/campo-escolha/campo-escolha.component';
+import { PALETA_MARCADORES, classeMarcador } from '../tarefas/marcadores.paleta';
 import {
-  CampoLeitura, Categoria, CorStatus, dataHora, DIAS_SEMANA, GravacaoRecorrente, ParametrosGerais, Recorrente, ROTULOS_COR, SaudeChamados, SetorAtendimento,
-  StatusApresentacao, Substatus, Expediente, FaixaExpediente, GravacaoCampo, GravacaoCategoria, ROTULOS_PRIORIDADE, ROTULOS_TIPO_CAMPO, ROTULOS_UNIDADE, SetorResumo, Sla,
+  CampoLeitura, Servico, CorStatus, dataHora, DIAS_SEMANA, GravacaoRecorrente, ParametrosGerais, Recorrente, ROTULOS_COR, SaudeChamados, SetorAtendimento,
+  StatusApresentacao, Substatus, Expediente, FaixaExpediente, GravacaoCampo, GravacaoServico, MarcadorChamadoAdmin, GravacaoMarcadorChamado, ROTULOS_PRIORIDADE, ROTULOS_TIPO_CAMPO, ROTULOS_UNIDADE, SetorResumo, Sla,
   TipoCampo, ColunaPainel, ConfigPainel, ParametrosRh, ServicoRh, GravacaoRespostaPronta, MotivoPendencia, RespostaPronta, CategoriaItil, GravacaoCategoriaItil,
 } from './chamados.models';
 
 type Aba = 'geral' | 'categorias' | 'itil' | 'glpi' | 'status' | 'slas' | 'expedientes' | 'setores' | 'recorrentes' | 'respostas' | 'motivos' | 'painel' | 'rh' | 'saude';
 
 function recorrenteVazio(): GravacaoRecorrente {
-  return { nome: '', categoria_id: '', titulo: '', descricao: '', periodicidade_quantidade: 1, periodicidade_unidade: 'dia', antecedencia_min: 0, so_dias_uteis: true,
+  return { nome: '', servico_id: '', titulo: '', descricao: '', periodicidade_quantidade: 1, periodicidade_unidade: 'dia', antecedencia_min: 0, so_dias_uteis: true,
     proxima_em: '', fim_em: null, ativo: true, solicitante_id: null };
 }
 
@@ -41,20 +43,20 @@ function campoVazio(): GravacaoCampo {
   return { rotulo: '', tipo: 'texto', obrigatorio: false, dado_pessoal: false, ajuda: null, opcoes: null, condicao: null, ordem: 0, ativo: true };
 }
 
-function categoriaVazia(): GravacaoCategoria {
+function servicoVazio(): GravacaoServico {
   return {
     nome: '', pai_id: null, ativa: true, visivel_solicitante: true, permite_incidente: true, permite_requisicao: true, setor_id: null, responsavel_id: null,
-    sla_tto_id: null, sla_ttr_id: null, prioridade_padrao: null, perguntar_impedindo: true, sigilosa: false, ordem: 0, categoria_itil_id: null,
+    sla_tto_id: null, sla_ttr_id: null, prioridade_padrao: null, perguntar_impedindo: true, sigilosa: false, exige_patrimonio: false, ordem: 0, categoria_itil_id: null,
     setores_permitidos: [],
   };
 }
 
 @Component({
   selector: 'app-parametros-chamados',
-  imports: [FormsModule, CabecalhoChamadosComponent, EsqueletoComponent, MigracaoGlpiComponent, CampoEscolhaComponent],
+  imports: [FormsModule, CabecalhoChamadosComponent, EsqueletoComponent, MigracaoGlpiComponent, CampoEscolhaComponent, SeletorCorComponent],
   template: `
     <div class="modulo-chamados">
-      <app-cabecalho-chamados titulo="Parâmetros" descricao="Categorias, prazos e horários de trabalho. Nada disso fica no código: muda aqui e vale para os próximos chamados." />
+      <app-cabecalho-chamados titulo="Parâmetros" descricao="Serviços, prazos e horários de trabalho. Nada disso fica no código: muda aqui e vale para os próximos chamados." />
       <section class="painel-gestao protocolo">
         <div class="abas abas-rolagem" role="tablist">
           @for (x of abas; track x[0]) {
@@ -68,14 +70,14 @@ function categoriaVazia(): GravacaoCategoria {
         } @else {
           @switch (aba()) {
             @case ('categorias') {
-              @if (semSetor().length) { <p class="aviso-formulario erro">Categorias ativas sem setor responsável: {{ semSetor().length }}. Corrija antes de abrir o módulo.</p> }
-              <form class="grade-formulario" (ngSubmit)="salvarCategoria()" #fc="ngForm">
-                <div><label for="pc-nome">{{ editandoCategoria() ? 'Renomear categoria' : 'Nova categoria' }}</label>
+              @if (semSetor().length) { <p class="aviso-formulario erro">Serviços ativos sem setor responsável: {{ semSetor().length }}. Corrija antes de abrir o módulo.</p> }
+              <form class="grade-formulario" (ngSubmit)="salvarServico()" #fc="ngForm">
+                <div><label for="pc-nome">{{ editandoCategoria() ? 'Renomear serviço' : 'Novo serviço' }}</label>
                   <input id="pc-nome" name="nome" required maxlength="150" [(ngModel)]="categoria.nome" /></div>
                 <div><label for="pc-pai">Dentro de</label>
-                  <app-campo-escolha idCampo="pc-pai" name="pai" [opcoes]="opCategorias()" vazio="Nenhuma (categoria principal)" [excluir]="editandoCategoria() ?? undefined" [(ngModel)]="categoria.pai_id" /></div>
+                  <app-campo-escolha idCampo="pc-pai" name="pai" [opcoes]="opCategorias()" vazio="Nenhum (serviço principal)" [excluir]="editandoCategoria() ?? undefined" [(ngModel)]="categoria.pai_id" /></div>
                 <div><label for="pc-setor">Setor responsável</label>
-                  <app-campo-escolha idCampo="pc-setor" name="setor" [opcoes]="opSetores()" [vazio]="categoria.pai_id ? 'Herdar da categoria-mãe' : 'Escolha o setor'" [(ngModel)]="categoria.setor_id" /></div>
+                  <app-campo-escolha idCampo="pc-setor" name="setor" [opcoes]="opSetores()" [vazio]="categoria.pai_id ? 'Herdar do serviço de cima' : 'Escolha o setor'" [(ngModel)]="categoria.setor_id" /></div>
                 <div><label for="pc-prioridade">Prioridade padrão</label>
                   <app-campo-escolha idCampo="pc-prioridade" name="prioridade" [opcoes]="opPrioridades" [vazio]="categoria.pai_id ? 'Herdar' : 'Normal'" [(ngModel)]="categoria.prioridade_padrao" /></div>
                 <div><label for="pc-tto">SLA de atendimento</label>
@@ -83,10 +85,10 @@ function categoriaVazia(): GravacaoCategoria {
                 <div><label for="pc-ttr">SLA de solução</label>
                   <app-campo-escolha idCampo="pc-ttr" name="ttr" [opcoes]="opSlasTtr()" [vazio]="categoria.pai_id ? 'Herdar' : 'Sem prazo'" [(ngModel)]="categoria.sla_ttr_id" /></div>
                 <div class="ocupa-duas"><label for="pc-itil">Categoria ITIL do chamado</label>
-                  <app-campo-escolha idCampo="pc-itil" name="itil" [opcoes]="opItilAtivas()" [vazio]="categoria.pai_id ? 'Herdar da categoria-mãe (ou pendente)' : 'Pendente: o técnico classifica'" [(ngModel)]="categoria.categoria_itil_id" />
-                  <small class="dica-formulario">O chamado aberto neste assunto já nasce com esta classificação técnica. Assuntos simples (ex.: Impressoras) podem ter uma fixa;
+                  <app-campo-escolha idCampo="pc-itil" name="itil" [opcoes]="opItilAtivas()" [vazio]="categoria.pai_id ? 'Herdar do serviço de cima (ou pendente)' : 'Pendente: o técnico classifica'" [(ngModel)]="categoria.categoria_itil_id" />
+                  <small class="dica-formulario">O chamado aberto neste serviço já nasce com esta classificação técnica. Serviços simples (ex.: Impressoras) podem ter uma fixa;
                     os amplos (ex.: Informática) podem ficar pendentes para o técnico escolher (Servidores, Wi-Fi, Liberação de acesso...).</small></div>
-                <div class="ocupa-duas"><label for="pc-quem">Quem pode escolher este assunto</label>
+                <div class="ocupa-duas"><label for="pc-quem">Quem pode escolher este serviço</label>
                   <app-campo-escolha idCampo="pc-quem" name="quem" [opcoes]="opQuemEscolhe" [ngModel]="quemEscolhe" (ngModelChange)="trocarQuemEscolhe($event)" />
                   <small class="dica-formulario">{{ dicaQuemEscolhe() }}</small>
                   @if (quemEscolhe === 'setores') {
@@ -107,18 +109,19 @@ function categoriaVazia(): GravacaoCategoria {
                   <small class="dica-formulario">Desmarcada, ninguém abre chamado novo aqui; os antigos continuam.</small>
                   <label class="linha-caixa"><input type="checkbox" name="impedindo" [(ngModel)]="categoria.perguntar_impedindo" /> Perguntar "Isso está te impedindo de trabalhar?"</label>
                   <small class="dica-formulario">Se a pessoa responder sim, a prioridade sobe um nível.</small>
-                  <label class="linha-caixa"><input type="checkbox" name="sigilosa" [(ngModel)]="categoria.sigilosa" /> Assunto sigiloso</label>
+                  <label class="linha-caixa"><input type="checkbox" name="sigilosa" [(ngModel)]="categoria.sigilosa" /> Serviço sigiloso</label>
+                  <label class="linha-caixa"><input type="checkbox" name="exige_patrimonio" [(ngModel)]="categoria.exige_patrimonio" /> Exige vínculo com bem patrimonial (bloqueia resolver sem bem vinculado)</label>
                   <small class="dica-formulario">Só quem pediu e a equipe que atende leem o título e a descrição; no painel aparece "Chamado sigiloso".</small>
                 </div>
                 <div class="ocupa-duas acoes-formulario">
-                  @if (editandoCategoria()) { <button type="button" class="acao-secundaria" (click)="novaCategoria()">Cancelar edição</button> }
-                  <button type="submit" class="acao-primaria" [class.carregando]="salvando()" [disabled]="fc.invalid || salvando()">{{ editandoCategoria() ? 'Salvar categoria' : 'Criar categoria' }}</button>
+                  @if (editandoCategoria()) { <button type="button" class="acao-secundaria" (click)="novoServico()">Cancelar edição</button> }
+                  <button type="submit" class="acao-primaria" [class.carregando]="salvando()" [disabled]="fc.invalid || salvando()">{{ editandoCategoria() ? 'Salvar serviço' : 'Criar categoria' }}</button>
                 </div>
               </form>
               @if (editandoCategoria()) {
                 <section class="campos-categoria" aria-labelledby="titulo-campos">
                   <h3 id="titulo-campos">Campos adicionais de "{{ categoria.nome }}"</h3>
-                  <p class="dica-formulario">Perguntas extras na abertura de chamados desta categoria e das subcategorias. Use no lugar dos formulários simples.</p>
+                  <p class="dica-formulario">Perguntas extras na abertura de chamados deste serviço e dos subserviços. Use no lugar dos formulários simples.</p>
                   @if (campos().length) {
                     <div class="tabela-gestao-envoltorio">
                       <table class="tabela-gestao">
@@ -164,10 +167,44 @@ function categoriaVazia(): GravacaoCategoria {
                     </div>
                   </form>
                 </section>
+                <section class="campos-categoria" aria-labelledby="titulo-marcadores">
+                  <h3 id="titulo-marcadores">Marcadores de "{{ categoria.nome }}"</h3>
+                  <p class="dica-formulario">Badges coloridos que aparecem no painel ao vivo. O marcador padrão é aplicado automaticamente quando o chamado é aberto.</p>
+                  @if (marcadores().length) {
+                    <div class="tabela-gestao-envoltorio">
+                      <table class="tabela-gestao">
+                        <thead><tr><th>Marcador</th><th>Padrão</th><th></th></tr></thead>
+                        <tbody>
+                          @for (m of marcadores(); track m.id) {
+                            <tr>
+                              <td><span [class]="classeMarcador(m.cor_indice)">{{ m.nome }}</span></td>
+                              <td>{{ m.padrao ? 'Sim' : '—' }}</td>
+                              <td><div class="botoes-linha"><button type="button" class="acao-secundaria acao-pequena" (click)="editarMarcador(m)">Editar</button>
+                                <button type="button" class="acao-perigo acao-pequena" (click)="excluirMarcador(m)">Excluir</button></div></td>
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  }
+                  <form class="grade-formulario" (ngSubmit)="salvarMarcador()" #fmarcador="ngForm">
+                    <div><label for="pm-nome">{{ editandoMarcador() ? 'Alterar marcador' : 'Novo marcador' }}</label>
+                      <input id="pm-nome" name="pm-nome" required maxlength="120" [(ngModel)]="marcador.nome" /></div>
+                    <div class="ocupa-duas"><label>Cor</label>
+                      <app-seletor-cor [cores]="coresSeletor" [valor]="marcador.cor_indice" (escolher)="marcador.cor_indice = $event" /></div>
+                    <div class="ocupa-duas">
+                      <label class="linha-caixa"><input type="checkbox" name="pm-padrao" [(ngModel)]="marcador.padrao" /> Marcador padrão (aplicado automaticamente ao abrir)</label>
+                    </div>
+                    <div class="ocupa-duas acoes-formulario">
+                      @if (editandoMarcador()) { <button type="button" class="acao-secundaria" (click)="novoMarcador()">Cancelar edição</button> }
+                      <button type="submit" class="acao-primaria" [class.carregando]="salvando()" [disabled]="fmarcador.invalid || salvando()">{{ editandoMarcador() ? 'Salvar marcador' : 'Criar marcador' }}</button>
+                    </div>
+                  </form>
+                </section>
               }
               <div class="tabela-gestao-envoltorio">
                 <table class="tabela-gestao">
-                  <thead><tr><th>Categoria</th><th>Setor responsável</th><th>Situação</th><th></th></tr></thead>
+                  <thead><tr><th>Serviço</th><th>Setor responsável</th><th>Situação</th><th></th></tr></thead>
                   <tbody>
                     @for (c of categorias(); track c.id) {
                       <tr>
@@ -179,10 +216,10 @@ function categoriaVazia(): GravacaoCategoria {
                           @else { <span class="selo-status" data-chamado="sucesso">Ativa</span> }
                           @if (c.sigilosa) { <span class="selo-status" data-chamado="alerta">Sigilosa</span> }
                         </td>
-                        <td><div class="botoes-linha"><button type="button" class="acao-secundaria acao-pequena" (click)="editarCategoria(c)">Editar</button>
-                          <button type="button" class="acao-perigo acao-pequena" (click)="excluirCategoria(c)">Excluir</button></div></td>
+                        <td><div class="botoes-linha"><button type="button" class="acao-secundaria acao-pequena" (click)="editarServico(c)">Editar</button>
+                          <button type="button" class="acao-perigo acao-pequena" (click)="excluirServico(c)">Excluir</button></div></td>
                       </tr>
-                    } @empty { <tr><td colspan="4" class="estado-vazio">Nenhuma categoria. Crie a primeira acima.</td></tr> }
+                    } @empty { <tr><td colspan="4" class="estado-vazio">Nenhum serviço. Crie o primeiro acima.</td></tr> }
                   </tbody>
                 </table>
               </div>
@@ -190,12 +227,12 @@ function categoriaVazia(): GravacaoCategoria {
 
             @case ('itil') {
               <p class="dica-formulario">A <strong>categoria ITIL</strong> é a classificação técnica do chamado (Servidores, Wi-Fi, Liberação de acesso...). É separada das
-                <strong>categorias</strong> de assunto que quem abre escolhe: só quem atende vê e classifica. As categorias do GLPI entram aqui na migração.</p>
+                <strong>serviços</strong> que quem abre escolhe: só quem atende vê e classifica. As categorias do GLPI entram aqui na migração.</p>
               <form class="grade-formulario" (ngSubmit)="salvarItil()" #fi="ngForm">
                 <div><label for="pi-nome">{{ editandoItil() ? 'Renomear categoria ITIL' : 'Nova categoria ITIL' }}</label>
                   <input id="pi-nome" name="nome" required maxlength="150" placeholder="Ex.: Servidores" [(ngModel)]="itil.nome" /></div>
                 <div><label for="pi-pai">Dentro de</label>
-                  <app-campo-escolha idCampo="pi-pai" name="pai" [opcoes]="opItil()" vazio="Nenhuma (categoria principal)" [excluir]="editandoItil() ?? undefined" [(ngModel)]="itil.pai_id" /></div>
+                  <app-campo-escolha idCampo="pi-pai" name="pai" [opcoes]="opItil()" vazio="Nenhum (serviço principal)" [excluir]="editandoItil() ?? undefined" [(ngModel)]="itil.pai_id" /></div>
                 <div class="ocupa-duas"><label class="linha-caixa"><input type="checkbox" name="ativa" [(ngModel)]="itil.ativa" /> Ativa</label></div>
                 <div class="ocupa-duas acoes-formulario">
                   @if (editandoItil()) { <button type="button" class="acao-secundaria" (click)="novaItil()">Cancelar edição</button> }
@@ -313,8 +350,8 @@ function categoriaVazia(): GravacaoCategoria {
               <form class="grade-formulario" (ngSubmit)="salvarRecorrente()" #fr="ngForm">
                 <div><label for="pr-nome">{{ editandoRecorrente() ? 'Alterar recorrente' : 'Novo recorrente' }}</label>
                   <input id="pr-nome" name="nome" required maxlength="200" placeholder="Ex.: Validar os backups" [(ngModel)]="rec.nome" /></div>
-                <div><label for="pr-cat">Categoria</label>
-                  <app-campo-escolha idCampo="pr-cat" name="cat" required [opcoes]="opCategoriasAtivas()" [(ngModel)]="rec.categoria_id" /></div>
+                <div><label for="pr-cat">Serviço</label>
+                  <app-campo-escolha idCampo="pr-cat" name="cat" required [opcoes]="opCategoriasAtivas()" [(ngModel)]="rec.servico_id" /></div>
                 <div class="ocupa-duas"><label for="pr-titulo">Título do chamado</label><input id="pr-titulo" name="titulo" required minlength="3" maxlength="250" [(ngModel)]="rec.titulo" /></div>
                 <div class="ocupa-duas"><label for="pr-desc">Descrição <small>(opcional)</small></label><textarea id="pr-desc" name="desc" rows="2" [(ngModel)]="rec.descricao"></textarea></div>
                 <div><label for="pr-qtd">A cada</label><input id="pr-qtd" name="qtd" type="number" min="1" required [(ngModel)]="rec.periodicidade_quantidade" /></div>
@@ -337,7 +374,7 @@ function categoriaVazia(): GravacaoCategoria {
                   <thead><tr><th>Recorrente</th><th>Período</th><th>Próxima</th><th>Última</th><th></th></tr></thead>
                   <tbody>
                     @for (r of recorrentes(); track r.id) {
-                      <tr><td><strong>{{ r.nome }}</strong>@if (!r.ativo) { <span class="selo-status" data-chamado="neutro">Inativo</span> }<br /><small>{{ r.categoria_caminho }} · em nome de {{ r.solicitante_nome }}</small></td>
+                      <tr><td><strong>{{ r.nome }}</strong>@if (!r.ativo) { <span class="selo-status" data-chamado="neutro">Inativo</span> }<br /><small>{{ r.servico_caminho }} · em nome de {{ r.solicitante_nome }}</small></td>
                         <td>A cada {{ r.periodicidade_quantidade }} {{ rotuloPeriodo(r) }}{{ r.so_dias_uteis ? ' (dias úteis)' : '' }}</td>
                         <td>{{ dataHora(r.proxima_em) }}</td><td>{{ r.ultima_geracao_em ? dataHora(r.ultima_geracao_em) : '—' }}</td>
                         <td><div class="botoes-linha"><button type="button" class="acao-secundaria acao-pequena" (click)="editarRecorrente(r)">Editar</button>
@@ -582,7 +619,7 @@ export class ParametrosChamadosComponent implements OnInit {
   protected readonly aba = signal<Aba>('geral');
   protected readonly carregando = signal(true);
   protected readonly salvando = signal(false);
-  protected readonly categorias = signal<Categoria[]>([]);
+  protected readonly categorias = signal<Servico[]>([]);
   protected readonly slas = signal<Sla[]>([]);
   protected readonly expedientes = signal<Expediente[]>([]);
   protected readonly setores = signal<SetorResumo[]>([]);
@@ -653,13 +690,18 @@ export class ParametrosChamadosComponent implements OnInit {
     return this.statusEdicao.map((x) => ({ valor: x.status_base, rotulo: x.nome }));
   }
 
-  protected categoria: GravacaoCategoria = categoriaVazia();
+  protected categoria: GravacaoServico = servicoVazio();
+  protected readonly marcadores = signal<MarcadorChamadoAdmin[]>([]);
+  protected readonly editandoMarcador = signal<string | null>(null);
+  protected marcador: GravacaoMarcadorChamado = { nome: '', cor_indice: 0, ordem: 0, padrao: false };
+  protected readonly coresSeletor = PALETA_MARCADORES.map((c, i) => ({ cor: c.borda, rotulo: 'Cor ' + (i + 1) }));
+  protected readonly classeMarcador = classeMarcador;
   // Categorias ITIL (classificação técnica)
   protected readonly categoriasItil = signal<CategoriaItil[]>([]);
   protected readonly editandoItil = signal<string | null>(null);
   protected itil: GravacaoCategoriaItil = { nome: '', pai_id: null, ativa: true, ordem: 0 };
   // Marco 3: Geral, status, sub-status, setores, recorrentes e saúde
-  protected readonly abas: [Aba, string][] = [['geral', 'Geral'], ['categorias', 'Categorias'], ['itil', 'Categorias ITIL'], ['status', 'Status'], ['slas', 'SLAs'], ['expedientes', 'Expedientes'],
+  protected readonly abas: [Aba, string][] = [['geral', 'Geral'], ['categorias', 'Serviços'], ['itil', 'Categorias ITIL'], ['status', 'Status'], ['slas', 'SLAs'], ['expedientes', 'Expedientes'],
     ['setores', 'Setores de atendimento'], ['recorrentes', 'Recorrentes'], ['respostas', 'Respostas prontas'], ['motivos', 'Motivos de pendência'], ['painel', 'Painel'], ['rh', 'RH'], ['glpi', 'Migração do GLPI'], ['saude', 'Saúde']];
   // Marco 4: TVs pareadas e chamados do RH
   protected readonly painel = signal<ConfigPainel | null>(null);
@@ -874,7 +916,7 @@ export class ParametrosChamadosComponent implements OnInit {
   }
 
   protected editarRecorrente(r: Recorrente): void {
-    this.rec = { nome: r.nome, categoria_id: r.categoria_id, titulo: r.titulo, descricao: r.descricao, periodicidade_quantidade: r.periodicidade_quantidade,
+    this.rec = { nome: r.nome, servico_id: r.servico_id, titulo: r.titulo, descricao: r.descricao, periodicidade_quantidade: r.periodicidade_quantidade,
       periodicidade_unidade: r.periodicidade_unidade, antecedencia_min: r.antecedencia_min, so_dias_uteis: r.so_dias_uteis, proxima_em: r.proxima_em,
       fim_em: r.fim_em, ativo: r.ativo, solicitante_id: r.solicitante_id };
     this.proximaLocal = paraCampoLocal(r.proxima_em);
@@ -903,7 +945,7 @@ export class ParametrosChamadosComponent implements OnInit {
       pronto();
       this.dialogos.mostrarErro(e, 'Não foi possível carregar os parâmetros');
     };
-    this.api.categorias().subscribe({ next: (r) => { this.categorias.set(r); pronto(); }, error: falha });
+    this.api.servicos().subscribe({ next: (r) => { this.categorias.set(r); pronto(); }, error: falha });
     this.api.slas().subscribe({ next: (r) => { this.slas.set(r); pronto(); }, error: falha });
     this.api.expedientes().subscribe({ next: (r) => { this.expedientes.set(r); pronto(); }, error: falha });
     this.api.setores().subscribe({ next: (r) => { this.setores.set(r); pronto(); }, error: falha });
@@ -923,12 +965,14 @@ export class ParametrosChamadosComponent implements OnInit {
 
   // --- Categorias ---
 
-  protected novaCategoria(): void {
-    this.categoria = categoriaVazia();
+  protected novoServico(): void {
+    this.categoria = servicoVazio();
     this.quemEscolhe = 'todos';
     this.editandoCategoria.set(null);
     this.campos.set([]);
+    this.marcadores.set([]);
     this.novoCampo();
+    this.novoMarcador();
   }
 
   protected rotuloTipo(tipo: TipoCampo): string {
@@ -940,7 +984,8 @@ export class ParametrosChamadosComponent implements OnInit {
   }
 
   private carregarCampos(categoriaId: string): void {
-    this.api.camposDaCategoria(categoriaId).subscribe((r) => this.campos.set(r));
+    this.api.camposDoServico(categoriaId).subscribe((r) => this.campos.set(r));
+    this.api.marcadoresDoServico(categoriaId).subscribe((r) => this.marcadores.set(r));
   }
 
   protected novoCampo(): void {
@@ -991,32 +1036,65 @@ export class ParametrosChamadosComponent implements OnInit {
     });
   }
 
-  protected editarCategoria(c: Categoria): void {
-    // Só os campos que vão de volta para a API (o resto é calculado)
+  protected editarServico(c: Servico): void {
     this.categoria = {
       nome: c.nome, pai_id: c.pai_id, ativa: c.ativa, visivel_solicitante: c.visivel_solicitante, permite_incidente: c.permite_incidente,
       permite_requisicao: c.permite_requisicao, setor_id: c.setor_id, responsavel_id: c.responsavel_id, sla_tto_id: c.sla_tto_id, sla_ttr_id: c.sla_ttr_id,
-      prioridade_padrao: c.prioridade_padrao, perguntar_impedindo: c.perguntar_impedindo, sigilosa: c.sigilosa, ordem: c.ordem, categoria_itil_id: c.categoria_itil_id,
+      prioridade_padrao: c.prioridade_padrao, perguntar_impedindo: c.perguntar_impedindo, sigilosa: c.sigilosa, exige_patrimonio: c.exige_patrimonio ?? false, ordem: c.ordem, categoria_itil_id: c.categoria_itil_id,
       setores_permitidos: [...(c.setores_permitidos ?? [])],
     };
     this.quemEscolhe = c.setores_permitidos?.length ? 'setores' : c.visivel_solicitante ? 'todos' : 'equipe';
     this.editandoCategoria.set(c.id);
     this.novoCampo();
+    this.novoMarcador();
     this.carregarCampos(c.id);
   }
 
-  protected async excluirCategoria(c: Categoria): Promise<void> {
+  protected async excluirServico(c: Servico): Promise<void> {
     const ok = await this.dialogos.confirmar({
-      titulo: `Excluir a categoria "${c.nome}"?`, mensagem: 'Só é possível excluir uma categoria sem subcategorias e que nunca teve chamado. Não há como desfazer.',
-      rotuloConfirmar: 'Excluir categoria', segundos: 3,
+      titulo: `Excluir o serviço "${c.nome}"?`, mensagem: 'Só é possível excluir um serviço sem subserviços e que nunca teve chamado. Não há como desfazer.',
+      rotuloConfirmar: 'Excluir serviço', segundos: 3,
     });
     if (!ok) return;
-    this.api.excluirCategoria(c.id).subscribe({
+    this.api.excluirServico(c.id).subscribe({
       next: () => {
-        if (this.editandoCategoria() === c.id) this.novaCategoria();
-        this.api.categorias().subscribe((r) => this.categorias.set(r));
+        if (this.editandoCategoria() === c.id) this.novoServico();
+        this.api.servicos().subscribe((r) => this.categorias.set(r));
       },
-      error: (erro) => this.dialogos.mostrarErro(erro, 'Não foi possível excluir a categoria'),
+      error: (erro) => this.dialogos.mostrarErro(erro, 'Não foi possível excluir o serviço'),
+    });
+  }
+
+  protected novoMarcador(): void {
+    this.marcador = { nome: '', cor_indice: 0, ordem: this.marcadores().length, padrao: false };
+    this.editandoMarcador.set(null);
+  }
+
+  protected editarMarcador(m: MarcadorChamadoAdmin): void {
+    this.marcador = { nome: m.nome, cor_indice: m.cor_indice, ordem: m.ordem, padrao: m.padrao };
+    this.editandoMarcador.set(m.id);
+  }
+
+  protected salvarMarcador(): void {
+    const servicoId = this.editandoCategoria();
+    if (!servicoId) return;
+    this.salvar(this.api.salvarMarcador(servicoId, this.editandoMarcador(), this.marcador), () => {
+      this.novoMarcador();
+      this.api.marcadoresDoServico(servicoId).subscribe((r) => this.marcadores.set(r));
+    });
+  }
+
+  protected async excluirMarcador(m: MarcadorChamadoAdmin): Promise<void> {
+    const servicoId = this.editandoCategoria();
+    if (!servicoId) return;
+    const ok = await this.dialogos.confirmar({ titulo: `Excluir o marcador "${m.nome}"?`, mensagem: 'Os chamados que têm este marcador perdem o vínculo.', rotuloConfirmar: 'Excluir', segundos: 2 });
+    if (!ok) return;
+    this.api.excluirMarcador(servicoId, m.id).subscribe({
+      next: () => {
+        if (this.editandoMarcador() === m.id) this.novoMarcador();
+        this.api.marcadoresDoServico(servicoId).subscribe((r) => this.marcadores.set(r));
+      },
+      error: (erro) => this.dialogos.mostrarErro(erro, 'Não foi possível excluir o marcador'),
     });
   }
 
@@ -1054,14 +1132,14 @@ export class ParametrosChamadosComponent implements OnInit {
     });
   }
 
-  protected salvarCategoria(): void {
+  protected salvarServico(): void {
     if (this.quemEscolhe === 'setores' && !this.categoria.setores_permitidos.length) {
       this.dialogos.avisar('Falta o setor', 'Em "Só estes setores", acrescente ao menos um setor (ou escolha "Qualquer pessoa").');
       return;
     }
-    this.salvar(this.api.salvarCategoria(this.editandoCategoria(), this.categoria), () => {
-      this.novaCategoria();
-      this.api.categorias().subscribe((r) => this.categorias.set(r));
+    this.salvar(this.api.salvarServico(this.editandoCategoria(), this.categoria), () => {
+      this.novoServico();
+      this.api.servicos().subscribe((r) => this.categorias.set(r));
     });
   }
 
@@ -1079,7 +1157,7 @@ export class ParametrosChamadosComponent implements OnInit {
 
   protected async excluirSla(s: Sla): Promise<void> {
     const ok = await this.dialogos.confirmar({
-      titulo: `Excluir o SLA "${s.nome}"?`, mensagem: 'Só é possível excluir um SLA que nenhuma categoria nem nenhum chamado usa. Não há como desfazer.',
+      titulo: `Excluir o SLA "${s.nome}"?`, mensagem: 'Só é possível excluir um SLA que nenhum serviço nem nenhum chamado usa. Não há como desfazer.',
       rotuloConfirmar: 'Excluir SLA', segundos: 3,
     });
     if (!ok) return;

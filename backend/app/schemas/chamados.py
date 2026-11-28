@@ -320,6 +320,28 @@ class AprovacaoPendente(BaseModel):
     criado_em: datetime
 
 
+class BemVinculadoResumo(BaseModel):
+    """Bem patrimonial vinculado ao chamado."""
+    id: uuid.UUID
+    chapa: str | None
+    rotulo: str = Field(description="Exibição do bem: chapa ou \"S/N <número de série>\".")
+    descricao: str
+    marca: str | None
+    modelo: str | None
+    numero_serie: str | None
+    localizacao_id: uuid.UUID
+    localizacao_nome: str = Field(description="Rótulo da localização cadastrada no patrimônio.")
+
+
+class VincularBem(BaseModel):
+    """Corpo de PUT /{numero}/bem."""
+    bem_id: uuid.UUID
+    # Localização que o analista viu no atendimento: pode ser a mesma do cadastro ou diferente
+    localizacao_id: uuid.UUID
+    # Observação do analista (vai para motivo da movimentação apenas se a localização diferir)
+    motivo: str = Field("", max_length=2000)
+
+
 class ChamadoDetalhe(ChamadoResumo):
     descricao: str
     impedindo_trabalho: bool | None
@@ -342,6 +364,9 @@ class ChamadoDetalhe(ChamadoResumo):
     categoria_itil_id: uuid.UUID | None = Field(None, description="Classificação técnica (só para quem atende; nula = pendente ou não visível).")
     categoria_itil: str = Field("", description="Caminho da categoria ITIL (só para quem atende).")
     marcadores: list["MarcadorChamadoLeitura"] = Field(default_factory=list)
+    # Patrimônio vinculado
+    bem: BemVinculadoResumo | None = None
+    aguarda_patrimonio_em: datetime | None = Field(None, description="Preenchido enquanto o setor de patrimônio precisa validar a localização relatada pelo analista.")
 
 
 class CategoriaItilResumo(BaseModel):
@@ -416,6 +441,7 @@ class GravacaoServico(BaseModel):
     prioridade_padrao: Prioridade | None = None
     perguntar_impedindo: bool = True
     sigilosa: bool = False
+    exige_patrimonio: bool = Field(False, description="Chamados deste serviço exigem vínculo com um bem patrimonial antes de resolver.")
     ordem: int = 0
     categoria_itil_id: uuid.UUID | None = Field(None, description="Categoria ITIL que o chamado recebe ao abrir; vazio = herda do serviço-mãe ou fica pendente.")
     setores_permitidos: list[int] = Field(default_factory=list, description="\"Quem pode escolher este assunto\": só os membros destes setores (e dos de "

@@ -227,6 +227,8 @@ export interface ChamadoDetalhe extends ChamadoResumo {
   aguarda_patrimonio_em?: string | null;
   /** true = resolvido no primeiro contato (FCR); false = exigiu retorno; null = não avaliado. */
   fcr?: boolean | null;
+  /** Serviço exige bem patrimonial vinculado antes de resolver. */
+  exige_patrimonio: boolean;
   /** Chamados do mesmo solicitante no mesmo serviço nos últimos 30 dias (excluindo este). */
   reincidencias?: number;
   /** Semântica da relação com chamado pai (itsm-5). */
@@ -648,5 +650,35 @@ export interface AndamentoMigracaoGlpi {
 }
 export interface LeituraMigracaoGlpi extends ConfiguracaoMigracaoGlpi {
   senha_cadastrada: boolean; ultima_sincronizacao: string | null; andamento: AndamentoMigracaoGlpi;
+}
+
+// ── BASE DE CONHECIMENTO ──────────────────────────────────────────────────────
+
+export interface ArtigoResumo {
+  id: string;
+  titulo: string;
+  tags: string[];
+  visibilidade: 'interna' | 'publica';
+  snippet: string;
+  servicos: string[];
+}
+
+export interface ArtigoLeitura extends ArtigoResumo {
+  corpo: string;
+  ativo: boolean;
+  publicado_por_nome: string | null;
+  chamado_origem_numero: number | null;
+  visualizacoes: number;
+  criado_em: string;
+  atualizado_em: string;
+}
+
+export interface GravacaoArtigo {
+  titulo: string;
+  corpo: string;
+  tags: string[];
+  visibilidade: 'interna' | 'publica';
+  servico_ids: string[];
+  chamado_origem_numero: number | null;
 }
 

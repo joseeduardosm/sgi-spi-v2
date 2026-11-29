@@ -14,7 +14,7 @@ import { ChamadoService } from '../../core/chamados/chamado.service';
 import { ChamadosApiService } from './chamados-api.service';
 import { OpcaoSala } from '../patrimonio/patrimonio-estado.service';
 import { SeletorSalaComponent } from '../patrimonio/seletor-sala.component';
-import { campoVisivel, CategoriaCatalogo, ChamadoRelacionavel, LocalResumo, SetorResumo, tamanhoLegivel, TipoChamado } from './chamados.models';
+import { campoVisivel, ServicoCatalogo, ChamadoRelacionavel, LocalResumo, SetorResumo, tamanhoLegivel, TipoChamado, ArtigoResumo, ArtigoLeitura } from './chamados.models';
 
 // Formatos aceitos pelos anexos gerais do SGI
 const FORMATOS = '.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.doc,.xls,.ppt,.png,.jpg,.jpeg,.txt,.csv';
@@ -24,9 +24,9 @@ const FORMATOS = '.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.doc,.xls,.ppt,.png,.jpg
   imports: [FormsModule, RouterLink, CabecalhoChamadosComponent, EditorRicoComponent, EsqueletoComponent, SeletorSalaComponent],
   template: `
     <div class="modulo-chamados">
-      <app-cabecalho-chamados titulo="Abrir chamado" descricao="Escolha o assunto e conte o que aconteceu. A equipe certa recebe na hora." />
+      <app-cabecalho-chamados titulo="Abrir chamado" descricao="Escolha o serviço e conte o que aconteceu. A equipe certa recebe na hora." />
       @if (redePorta) {
-        <p class="aviso-formulario" role="status">Chamado da porta <strong>{{ nomePorta() || 'de rede escolhida' }}</strong>: escolha o assunto (ex.: Rede e Internet) e conte o que acontece. O chamado já vai ligado à porta.</p>
+        <p class="aviso-formulario" role="status">Chamado da porta <strong>{{ nomePorta() || 'de rede escolhida' }}</strong>: escolha o serviço (ex.: Rede e Internet) e conte o que acontece. O chamado já vai ligado à porta.</p>
       }
       @if (aPartirDe(); as data) {
         <!-- "A partir de": antes da data, só quem administra abre aqui; os demais seguem no GLPI -->
@@ -38,17 +38,17 @@ const FORMATOS = '.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.doc,.xls,.ppt,.png,.jpg
           <app-esqueleto tipo="cartao" [linhas]="2" />
         } @else if (!escolhida()) {
           <div class="barra-protocolo">
-            <div class="campo"><label for="nc-busca">Buscar assunto</label>
+            <div class="campo"><label for="nc-busca">Buscar serviço</label>
               <input id="nc-busca" type="search" placeholder="Ex.: senha, impressora, crachá" [ngModel]="busca()" (ngModelChange)="busca.set($event)" /></div>
             @if (pai(); as p) {
               <span class="espacador"></span>
-              <button type="button" class="acao-secundaria" (click)="subir()">Voltar para {{ p.pai_id ? nomeDe(p.pai_id) : 'todos os assuntos' }}</button>
+              <button type="button" class="acao-secundaria" (click)="subir()">Voltar para {{ p.pai_id ? nomeDe(p.pai_id) : 'todos os serviços' }}</button>
             }
           </div>
-          @if (pai(); as p) { <p class="dica-formulario">{{ p.caminho }}: escolha um item abaixo ou use a própria categoria.</p> }
-          <ul class="catalogo-chamados" aria-label="Categorias">
+          @if (pai(); as p) { <p class="dica-formulario">{{ p.caminho }}: escolha um item abaixo ou use o próprio serviço.</p> }
+          <ul class="catalogo-chamados" aria-label="Serviços">
             @if (pai(); as p) {
-              <li><button type="button" class="cartao-categoria" (click)="escolher(p)"><strong>{{ p.nome }}</strong><small>Usar esta categoria · {{ p.setor_nome }}</small></button></li>
+              <li><button type="button" class="cartao-categoria" (click)="escolher(p)"><strong>{{ p.nome }}</strong><small>Usar este serviço · {{ p.setor_nome }}</small></button></li>
             }
             @for (c of visiveis(); track c.id) {
               <li><button type="button" class="cartao-categoria" (click)="abrirNo(c)">
@@ -56,14 +56,14 @@ const FORMATOS = '.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.doc,.xls,.ppt,.png,.jpg
                 <small>{{ temFilhas(c) ? 'Ver opções' : c.setor_nome }}</small>
               </button></li>
             } @empty {
-              <li class="estado-vazio">{{ busca() ? 'Nenhum assunto encontrado com essa busca.' : 'Nenhuma categoria disponível. Avise a administração dos Chamados.' }}</li>
+              <li class="estado-vazio">{{ busca() ? 'Nenhum serviço encontrado com essa busca.' : 'Nenhum serviço disponível. Avise a administração dos Chamados.' }}</li>
             }
           </ul>
         } @else {
           <form class="grade-formulario" (ngSubmit)="enviar()" #f="ngForm">
             <div class="ocupa-duas categoria-escolhida">
               <span>{{ escolhida()!.caminho }}<small>{{ escolhida()!.setor_nome }}</small></span>
-              <button type="button" class="acao-secundaria acao-pequena" (click)="trocar()">Trocar assunto</button>
+              <button type="button" class="acao-secundaria acao-pequena" (click)="trocar()">Trocar serviço</button>
             </div>
             <div class="ocupa-duas"><label for="nc-titulo">Título</label>
               <input id="nc-titulo" name="titulo" required minlength="3" maxlength="250" placeholder="Resuma em uma frase" [(ngModel)]="titulo" /></div>
@@ -76,7 +76,30 @@ const FORMATOS = '.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.doc,.xls,.ppt,.png,.jpg
             <div class="ocupa-duas editor-chamado"><label for="nc-descricao">Descrição</label>
               @defer (on viewport) { <app-editor-rico id="nc-descricao" [(html)]="descricao" rotulo="Descrição do chamado" [colarFormatado]="true" /> }
               @placeholder { <app-esqueleto tipo="formulario" [linhas]="3" /> }
+              @if (artigosSugeridos().length) {
+                <div class="painel-artigos-sugeridos">
+                  <p class="painel-artigos-titulo">Talvez já exista uma solução:</p>
+                  @for (a of artigosSugeridos(); track a.id) {
+                    <button class="artigo-sugerido-item" type="button" (click)="abrirArtigo(a.id)">
+                      <strong>{{ a.titulo }}</strong>
+                      <span class="artigo-snippet">{{ a.snippet }}</span>
+                    </button>
+                  }
+                </div>
+              }
             </div>
+            @if (artigoAberto()) {
+              <div class="modal-artigo-sugerido ocupa-duas" role="dialog" aria-modal="true">
+                <div class="modal-artigo-corpo">
+                  <h2>{{ artigoAberto()!.titulo }}</h2>
+                  <div class="texto-evento-html" [innerHTML]="artigoAberto()!.corpo"></div>
+                  <div class="modal-artigo-acoes">
+                    <button class="acao-secundaria" type="button" (click)="artigoAberto.set(null)">Fechar — continuar abrindo o chamado</button>
+                    <button class="acao-primaria" type="button" (click)="deflexao()">Resolveu meu problema — não vou abrir o chamado</button>
+                  </div>
+                </div>
+              </div>
+            }
             <!-- Campos adicionais da categoria (os herdados primeiro); o que tem condição só aparece com a resposta certa -->
             @for (campo of camposVisiveis(); track campo.id) {
               <div [class.ocupa-duas]="campo.tipo === 'texto_longo'">
@@ -170,10 +193,10 @@ export class NovoChamadoComponent implements OnInit {
   protected readonly formatos = FORMATOS;
   protected readonly carregando = signal(true);
   protected readonly enviando = signal(false);
-  protected readonly categorias = signal<CategoriaCatalogo[]>([]);
+  protected readonly categorias = signal<ServicoCatalogo[]>([]);
   protected readonly setores = signal<SetorResumo[]>([]);
-  protected readonly pai = signal<CategoriaCatalogo | null>(null);
-  protected readonly escolhida = signal<CategoriaCatalogo | null>(null);
+  protected readonly pai = signal<ServicoCatalogo | null>(null);
+  protected readonly escolhida = signal<ServicoCatalogo | null>(null);
   protected readonly busca = signal('');
   protected readonly arquivos = signal<File[]>([]);
 
@@ -190,7 +213,23 @@ export class NovoChamadoComponent implements OnInit {
   protected readonly camposVisiveis = computed(() => (this.escolhida()?.campos ?? []).filter((c) => campoVisivel(c, this.respostas())));
 
     protected titulo = '';
-  protected descricao = '';
+  // Getter/setter com debounce para disparar busca de artigos ao digitar
+  private _descricao = '';
+  private _timerArtigos: ReturnType<typeof setTimeout> | null = null;
+  protected readonly artigosSugeridos = signal<ArtigoResumo[]>([]);
+  protected readonly artigoAberto = signal<ArtigoLeitura | null>(null);
+
+  get descricao(): string { return this._descricao; }
+  set descricao(v: string) {
+    this._descricao = v;
+    if (this._timerArtigos) clearTimeout(this._timerArtigos);
+    const texto = v.replace(/<[^>]*>/g, '').trim();
+    if (texto.length < 3) { this.artigosSugeridos.set([]); return; }
+    this._timerArtigos = setTimeout(() => {
+      const sid = this.escolhida()?.id;
+      this.api.buscarArtigos(texto.slice(0, 200), sid).subscribe(r => this.artigosSugeridos.set(r));
+    }, 500);
+  }
   protected tipo: TipoChamado = 'incidente';
   protected impedindo: boolean | null = null;
   protected setorSolicitante: number | null = null;
@@ -237,12 +276,12 @@ export class NovoChamadoComponent implements OnInit {
       },
       error: (e) => {
         this.carregando.set(false);
-        this.dialogos.mostrarErro(e, 'Não foi possível carregar as categorias');
+        this.dialogos.mostrarErro(e, 'Não foi possível carregar os serviços');
       },
     });
   }
 
-  protected temFilhas(c: CategoriaCatalogo): boolean {
+  protected temFilhas(c: ServicoCatalogo): boolean {
     return this.categorias().some((x) => x.pai_id === c.id);
   }
 
@@ -250,8 +289,8 @@ export class NovoChamadoComponent implements OnInit {
     return this.categorias().find((c) => c.id === id)?.nome ?? '';
   }
 
-  /** Categoria com subcategorias abre o nível seguinte; sem subcategorias, já é a escolhida. */
-  protected abrirNo(c: CategoriaCatalogo): void {
+  /** Serviço com subserviços abre o nível seguinte; sem subserviços, já é o escolhido. */
+  protected abrirNo(c: ServicoCatalogo): void {
     this.busca.set('');
     if (this.temFilhas(c)) this.pai.set(c);
     else this.escolher(c);
@@ -262,7 +301,7 @@ export class NovoChamadoComponent implements OnInit {
     this.pai.set(atual?.pai_id ? (this.categorias().find((c) => c.id === atual.pai_id) ?? null) : null);
   }
 
-  protected escolher(c: CategoriaCatalogo): void {
+  protected escolher(c: ServicoCatalogo): void {
     this.escolhida.set(c);
     // O tipo não é perguntado: vem da categoria (incidente, a menos que ela só aceite requisição)
     this.tipo = c.permite_incidente ? 'incidente' : 'requisicao';
@@ -292,12 +331,21 @@ export class NovoChamadoComponent implements OnInit {
     return this.descricao.replace(/<[^>]*>/g, '').trim().length > 0 || /<img\b/i.test(this.descricao);
   }
 
+  protected abrirArtigo(id: string): void {
+    this.api.artigoDetalhe(id).subscribe(a => this.artigoAberto.set(a));
+  }
+
+  protected deflexao(): void {
+    this.artigoAberto.set(null);
+    void this.roteador.navigate(['/chamados'], { queryParams: { deflexao: 1 } });
+  }
+
   protected enviar(): void {
     const categoria = this.escolhida();
     if (!categoria) return;
     this.enviando.set(true);
     const dados = {
-      titulo: this.titulo.trim(), descricao: this.descricao, categoria_id: categoria.id, tipo: this.tipo,
+      titulo: this.titulo.trim(), descricao: this.descricao, servico_id: categoria.id, tipo: this.tipo,
       impedindo_trabalho: categoria.perguntar_impedindo ? this.impedindo : null, setor_solicitante_id: this.setorSolicitante,
       relacionado_id: this.relacionadoId, localizacao_id: this.localId || null, rede_porta_id: this.redePorta,
       // Só as respostas dos campos que estão aparecendo

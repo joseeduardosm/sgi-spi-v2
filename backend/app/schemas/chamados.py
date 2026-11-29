@@ -9,7 +9,7 @@ import uuid
 from datetime import date, datetime, time
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 StatusBase = Literal["novo", "em_atendimento", "pendente", "em_aprovacao", "solucionado"]
 Prioridade = Literal["baixa", "normal", "alta", "urgente"]
@@ -390,6 +390,8 @@ class ChamadoDetalhe(ChamadoResumo):
     tipo_relacao: "TipoRelacao | None" = Field(None, description="Semântica do campo relacionado: duplicata_de, causado_por_problema ou relacionado.")
     # itsm-2: Problema ITIL vinculado
     problema: ProblemaResumo | None = Field(None, description="Problema ITIL vinculado ao chamado (Problem Management).")
+    # Exigência de bem patrimonial (herdada do serviço)
+    exige_patrimonio: bool = Field(False, description="Serviço exige bem patrimonial vinculado antes de resolver.")
 
 
 class CategoriaItilResumo(BaseModel):
@@ -795,3 +797,75 @@ class RelatorioChamados(BaseModel):
 
 # A nota de satisfação é declarada depois do detalhe do chamado
 ChamadoDetalhe.model_rebuild()
+
+
+# ── BASE DE CONHECIMENTO ──────────────────────────────────────────────────────
+
+import re as _re
+
+
+def _strip_html(html: str) -> str:
+    """Remove tags HTML para gerar o snippet do artigo."""
+    return _re.sub(r"<[^>]+>", "", html or "")
+
+
+class GravacaoArtigo(BaseModel):
+    """Dados para criar ou editar um artigo da Base de Conhecimento."""
+    titulo: str = Field(max_length=300)
+    corpo: str
+    tags: list[str] = Field(default_factory=list)
+    visibilidade: Literal["interna", "publica"] = "interna"
+    servico_ids: list[uuid.UUID] = Field(default_factory=list)
+    chamado_origem_numero: int | None = None
+
+
+class ArtigoResumo(BaseModel):
+    """Artigo resumido para listagem e sugestões na abertura de chamado."""
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    titulo: str
+    tags: list[str]
+    visibilidade: str
+    snippet: str
+    servicos: list[str]
+
+    @classmethod
+    def from_model(cls, a: "ArtigoConhecimento") -> "ArtigoResumo":  # type: ignore[name-defined]
+        return cls(
+            id=a.id, titulo=a.titulo, tags=a.tags or [],
+            visibilidade=a.visibilidade,
+            snippet=_strip_html(a.corpo)[:150],
+            servicos=[s.nome for s in (a.servicos or [])],
+        )
+
+
+class ArtigoLeitura(BaseModel):
+    """Artigo completo com corpo HTML para exibição."""
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    titulo: str
+    corpo: str
+    tags: list[str]
+    visibilidade: str
+    snippet: str
+    servicos: list[str]
+    publicado_por_nome: str | None
+    chamado_origem_numero: int | None
+    visualizacoes: int
+    criado_em: datetime
+    atualizado_em: datetime
+
+    @classmethod
+    def from_model(cls, a: "ArtigoConhecimento") -> "ArtigoLeitura":  # type: ignore[name-defined]
+        pub = getattr(a.publicado_por, "nome", None) if a.publicado_por else None
+        return cls(
+            id=a.id, titulo=a.titulo, corpo=a.corpo, tags=a.tags or [],
+            visibilidade=a.visibilidade,
+            snippet=_strip_html(a.corpo)[:150],
+            servicos=[s.nome for s in (a.servicos or [])],
+            publicado_por_nome=pub,
+            chamado_origem_numero=a.chamado_origem_numero,
+            visualizacoes=a.visualizacoes,
+            criado_em=a.criado_em,
+            atualizado_em=a.atualizado_em,
+        )

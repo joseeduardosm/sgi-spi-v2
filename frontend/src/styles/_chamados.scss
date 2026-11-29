@@ -981,3 +981,114 @@
 
   .acao-perigo { margin-left: auto; }
 }
+
+// ── Base de Conhecimento ──────────────────────────────────────────────────────
+
+// Painel de sugestões exibido abaixo do campo de descrição no novo-chamado
+.painel-artigos-sugeridos {
+  margin-top: var(--spi-espaco-8);
+  border: 1px solid var(--spi-borda);
+  border-radius: var(--spi-raio-m);
+  background: var(--spi-superficie-alt);
+  overflow: hidden;
+}
+
+.painel-artigos-titulo {
+  margin: 0;
+  padding: var(--spi-espaco-8) var(--spi-espaco-12);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--spi-texto-secundario);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--spi-borda);
+}
+
+.artigo-sugerido-item {
+  display: block;
+  width: 100%;
+  padding: var(--spi-espaco-10) var(--spi-espaco-12);
+  text-align: left;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--spi-borda);
+  cursor: pointer;
+  transition: background 0.15s;
+
+  &:last-child { border-bottom: none; }
+  &:hover { background: var(--spi-hover); }
+
+  strong { display: block; font-size: 0.875rem; color: var(--spi-texto); }
+}
+
+.artigo-snippet {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--spi-texto-secundario);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// Modal de leitura do artigo sugerido (overlay fixo)
+.modal-artigo-sugerido {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(0, 0, 0, .45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--spi-espaco-16);
+}
+
+.modal-artigo-corpo {
+  background: var(--spi-superficie);
+  border-radius: var(--spi-raio-g);
+  max-width: 680px;
+  width: 100%;
+  max-height: 80vh;
+  overflow-y: auto;
+  padding: var(--spi-espaco-24);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, .2);
+
+  h2 { margin: 0 0 var(--spi-espaco-16); font-size: 1.1rem; }
+}
+
+.modal-artigo-acoes {
+  display: flex;
+  gap: var(--spi-espaco-8);
+  margin-top: var(--spi-espaco-20);
+  padding-top: var(--spi-espaco-16);
+  border-top: 1px solid var(--spi-borda);
+  flex-wrap: wrap;
+}
+
+// Prompt pós-resolução: propõe publicar como artigo
+.modal-publicar-artigo {
+  border: 1px solid var(--spi-borda);
+  border-radius: var(--spi-raio-g);
+  padding: var(--spi-espaco-20);
+  background: var(--spi-superficie-alt);
+  margin-top: var(--spi-espaco-16);
+
+  h3 { margin: 0 0 var(--spi-espaco-8); font-size: 1rem; }
+  p { margin: 0 0 var(--spi-espaco-16); color: var(--spi-texto-secundario); font-size: 0.875rem; }
+}
+
+// Tags de artigo na listagem de parâmetros
+.artigo-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.artigo-tag {
+  font-size: 0.7rem;
+  background: var(--spi-hover);
+  border-radius: 4px;
+  padding: 1px 6px;
+  color: var(--spi-texto-secundario);
+}

@@ -12,6 +12,7 @@ import {
   CategoriaItil, CategoriaItilResumo, ConfiguracaoMigracaoGlpi, GravacaoCategoriaItil, LeituraMigracaoGlpi, GravacaoCampo, GravacaoRecorrente, LocalResumo, ParametrosGerais, PessoaResumo, Recorrente, SaudeChamados, SetorAtendimento, StatusApresentacao,
   Substatus, Expediente, FaixaExpediente, FiltroFila, FiltroMeus, GravacaoServico, MarcadorChamadoAdmin, GravacaoMarcadorChamado, MarcadorChamado,
   ListaChamados, Ordenacao, SetorResumo, Sla, MotivoPendencia, RelatorioChamados, RespostaPronta, GravacaoRespostaPronta, ConfigPainel, EstadoPainel, ParametrosRh, ConfigServicoRh,
+  ArtigoResumo, ArtigoLeitura, GravacaoArtigo,
 } from './chamados.models';
 
 @Injectable({ providedIn: 'root' })
@@ -403,6 +404,32 @@ export class ChamadosApiService {
 
   excluirMotivo(id: string): Observable<void> {
     return this.http.delete<void>(`${this.base}/parametros/motivos-pendencia/${id}`);
+  }
+
+  // ── Base de Conhecimento ───────────────────────────────────────────────────
+
+  buscarArtigos(q: string, servicoId?: string, limite = 5): Observable<ArtigoResumo[]> {
+    let params = new HttpParams().set('q', q).set('limite', limite.toString());
+    if (servicoId) params = params.set('servico_id', servicoId);
+    return this.http.get<ArtigoResumo[]>(`${this.base}/conhecimento/buscar`, { params });
+  }
+
+  artigoDetalhe(id: string): Observable<ArtigoLeitura> {
+    return this.http.get<ArtigoLeitura>(`${this.base}/conhecimento/${id}`);
+  }
+
+  listarArtigos(): Observable<ArtigoLeitura[]> {
+    return this.http.get<ArtigoLeitura[]>(`${this.base}/parametros/conhecimento`);
+  }
+
+  salvarArtigo(id: string | null, dados: GravacaoArtigo): Observable<ArtigoLeitura> {
+    return id
+      ? this.http.put<ArtigoLeitura>(`${this.base}/parametros/conhecimento/${id}`, dados)
+      : this.http.post<ArtigoLeitura>(`${this.base}/parametros/conhecimento`, dados);
+  }
+
+  arquivarArtigo(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/parametros/conhecimento/${id}`);
   }
 
   private formulario(dados: object, arquivos: File[]): FormData {

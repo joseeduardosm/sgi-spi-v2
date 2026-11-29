@@ -32,7 +32,7 @@ import uuid
 from datetime import datetime, time
 
 import sqlalchemy as sa
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, SmallInteger, String, Text, Time, UniqueConstraint, Uuid, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, JSON, SmallInteger, String, Text, Time, UniqueConstraint, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.banco import Base, agora_utc
@@ -682,3 +682,34 @@ class MotivoPendenciaChamados(Base):
     nome: Mapped[str] = mapped_column(String(120), unique=True)
     ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     ordem: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class ArtigoConhecimento(Base):
+    """Artigo da Base de Conhecimento: criado a partir de soluções de chamados e sugerido ao solicitante ao digitar a descrição."""
+    __tablename__ = "chamados_artigos"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    titulo: Mapped[str] = mapped_column(String(300), nullable=False)
+    corpo: Mapped[str] = mapped_column(Text, nullable=False)
+    # Lista de strings armazenada como JSON (ex.: ["vpn", "impressora"])
+    tags: Mapped[list] = mapped_column(JSON, nullable=False, default=list, server_default="'[]'")
+    # 'interna' = só analistas veem; 'publica' = aparece para o solicitante ao abrir chamado
+    visibilidade: Mapped[str] = mapped_column(String(20), nullable=False, default="interna", server_default=text("'interna'"))
+    publicado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True)
+    chamado_origem_numero: Mapped[int | None] = mapped_column(ForeignKey("chamados.numero", ondelete="SET NULL"), nullable=True)
+    ativo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    visualizacoes: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc, onupdate=agora_utc)
+
+    publicado_por: Mapped["Usuario | None"] = relationship("Usuario", foreign_keys=[publicado_por_id], lazy="selectin")
+    # N:N com serviços via tabela de junção
+    servicos: Mapped[list["ServicoChamados"]] = relationship("ServicoChamados", secondary="chamados_artigos_servicos", lazy="selectin")
+
+
+class ArtigoServico(Base):
+    """Tabela de junção N:N entre artigos da Base de Conhecimento e serviços de chamados."""
+    __tablename__ = "chamados_artigos_servicos"
+
+    artigo_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("chamados_artigos.id", ondelete="CASCADE"), primary_key=True)
+    servico_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("chamados_servicos.id", ondelete="CASCADE"), primary_key=True)

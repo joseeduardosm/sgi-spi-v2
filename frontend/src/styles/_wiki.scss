@@ -468,6 +468,9 @@
   gap: 2rem;
   align-items: start;
 
+  // Sem TOC: artigo ocupa toda a largura (não fica preso nos 220px da coluna 1)
+  &:not(:has(.wiki-toc)) { grid-template-columns: 1fr; }
+
   @media (max-width: 768px) {
     grid-template-columns: 1fr;
     .wiki-toc { display: none; }

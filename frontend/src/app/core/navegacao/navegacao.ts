@@ -35,6 +35,8 @@ export const NAVEGACAO: SecaoNavegacao[] = [
           { id: 'reserva-espacos', rotulo: 'Reserva de Espaços', rota: '/reserva-espacos' },
           // Manuais: instruções do BookStack lidas dentro do portal (ACL `manuais`; sem regras, todo usuário logado)
           { id: 'manuais', rotulo: 'Manuais', rota: '/manuais', acl: 'manuais' },
+          // Wiki: base de conhecimento interna (substitui o BookStack para produção de conteúdo; sem regra = todo autenticado lê)
+          { id: 'wiki', rotulo: 'Wiki', rota: '/wiki' },
           // Melhorias: minhas sugestões para todos; triagem para quem tem CONTROLE_TOTAL em `melhorias`
           { id: 'melhorias', rotulo: 'Melhorias', rota: '/melhorias' },
           // Painel Executivo: gráficos de contratos, RH e tarefas para a Diretoria (acesso decidido pela API)

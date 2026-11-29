@@ -15,7 +15,6 @@ const CARDS = [
   { icone: '🔄', titulo: 'Recorrentes', descricao: 'Chamados gerados automaticamente', link: './recorrentes' },
   { icone: '💬', titulo: 'Respostas prontas', descricao: 'Textos de uso rápido no atendimento', link: './respostas' },
   { icone: '⏸️', titulo: 'Motivos de pendência', descricao: 'Motivos para pôr chamado em espera', link: './motivos' },
-  { icone: '📚', titulo: 'Base de Conhecimento', descricao: 'Artigos sugeridos ao solicitante ao digitar', link: './conhecimento' },
   { icone: '📺', titulo: 'Painel', descricao: 'Configuração do painel de TV', link: './painel' },
   { icone: '👤', titulo: 'RH', descricao: 'Chamados de Nomeação e Exoneração', link: './rh' },
   { icone: '📦', titulo: 'Migração GLPI', descricao: 'Importação de dados do GLPI', link: './glpi' },

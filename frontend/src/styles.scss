@@ -20,6 +20,7 @@
 @use 'styles/contratacoes';
 @use 'styles/navegacao';
 @use 'styles/manuais';
+@use 'styles/wiki';
 @use 'styles/changelog';
 @use 'styles/chamados';
 @use 'styles/tema';
@@ -970,6 +971,8 @@ textarea {
 }
 
 /* Módulo RH: situação dos campos do perfil, calendário do exercício, painel de afastamentos */
+$rh-aguardando: #9aa8b8;
+$rh-aguardando-fundo: #f0f2f4;
 $rh-pendente: #e3b341;
 $rh-pendente-fundo: #fff4dc;
 $rh-aprovado: #2e8b57;
@@ -986,6 +989,7 @@ $rh-aprovado-fundo: #e5f4ec;
 }
 
 .legenda-afastamentos i {
+  &.aguardando { background: $rh-aguardando; }
   &.pendente { background: $rh-pendente; }
   &.aprovado { background: $rh-aprovado; }
   &.selecao { background: #c82331; }
@@ -1037,6 +1041,7 @@ $rh-aprovado-fundo: #e5f4ec;
   &.hoje { font-weight: 700; border: 2px solid var(--spi-vermelho); box-shadow: 0 0 0 2px var(--spi-vermelho-suave); }
   &:hover:not(:disabled) { border-color: var(--spi-vermelho); }
   &.selecionado { color: #fff; background: var(--spi-vermelho); }
+  &.aguardando { color: #3d4a57; background: $rh-aguardando-fundo; border-color: $rh-aguardando; opacity: 1; cursor: default; }
   &.pendente { color: #6d4b00; background: $rh-pendente-fundo; border-color: $rh-pendente; opacity: 1; cursor: default; }
   &.aprovado { color: #1d5e3a; background: $rh-aprovado-fundo; border-color: $rh-aprovado; opacity: 1; cursor: default; }
 }
@@ -1168,6 +1173,7 @@ $rh-aprovado-fundo: #e5f4ec;
   line-height: 22px;
   white-space: nowrap;
 
+  &.aguardando { color: #3d4a57; background: $rh-aguardando-fundo; border: 1px solid $rh-aguardando; }
   &.pendente { color: #6d4b00; background: $rh-pendente-fundo; border: 1px solid $rh-pendente; }
   &.aprovado { color: #1d5e3a; background: $rh-aprovado-fundo; border: 1px solid $rh-aprovado; }
 }

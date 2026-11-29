@@ -14,7 +14,9 @@ import { ChamadoService } from '../../core/chamados/chamado.service';
 import { ChamadosApiService } from './chamados-api.service';
 import { OpcaoSala } from '../patrimonio/patrimonio-estado.service';
 import { SeletorSalaComponent } from '../patrimonio/seletor-sala.component';
-import { campoVisivel, ServicoCatalogo, ChamadoRelacionavel, LocalResumo, SetorResumo, tamanhoLegivel, TipoChamado, ArtigoResumo, ArtigoLeitura } from './chamados.models';
+import { campoVisivel, ServicoCatalogo, ChamadoRelacionavel, LocalResumo, SetorResumo, tamanhoLegivel, TipoChamado } from './chamados.models';
+import { ArtigoResumo, ArtigoLeitura } from '../wiki/wiki.models';
+import { WikiApiService } from '../wiki/wiki-api.service';
 
 // Formatos aceitos pelos anexos gerais do SGI
 const FORMATOS = '.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.doc,.xls,.ppt,.png,.jpg,.jpeg,.txt,.csv';
@@ -179,6 +181,7 @@ const FORMATOS = '.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.doc,.xls,.ppt,.png,.jpg
 })
 export class NovoChamadoComponent implements OnInit {
   private readonly api = inject(ChamadosApiService);
+  private readonly wikiApi = inject(WikiApiService);
   private readonly chamadoGlpi = inject(ChamadoService);
   /** Data "a partir de" (dd/mm/aaaa) quando ainda não chegou e a pessoa não administra: a tela avisa e oferece o GLPI. */
   protected readonly aPartirDe = signal<string | null>(null);
@@ -227,7 +230,7 @@ export class NovoChamadoComponent implements OnInit {
     if (texto.length < 3) { this.artigosSugeridos.set([]); return; }
     this._timerArtigos = setTimeout(() => {
       const sid = this.escolhida()?.id;
-      this.api.buscarArtigos(texto.slice(0, 200), sid).subscribe(r => this.artigosSugeridos.set(r));
+      this.wikiApi.buscar(texto.slice(0, 200)).subscribe(r => this.artigosSugeridos.set(r));
     }, 500);
   }
   protected tipo: TipoChamado = 'incidente';
@@ -332,7 +335,7 @@ export class NovoChamadoComponent implements OnInit {
   }
 
   protected abrirArtigo(id: string): void {
-    this.api.artigoDetalhe(id).subscribe(a => this.artigoAberto.set(a));
+    this.wikiApi.artigoDetalhe(id).subscribe(a => this.artigoAberto.set(a));
   }
 
   protected deflexao(): void {

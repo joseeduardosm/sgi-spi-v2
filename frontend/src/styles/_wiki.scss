@@ -1,0 +1,402 @@
+// Estilos do módulo Wiki (Base de Conhecimento interna)
+
+// ── Home: grupos de livros ────────────────────────────────────────────────────
+
+.wiki-grupos {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+}
+
+.wiki-grupo-titulo {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--spi-texto-suave, #6c757d);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--spi-borda, #dee2e6);
+}
+
+.wiki-livros-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1rem;
+}
+
+.wiki-livro-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--spi-borda, #dee2e6);
+  border-radius: 0.5rem;
+  background: var(--spi-fundo-card, #fff);
+  text-decoration: none;
+  color: inherit;
+  position: relative;
+  transition: border-color 0.15s, box-shadow 0.15s;
+
+  &:hover {
+    border-color: var(--spi-primaria, #0d6efd);
+    box-shadow: 0 2px 8px rgba(0,0,0,.08);
+    text-decoration: none;
+  }
+}
+
+.wiki-livro-icone {
+  font-size: 1.5rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.wiki-livro-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.wiki-livro-titulo {
+  font-weight: 600;
+  font-size: 0.95rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wiki-livro-desc {
+  font-size: 0.82rem;
+  color: var(--spi-texto-suave, #6c757d);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wiki-livro-meta {
+  font-size: 0.78rem;
+  color: var(--spi-texto-suave, #6c757d);
+}
+
+// ── Breadcrumb ────────────────────────────────────────────────────────────────
+
+.wiki-breadcrumb {
+  font-size: 0.85rem;
+  color: var(--spi-texto-suave, #6c757d);
+  margin-bottom: 0.5rem;
+
+  a {
+    color: var(--spi-primaria, #0d6efd);
+    text-decoration: none;
+
+    &:hover { text-decoration: underline; }
+  }
+}
+
+// ── Lista de artigos no livro ─────────────────────────────────────────────────
+
+.wiki-artigos-lista {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.wiki-artigo-item {
+  border-bottom: 1px solid var(--spi-borda, #dee2e6);
+  padding: 0.85rem 0;
+
+  &:first-child { padding-top: 0; }
+}
+
+.wiki-artigo-link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  text-decoration: none;
+  color: inherit;
+  margin-bottom: 0.4rem;
+
+  &:hover .wiki-artigo-titulo { text-decoration: underline; }
+}
+
+.wiki-artigo-titulo {
+  font-weight: 500;
+  font-size: 0.95rem;
+}
+
+.wiki-artigo-snippet {
+  font-size: 0.83rem;
+  color: var(--spi-texto-suave, #6c757d);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wiki-artigo-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+// ── Tags ──────────────────────────────────────────────────────────────────────
+
+.wiki-tag {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--spi-fundo-badge, #e9ecef);
+  color: var(--spi-texto-suave, #495057);
+}
+
+// ── Visibilidade ──────────────────────────────────────────────────────────────
+
+.wiki-vis-badge, .wiki-artigo-vis {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+}
+
+.wiki-vis-publica   { background: #d1fae5; color: #065f46; }
+.wiki-vis-setor     { background: #dbeafe; color: #1e3a8a; }
+.wiki-vis-interna   { background: #fef3c7; color: #78350f; }
+
+// ── Status do artigo ─────────────────────────────────────────────────────────
+
+.wiki-status-badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+}
+
+.wiki-status-rascunho     { background: #e5e7eb; color: #374151; }
+.wiki-status-desatualizado { background: #fee2e2; color: #991b1b; }
+
+// ── Leitura do artigo (layout TOC + conteúdo) ────────────────────────────────
+
+.wiki-artigo-cabecalho {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 1.5rem;
+  gap: 1rem;
+}
+
+.wiki-artigo-acoes {
+  display: flex;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.wiki-layout {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 2rem;
+  align-items: start;
+
+  @media (max-width: 768px) {
+    grid-template-columns: 1fr;
+    .wiki-toc { display: none; }
+  }
+}
+
+.wiki-toc {
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--spi-borda, #dee2e6);
+  border-radius: 0.4rem;
+  background: var(--spi-fundo-card, #fff);
+}
+
+.wiki-toc-titulo {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--spi-texto-suave, #6c757d);
+  margin-bottom: 0.5rem;
+}
+
+.wiki-toc-lista {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.wiki-toc-item {
+  line-height: 1.4;
+}
+
+.wiki-toc-h2 { padding-left: 0; }
+.wiki-toc-h3 { padding-left: 1rem; }
+
+.wiki-toc-link {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--spi-texto-suave, #495057);
+  text-decoration: none;
+  padding: 0.25rem 0;
+
+  &:hover { color: var(--spi-primaria, #0d6efd); }
+}
+
+// ── Corpo do artigo ───────────────────────────────────────────────────────────
+
+.wiki-artigo-corpo {
+  min-width: 0;
+}
+
+.wiki-artigo-meta-linha {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin-bottom: 1.5rem;
+  margin-top: -0.5rem;
+}
+
+.wiki-artigo-html {
+  line-height: 1.7;
+
+  h2, h3 {
+    position: relative;
+    scroll-margin-top: 1rem;
+  }
+
+  .wiki-ancora {
+    display: none;
+    position: absolute;
+    left: -1.25rem;
+    color: var(--spi-texto-suave, #adb5bd);
+    font-weight: 400;
+    text-decoration: none;
+    padding-right: 0.25rem;
+  }
+
+  h2:hover .wiki-ancora,
+  h3:hover .wiki-ancora {
+    display: inline;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1rem 0;
+
+    th, td {
+      border: 1px solid var(--spi-borda, #dee2e6);
+      padding: 0.5rem 0.75rem;
+      text-align: left;
+    }
+
+    th { background: var(--spi-fundo, #f8f9fa); font-weight: 600; }
+  }
+}
+
+.wiki-artigo-rodape {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--spi-borda, #dee2e6);
+  font-size: 0.83rem;
+  color: var(--spi-texto-suave, #6c757d);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.wiki-revisar-alerta {
+  color: #dc3545;
+  font-weight: 600;
+}
+
+// ── Revisões side-by-side ────────────────────────────────────────────────────
+
+.wiki-revisoes-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border: 1px solid var(--spi-borda, #dee2e6);
+  border-radius: 0.4rem;
+  overflow: hidden;
+  margin-bottom: 1.5rem;
+}
+
+.wiki-revisao-item {
+  display: grid;
+  grid-template-columns: 3rem 1fr 1fr 10rem;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.65rem 1rem;
+  border: none;
+  border-bottom: 1px solid var(--spi-borda, #dee2e6);
+  background: none;
+  cursor: pointer;
+  text-align: left;
+  font-size: 0.88rem;
+
+  &:last-child { border-bottom: none; }
+  &:hover { background: var(--spi-fundo, #f8f9fa); }
+  &.selecionada { background: #dbeafe; }
+}
+
+.wiki-rev-numero {
+  font-weight: 700;
+  color: var(--spi-primaria, #0d6efd);
+}
+
+.wiki-revisoes-cabecalho {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.88rem;
+  color: var(--spi-texto-suave, #6c757d);
+}
+
+.wiki-revisoes-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.wiki-revisoes-instrucao {
+  font-size: 0.88rem;
+  color: var(--spi-texto-suave, #6c757d);
+  font-style: italic;
+}
+
+// ── HTML Source (modoDocumento) ───────────────────────────────────────────────
+
+.editor-rico-html-source {
+  display: block;
+  width: 100%;
+  min-height: 280px;
+  font-family: 'Courier New', monospace;
+  font-size: 0.82rem;
+  padding: 0.75rem;
+  border: 1px solid var(--spi-borda, #dee2e6);
+  border-top: none;
+  border-radius: 0 0 0.3rem 0.3rem;
+  resize: vertical;
+  background: #1e1e2e;
+  color: #cdd6f4;
+  line-height: 1.5;
+}

@@ -28,7 +28,7 @@ test_openapi_documenta_endpoints confere a documentação das rotas reunidas.
 
 from fastapi import APIRouter
 
-from app.api.routes import acl, assinatura_email, backup, autenticacao, atalhos, menu, busca, chamados, chamados_glpi, chamados_migracao, chamados_painel, chamados_qualidade, contratacoes, documentacao, diretorio, favoritos, integracao_bookstack, integracao_glpi, integracao_sigeo, ldap, manuais, melhorias, problemas, sla, painel_executivo, notificacoes, notificacoes_changelog, notificacoes_cliente_windows, notificacoes_preferencias, noticias, patrimonio, preferencias, protocolo, rede, reserva_espacos, rh, rh_admissao, rh_cargos, rh_pessoal, rh_pre_cadastro, tarefas, saude, setores, smtp, usuarios, versoes
+from app.api.routes import acl, assinatura_email, backup, autenticacao, atalhos, menu, busca, chamados, chamados_glpi, chamados_migracao, chamados_painel, chamados_qualidade, contratacoes, documentacao, diretorio, favoritos, integracao_bookstack, integracao_glpi, integracao_sigeo, ldap, manuais, melhorias, problemas, sla, painel_executivo, notificacoes, notificacoes_changelog, notificacoes_cliente_windows, notificacoes_preferencias, noticias, patrimonio, preferencias, protocolo, rede, reserva_espacos, rh, rh_admissao, rh_cargos, rh_pessoal, rh_pre_cadastro, tarefas, saude, setores, smtp, usuarios, versoes, wiki
 from app.api.routes.contratos import alteracoes, portarias, contratos, correcoes, diario, empresas, execucao, exportacao, importacao, importacao_modelos, migracao, modelos, orcamento, parametros as parametros_contratos, rascunhos, relatorios
 
 # APIRouter é um "grupo de rotas" do FastAPI; include_router copia as rotas de cada
@@ -92,6 +92,7 @@ roteador_api.include_router(backup.roteador)
 roteador_api.include_router(versoes.roteador)
 roteador_api.include_router(integracao_bookstack.roteador)
 roteador_api.include_router(manuais.roteador)
+roteador_api.include_router(wiki.roteador)
 roteador_api.include_router(relatorios.roteador)
 roteador_api.include_router(relatorios.roteador_painel)
 roteador_api.include_router(contratos.roteador)

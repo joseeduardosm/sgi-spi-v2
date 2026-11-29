@@ -652,33 +652,4 @@ export interface LeituraMigracaoGlpi extends ConfiguracaoMigracaoGlpi {
   senha_cadastrada: boolean; ultima_sincronizacao: string | null; andamento: AndamentoMigracaoGlpi;
 }
 
-// ── BASE DE CONHECIMENTO ──────────────────────────────────────────────────────
-
-export interface ArtigoResumo {
-  id: string;
-  titulo: string;
-  tags: string[];
-  visibilidade: 'interna' | 'publica';
-  snippet: string;
-  servicos: string[];
-}
-
-export interface ArtigoLeitura extends ArtigoResumo {
-  corpo: string;
-  ativo: boolean;
-  publicado_por_nome: string | null;
-  chamado_origem_numero: number | null;
-  visualizacoes: number;
-  criado_em: string;
-  atualizado_em: string;
-}
-
-export interface GravacaoArtigo {
-  titulo: string;
-  corpo: string;
-  tags: string[];
-  visibilidade: 'interna' | 'publica';
-  servico_ids: string[];
-  chamado_origem_numero: number | null;
-}
 

@@ -58,7 +58,7 @@ GENERICOS: dict[str, TextoNivel] = {
 }
 
 # Tabela principal: slug do módulo -> nível -> textos. O slug é o mesmo usado
-# em `exigir_acl("slug", nivel)` nas rotas e na tabela `acl_recursos`.
+# com exigir_acl nas rotas (ex.: `exigir_acl("contratos", nivel)`) e na tabela `acl_recursos`.
 # Convenção: descrição começando com "Igual a ..." ou rótulo começando com
 # "Sem ..." indica um nível que o módulo não diferencia (acl_acoes.py usa isso
 # para não oferecer esse nível como ação separada no perfil).
@@ -72,6 +72,11 @@ NIVEIS_POR_RECURSO: dict[str, dict[str, TextoNivel]] = {
         "LEITURA": _n("Consultar o patrimônio", "Vê bens, locais, histórico, trajeto, movimentações e painéis, e exporta para Excel e PDF."),
         "MODIFICACAO": _n("Cadastrar bens e solicitar", "Cadastra e edita bens (avulso e em lote), informa a sala dos bens ainda sem local (levantamento inicial) e solicita movimentações, classificações como inservível ou extraviado e baixas, sem aprovar nenhuma."),
         "CONTROLE_TOTAL": _n("Administrar o patrimônio", "Tudo isso e também autoriza, recusa e confirma o recebimento das movimentações, aprova ou recusa classificações e baixas, cadastra salas e grupos, ajusta a UFESP e muda o local de um bem sem movimentação."),
+    },
+    "patrimonio-excluir-bem": {
+        "LEITURA": _n("Sem efeito", "Excluir bens exige Modificação ou Controle total."),
+        "MODIFICACAO": _n("Excluir bens do patrimônio", "Remove permanentemente um bem e todo o seu histórico. Ação irreversível; use apenas para corrigir cadastros errados ou dados de teste."),
+        "CONTROLE_TOTAL": _n("Excluir bens do patrimônio", "Igual a Modificação: o recurso não diferencia os níveis acima de Modificação."),
     },
     "contratos": {
         "LEITURA": _n("Consultar contratos", "Vê contratos, empresas, execução, calendário de vencimentos e relatórios do módulo."),
@@ -172,6 +177,16 @@ NIVEIS_POR_RECURSO: dict[str, dict[str, TextoNivel]] = {
         "LEITURA": _n("Solicitar reservas", "Vê a agenda, solicita reservas e altera ou cancela as próprias. Só isso: não aprova nada."),
         "MODIFICACAO": _n("Aprovar reservas", "Vê a fila, defere, indefere e cancela reservas de qualquer pessoa. Só isso: para também solicitar, marque \"Solicitar reservas\" junto."),
         "CONTROLE_TOTAL": _n("Administrar a reserva de espaços", "Faz tudo (solicitar e aprovar) e ainda cria, altera e exclui espaços, lança reservas predefinidas e vê o painel, a exportação e a configuração."),
+    },
+    "rede-scan-mac": {
+        "LEITURA": _n("Executar scan MAC", "Conecta ao switch por SSH (só comandos de leitura), lê a tabela MAC, cruza com o Patrimônio e apresenta as propostas de ligação porta ↔ bem para o analista confirmar. Não muda nada automaticamente."),
+        "MODIFICACAO": _n("Executar scan MAC e aplicar", "Além do scan, confirma as propostas e cria as ligações no cadastro da rede. Inclui o nível Leitura."),
+        "CONTROLE_TOTAL": _n("Executar scan MAC e aplicar", "Igual a Modificação: o recurso não diferencia os níveis acima de Modificação."),
+    },
+    "wiki": {
+        "LEITURA": _n("Ler a Wiki", "Pesquisa e lê artigos públicos e dos setores de que faz parte. Sem regras cadastradas, qualquer autenticado já tem este nível."),
+        "MODIFICACAO": _n("Escrever na Wiki", "Além de ler, cria e edita artigos e publica soluções de chamados como artigos."),
+        "CONTROLE_TOTAL": _n("Administrar a Wiki", "Faz tudo e ainda cria, edita e exclui livros, arquiva artigos e altera qualquer conteúdo, independentemente do setor."),
     },
 }
 

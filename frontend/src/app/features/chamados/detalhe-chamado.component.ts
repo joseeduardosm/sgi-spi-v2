@@ -20,8 +20,10 @@ import { ChamadosTempoRealService } from './chamados-tempo-real.service';
 import {
   AlteracaoChamado, AnexoChamado, ServicoCatalogo, CategoriaItilResumo, ChamadoDetalhe, COR_STATUS, dataHora, ItemLinhaTempo, MarcadorChamado, nivelPrazo, PessoaResumo, PrazoSla, Prioridade,
   ROTULOS_PRIORIDADE, ROTULOS_STATUS, rotuloStatusSolicitante, SetorResumo, Substatus, tamanhoLegivel, textoPrazo, MotivoPendencia, NOTAS_SATISFACAO,
-  RespostaPronta, TipoRelacaoChamado, GravacaoArtigo,
+  RespostaPronta, TipoRelacaoChamado,
 } from './chamados.models';
+import { GravacaoArtigo, LivroResumo } from '../wiki/wiki.models';
+import { WikiApiService } from '../wiki/wiki-api.service';
 import { classeMarcador } from '../tarefas/marcadores.paleta';
 
 const FORMATOS = '.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.doc,.xls,.ppt,.png,.jpg,.jpeg,.txt,.csv';
@@ -859,15 +861,24 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
 
           @if (promptPublicar()) {
             <div class="modal-publicar-artigo">
-              <h3>Publicar como artigo da Base de Conhecimento?</h3>
+              <h3>Publicar como artigo da Wiki?</h3>
               <p>Outros podem encontrar esta solução antes de abrir um chamado.</p>
               <div class="grade-formulario">
                 <label>Título
                   <input name="art-titulo" [(ngModel)]="publicarArtigo.titulo" maxlength="300" /></label>
+                <label>Livro
+                  <select name="art-livro" [(ngModel)]="publicarArtigo.livro_id">
+                    <option [value]="null">— Sem livro —</option>
+                    @for (l of livrosWiki(); track l.id) {
+                      <option [value]="l.id">{{ l.titulo }}</option>
+                    }
+                  </select>
+                </label>
                 <label>Visibilidade
                   <select name="art-vis" [(ngModel)]="publicarArtigo.visibilidade">
+                    <option value="setor">Restrita ao setor</option>
                     <option value="interna">Interna (só analistas)</option>
-                    <option value="publica">Pública (solicitante vê ao abrir chamado)</option>
+                    <option value="publica">Pública</option>
                   </select>
                 </label>
               </div>
@@ -885,6 +896,7 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
 })
 export class DetalheChamadoComponent implements OnInit {
   private readonly api = inject(ChamadosApiService);
+  private readonly wikiApi = inject(WikiApiService);
   private readonly dialogos = inject(DialogosService);
   private readonly rota = inject(ActivatedRoute);
 
@@ -902,9 +914,10 @@ export class DetalheChamadoComponent implements OnInit {
   protected data = dataHora;
   protected tamanho = tamanhoLegivel;
 
-  // Prompt pós-resolução: propõe publicar a solução como artigo da Base de Conhecimento
+  // Prompt pós-resolução: propõe publicar a solução como artigo da Wiki
   protected readonly promptPublicar = signal<{ titulo: string; servico_id: string } | null>(null);
-  protected publicarArtigo: GravacaoArtigo = { titulo: '', corpo: '', tags: [], visibilidade: 'interna', servico_ids: [], chamado_origem_numero: null };
+  protected readonly livrosWiki = signal<LivroResumo[]>([]);
+  protected publicarArtigo: GravacaoArtigo = { livro_id: null, titulo: '', corpo: '', tags: [], visibilidade: 'setor', status: 'publicado', proprietario_id: null, revisar_ate: null, chamado_origem_numero: null };
 
   // Quem atende vê os nomes técnicos do status; quem pediu, a linguagem simples
   protected readonly status = computed(() => {
@@ -1336,14 +1349,19 @@ export class DetalheChamadoComponent implements OnInit {
         this.fcr = true;
         this.arquivos.set([]);
         this.modo.set('responder');
-        // Após resolver: propõe publicar como artigo na Base de Conhecimento
+        // Após resolver: propõe publicar como artigo na Wiki
         if (modoAtual === 'resolver') {
           this.publicarArtigo = {
+            livro_id: null,
             titulo: c.titulo, corpo: textoResolucao,
-            tags: [], visibilidade: 'interna',
-            servico_ids: c.servico_id ? [c.servico_id] : [],
+            tags: [], visibilidade: 'setor',
+            status: 'publicado',
+            proprietario_id: null,
+            revisar_ate: null,
             chamado_origem_numero: c.numero,
           };
+          // Carrega livros disponíveis para o seletor
+          this.wikiApi.listarLivros().subscribe(l => this.livrosWiki.set(l));
           this.promptPublicar.set({ titulo: c.titulo, servico_id: c.servico_id ?? '' });
         }
       },
@@ -1355,7 +1373,7 @@ export class DetalheChamadoComponent implements OnInit {
   }
 
   protected confirmarPublicacao(): void {
-    this.api.salvarArtigo(null, this.publicarArtigo).subscribe({
+    this.wikiApi.criarArtigo(this.publicarArtigo).subscribe({
       next: () => this.promptPublicar.set(null),
       error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível publicar o artigo'),
     });

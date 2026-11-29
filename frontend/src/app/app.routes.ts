@@ -172,6 +172,11 @@ export const rotas: Routes = [
         loadChildren: () => import('./features/manuais/manuais.routes').then((m) => m.ROTAS_MANUAIS),
       },
       {
+        // Wiki: base de conhecimento interna — livros por setor, artigos com histórico de revisões
+        path: 'wiki',
+        loadChildren: () => import('./features/wiki/wiki.routes').then((m) => m.ROTAS_WIKI),
+      },
+      {
         // Diretório de ramais (cartões de visita): todo usuário autenticado
         path: 'ramais',
         loadChildren: () => import('./features/diretorio/diretorio.routes').then((m) => m.ROTAS_DIRETORIO),

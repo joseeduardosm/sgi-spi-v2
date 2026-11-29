@@ -1,7 +1,8 @@
 // Criado por José Eduardo Santana Martins
 // Este arquivo serve para oferecer o editor de texto formatado (TipTap) dos itens de Contratações.
 
-import { Component, effect, ElementRef, input, model, OnDestroy, output, viewChild, AfterViewInit } from '@angular/core';
+import { Component, effect, ElementRef, input, model, OnDestroy, output, signal, viewChild, AfterViewInit } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { Editor } from '@tiptap/core';
 import Highlight from '@tiptap/extension-highlight';
 import Link from '@tiptap/extension-link';
@@ -29,10 +30,17 @@ const CORES_REALCE = [
  */
 @Component({
   selector: 'app-editor-rico',
+  imports: [FormsModule],
   template: `
     <div class="editor-rico" [class.somente-leitura]="somenteLeitura()">
       @if (!somenteLeitura()) {
         <div class="barra-editor" role="toolbar" aria-label="Formatação">
+          <!-- Headings H2/H3 — só no modoDocumento (wiki, artigos longos) -->
+          @if (modoDocumento()) {
+            <button type="button" title="Título H2" [class.ativo]="ativo('heading', { level: 2 })" (click)="heading(2)">H2</button>
+            <button type="button" title="Título H3" [class.ativo]="ativo('heading', { level: 3 })" (click)="heading(3)">H3</button>
+            <span class="separador"></span>
+          }
           <button type="button" title="Negrito" [class.ativo]="ativo('bold')" (click)="comando('bold')"><b>N</b></button>
           <button type="button" title="Itálico" [class.ativo]="ativo('italic')" (click)="comando('italic')"><i>I</i></button>
           <button type="button" title="Sublinhado" [class.ativo]="ativo('underline')" (click)="comando('underline')"><u>S</u></button>
@@ -57,9 +65,23 @@ const CORES_REALCE = [
             <button type="button" (click)="comando('mesclar')">Mesclar</button>
             <button type="button" (click)="comando('excluirTabela')">Excluir tabela</button>
           }
+          <!-- Modo HTML (editar fonte) — só no modoDocumento -->
+          @if (modoDocumento()) {
+            <span class="separador"></span>
+            <button type="button" title="Editar HTML fonte" [class.ativo]="modoHtml()" (click)="alternarModoHtml()">&lt;/&gt;</button>
+          }
         </div>
+        <!-- Textarea do modo HTML (exibe só quando modoHtml está ativo) -->
+        @if (modoHtml()) {
+          <textarea
+            class="editor-rico-html-source"
+            [(ngModel)]="htmlBruto"
+            (blur)="aplicarHtmlBruto()"
+            aria-label="HTML fonte do conteúdo"
+          ></textarea>
+        }
       }
-      <div #superficie class="envoltorio-editor-rico"></div>
+      <div #superficie class="envoltorio-editor-rico" [style.display]="modoHtml() ? 'none' : ''"></div>
     </div>
   `,
 })
@@ -68,12 +90,16 @@ export class EditorRicoComponent implements AfterViewInit, OnDestroy {
   readonly html = model('');
   readonly somenteLeitura = input(false);
   readonly rotulo = input('Editor de conteúdo formatado');
+  /** Habilita headings H2/H3 e botão de edição do HTML fonte (uso em wiki e artigos longos). */
+  readonly modoDocumento = input(false);
   /** Mantém a formatação ao colar (negrito, listas, tabelas e links do que foi copiado); padrão: só texto puro. */
   readonly colarFormatado = input(false);
   /** Emite quando o usuário cola uma imagem (Ctrl+V / screenshot) no editor — o pai decide o que fazer com o arquivo. */
   readonly imagemColada = output<File>();
   protected readonly coresTexto = CORES_TEXTO;
   protected readonly coresRealce = CORES_REALCE;
+  protected readonly modoHtml = signal(false);
+  protected htmlBruto = '';
 
   private readonly superficie = viewChild.required<ElementRef<HTMLElement>>('superficie');
   private editor?: Editor;
@@ -93,10 +119,14 @@ export class EditorRicoComponent implements AfterViewInit, OnDestroy {
       content: this.html() || '<p></p>',
       editable: !this.somenteLeitura(),
       extensions: [
-        StarterKit.configure({ link: false, underline: false, heading: false, code: false, codeBlock: false, horizontalRule: false }),
+        StarterKit.configure({
+          link: false, underline: false, code: false, codeBlock: false, horizontalRule: false,
+          // Headings: habilitados no modoDocumento (H2/H3) ou desativados nos outros usos
+          heading: this.modoDocumento() ? { levels: [2, 3] } : false,
+        }),
         Underline,
         TextStyleKit,
-        TextAlign.configure({ types: ['paragraph'] }),
+        TextAlign.configure({ types: this.modoDocumento() ? ['heading', 'paragraph'] : ['paragraph'] }),
         Link.configure({ openOnClick: false, autolink: false, defaultProtocol: 'https' }),
         Highlight.configure({ multicolor: true }),
         TableKit.configure({ table: { resizable: true } }),
@@ -142,8 +172,28 @@ export class EditorRicoComponent implements AfterViewInit, OnDestroy {
     this.editor?.commands.focus('end');
   }
 
-  protected ativo(nome: string): boolean {
-    return this.editor?.isActive(nome) ?? false;
+  protected ativo(nome: string, attrs?: Record<string, unknown>): boolean {
+    return this.editor?.isActive(nome, attrs) ?? false;
+  }
+
+  protected heading(level: 2 | 3): void {
+    this.editor?.chain().focus().toggleHeading({ level }).run();
+  }
+
+  /** Alterna entre o editor visual e a textarea de HTML bruto. */
+  protected alternarModoHtml(): void {
+    if (!this.modoHtml()) {
+      // Entrando no modo HTML: copia o HTML atual para a textarea
+      this.htmlBruto = this.editor?.getHTML() ?? '';
+    }
+    this.modoHtml.update(v => !v);
+  }
+
+  /** Aplica o HTML digitado na textarea de volta ao editor (chamado ao sair da textarea via blur). */
+  protected aplicarHtmlBruto(): void {
+    if (this.htmlBruto && this.editor) {
+      this.editor.commands.setContent(this.htmlBruto, { emitUpdate: true });
+    }
   }
 
   protected alinhado(valor: string): boolean {

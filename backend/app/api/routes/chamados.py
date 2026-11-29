@@ -23,7 +23,7 @@ from app.api.dependencias import obter_usuario_atual
 from app.api.respostas import CONFLITO, INVALIDO, VALIDACAO, resposta_nao_encontrado
 from app.core.banco import agora_utc, obter_sessao
 from app.core.erros import ErroApi
-from app.models.chamados import STATUS_PENDENTE, STATUS_SOLUCIONADO, ArtigoConhecimento, ArtigoServico, Chamado, MarcadorChamados, ServicoChamados, SlaChamados, SubstatusChamados, VinculoMarcadorChamado
+from app.models.chamados import STATUS_PENDENTE, STATUS_SOLUCIONADO, Chamado, MarcadorChamados, ServicoChamados, SlaChamados, SubstatusChamados, VinculoMarcadorChamado
 from app.models.patrimonio import Bem, ItemMovimentacao, Localizacao, Movimentacao
 from app.models.setor import Setor
 from app.models.usuario import Usuario
@@ -38,7 +38,6 @@ from app.schemas.chamados import (
     NovaResposta, NovaSolucao, OrdemChamados, PapeisChamados, PrazoSla, SetorResumo, SlaLeitura,
     CategoriaItilLeitura, CategoriaItilResumo, Classificacao, GravacaoCategoriaItil,
     BemVinculadoResumo, VincularBem, ProblemaResumo,
-    GravacaoArtigo, ArtigoResumo, ArtigoLeitura,
 )
 from app.schemas.comum import RespostaErro
 from app.services import servico_anexos
@@ -864,135 +863,6 @@ def saude(_: Usuario = Depends(administrador), sessao: Session = Depends(obter_s
     return SaudeChamados(tarefas=[TarefaSaude(**t) for t in s.tarefas], email_parados=s.email_parados, email_falhas_24h=s.email_falhas_24h,
                          email_mais_antigo=s.email_mais_antigo, ultimo_erro_email=s.ultimo_erro_email, problemas=s.problemas)
 
-
-# ---------------------------------------------------------------------------------------------
-# Base de Conhecimento
-# ---------------------------------------------------------------------------------------------
-
-@roteador.get("/conhecimento/buscar", response_model=list[ArtigoResumo],
-              summary="Busca artigos da Base de Conhecimento",
-              description="Full-text search em português. Solicitantes veem só artigos públicos; analistas veem todos.")
-def buscar_artigos(
-    q: str = Query(min_length=1, max_length=300),
-    servico_id: uuid.UUID | None = Query(default=None),
-    limite: int = Query(default=5, ge=1, le=20),
-    ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario),
-    sessao: Session = Depends(obter_sessao),
-) -> list[ArtigoResumo]:
-    usuario, p = ctx
-    # Monta a expressão de full-text search em português
-    q_ts = func.plainto_tsquery("portuguese", q)
-    vetor = func.to_tsvector("portuguese", ArtigoConhecimento.titulo + " " + func.coalesce(ArtigoConhecimento.corpo, ""))
-    consulta = sessao.query(ArtigoConhecimento).filter(
-        ArtigoConhecimento.ativo.is_(True),
-        vetor.op("@@")(q_ts),
-    )
-    if not (p.atender or p.administrar):
-        # Solicitante só vê artigos públicos
-        consulta = consulta.filter(ArtigoConhecimento.visibilidade == "publica")
-    if servico_id:
-        consulta = consulta.join(ArtigoServico, ArtigoServico.artigo_id == ArtigoConhecimento.id).filter(
-            ArtigoServico.servico_id == servico_id
-        )
-    artigos = consulta.order_by(func.ts_rank(vetor, q_ts).desc()).limit(limite).all()
-    return [ArtigoResumo.from_model(a) for a in artigos]
-
-
-@roteador.get("/conhecimento/{artigo_id}", response_model=ArtigoLeitura,
-              summary="Detalhe de artigo da Base de Conhecimento")
-def detalhe_artigo(
-    artigo_id: uuid.UUID,
-    ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario),
-    sessao: Session = Depends(obter_sessao),
-) -> ArtigoLeitura:
-    artigo = sessao.get(ArtigoConhecimento, artigo_id)
-    if not artigo or not artigo.ativo:
-        raise ErroApi(404, "Artigo não encontrado", "nao_encontrado")
-    if artigo.visibilidade == "interna":
-        _, p = ctx
-        if not (p.atender or p.administrar):
-            raise ErroApi(403, "Este artigo é interno e só pode ser visto por analistas.", "acesso_negado")
-    # Incrementa o contador de visualizações
-    artigo.visualizacoes += 1
-    sessao.commit()
-    sessao.refresh(artigo)
-    return ArtigoLeitura.from_model(artigo)
-
-
-@roteador.get("/parametros/conhecimento", response_model=list[ArtigoLeitura],
-              summary="Lista todos os artigos (admin)")
-def listar_artigos(
-    _: Usuario = Depends(administrador),
-    sessao: Session = Depends(obter_sessao),
-) -> list[ArtigoLeitura]:
-    artigos = sessao.query(ArtigoConhecimento).order_by(ArtigoConhecimento.criado_em.desc()).all()
-    return [ArtigoLeitura.from_model(a) for a in artigos]
-
-
-@roteador.post("/parametros/conhecimento", response_model=ArtigoLeitura, status_code=201,
-               summary="Cria artigo na Base de Conhecimento")
-def criar_artigo(
-    corpo: GravacaoArtigo,
-    ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario),
-    sessao: Session = Depends(obter_sessao),
-) -> ArtigoLeitura:
-    usuario, p = ctx
-    if not (p.atender or p.administrar):
-        raise ErroApi(403, "Só quem atende pode publicar artigos.", "acesso_negado")
-    artigo = ArtigoConhecimento(
-        titulo=corpo.titulo, corpo=corpo.corpo, tags=corpo.tags,
-        visibilidade=corpo.visibilidade, publicado_por_id=usuario.id,
-        chamado_origem_numero=corpo.chamado_origem_numero,
-    )
-    sessao.add(artigo)
-    sessao.flush()
-    for sid in corpo.servico_ids:
-        sessao.add(ArtigoServico(artigo_id=artigo.id, servico_id=sid))
-    sessao.commit()
-    sessao.refresh(artigo)
-    return ArtigoLeitura.from_model(artigo)
-
-
-@roteador.put("/parametros/conhecimento/{artigo_id}", response_model=ArtigoLeitura,
-              summary="Edita artigo da Base de Conhecimento")
-def editar_artigo(
-    artigo_id: uuid.UUID,
-    corpo: GravacaoArtigo,
-    ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario),
-    sessao: Session = Depends(obter_sessao),
-) -> ArtigoLeitura:
-    _, p = ctx
-    if not (p.atender or p.administrar):
-        raise ErroApi(403, "Só quem atende pode editar artigos.", "acesso_negado")
-    artigo = sessao.get(ArtigoConhecimento, artigo_id)
-    if not artigo:
-        raise ErroApi(404, "Artigo não encontrado", "nao_encontrado")
-    artigo.titulo = corpo.titulo
-    artigo.corpo = corpo.corpo
-    artigo.tags = corpo.tags
-    artigo.visibilidade = corpo.visibilidade
-    # Atualiza serviços vinculados
-    sessao.query(ArtigoServico).filter(ArtigoServico.artigo_id == artigo_id).delete()
-    for sid in corpo.servico_ids:
-        sessao.add(ArtigoServico(artigo_id=artigo.id, servico_id=sid))
-    sessao.commit()
-    sessao.refresh(artigo)
-    return ArtigoLeitura.from_model(artigo)
-
-
-@roteador.delete("/parametros/conhecimento/{artigo_id}", status_code=204,
-                 summary="Arquiva (soft-delete) artigo da Base de Conhecimento")
-def arquivar_artigo(
-    artigo_id: uuid.UUID,
-    _: Usuario = Depends(administrador),
-    sessao: Session = Depends(obter_sessao),
-) -> None:
-    artigo = sessao.get(ArtigoConhecimento, artigo_id)
-    if not artigo:
-        raise ErroApi(404, "Artigo não encontrado", "nao_encontrado")
-    artigo.ativo = False
-    sessao.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ---------------------------------------------------------------------------------------------

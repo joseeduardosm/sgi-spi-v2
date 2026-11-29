@@ -1,5 +1,6 @@
 // Criado por José Eduardo Santana Martins
-// Admin da Wiki: criação e edição de livros (apenas para quem tem CONTROLE_TOTAL no recurso wiki).
+// Admin da Wiki: criação, edição e arquivamento de livros.
+// Acesso restrito a quem tem CONTROLE_TOTAL no recurso wiki (ou superusuário).
 
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -7,11 +8,14 @@ import { RouterLink } from '@angular/router';
 
 import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto.component';
 import { DialogosService } from '../../shared/servicos/dialogos.service';
-import { GravacaoLivro, LivroResumo } from './wiki.models';
+import { GravacaoLivro, LivroResumo, SetorSimples } from './wiki.models';
 import { WikiApiService } from './wiki-api.service';
 
+// Ícones disponíveis no picker
+const ICONES_DISPONIVEIS = ['📖', '📚', '🖥️', '🔧', '📋', '🗂️', '🏢', '👥', '🔗', '📊', '📝', '🌐'];
+
 const LIVRO_VAZIO = (): GravacaoLivro => ({
-  titulo: '', descricao: null, setor_id: null, visibilidade_padrao: 'setor', ordem: 0,
+  titulo: '', descricao: null, setor_id: null, visibilidade_padrao: 'publica', icone: '📖', ordem: 0,
 });
 
 @Component({
@@ -39,6 +43,7 @@ const LIVRO_VAZIO = (): GravacaoLivro => ({
         <table class="tabela-dados">
           <thead>
             <tr>
+              <th>Ícone</th>
               <th>Título</th>
               <th>Setor</th>
               <th>Visibilidade</th>
@@ -50,6 +55,7 @@ const LIVRO_VAZIO = (): GravacaoLivro => ({
           <tbody>
             @for (livro of livros(); track livro.id) {
               <tr>
+                <td style="font-size:1.3rem;text-align:center;">{{ livro.icone }}</td>
                 <td>{{ livro.titulo }}</td>
                 <td>{{ livro.setor_nome ?? '—' }}</td>
                 <td>
@@ -61,6 +67,7 @@ const LIVRO_VAZIO = (): GravacaoLivro => ({
                 <td>{{ livro.ordem }}</td>
                 <td class="acoes-coluna">
                   <button type="button" class="botao acao-terciaria" (click)="abrirFormulario(livro)">Editar</button>
+                  <button type="button" class="botao acao-perigo-terciaria" (click)="confirmarArquivar(livro)">Arquivar</button>
                 </td>
               </tr>
             }
@@ -68,21 +75,47 @@ const LIVRO_VAZIO = (): GravacaoLivro => ({
         </table>
       }
 
-      <!-- Formulário de criação/edição em modal inline -->
+      <!-- Formulário em modal inline -->
       @if (formularioAberto()) {
         <div class="modal-fundo" (click)="fecharFormulario()"></div>
         <div class="modal-caixa">
           <h2 class="modal-titulo">{{ editandoId() ? 'Editar livro' : 'Novo livro' }}</h2>
           <form class="formulario" (ngSubmit)="salvarLivro()">
+
+            <div class="campo-formulario">
+              <label>Ícone</label>
+              <div class="wiki-icone-picker">
+                @for (ic of icones; track ic) {
+                  <button type="button"
+                          class="wiki-icone-opcao"
+                          [class.selecionado]="form.icone === ic"
+                          (click)="form.icone = ic">
+                    {{ ic }}
+                  </button>
+                }
+              </div>
+            </div>
+
             <div class="campo-formulario">
               <label for="livro-titulo">Título *</label>
               <input id="livro-titulo" type="text" [(ngModel)]="form.titulo" name="titulo" required maxlength="200" />
             </div>
+
             <div class="campo-formulario">
               <label for="livro-desc">Descrição</label>
-              <textarea id="livro-desc" [(ngModel)]="form.descricao" name="descricao" rows="3"></textarea>
+              <textarea id="livro-desc" [(ngModel)]="form.descricao" name="descricao" rows="2"></textarea>
             </div>
+
             <div class="linha-formulario">
+              <div class="campo-formulario">
+                <label for="livro-setor">Setor</label>
+                <select id="livro-setor" [(ngModel)]="form.setor_id" name="setor_id">
+                  <option [ngValue]="null">— Nenhum (livro transversal) —</option>
+                  @for (s of setores(); track s.id) {
+                    <option [ngValue]="s.id">{{ s.nome }}</option>
+                  }
+                </select>
+              </div>
               <div class="campo-formulario">
                 <label for="livro-vis">Visibilidade padrão</label>
                 <select id="livro-vis" [(ngModel)]="form.visibilidade_padrao" name="visibilidade_padrao">
@@ -93,9 +126,10 @@ const LIVRO_VAZIO = (): GravacaoLivro => ({
               </div>
               <div class="campo-formulario">
                 <label for="livro-ordem">Ordem</label>
-                <input id="livro-ordem" type="number" [(ngModel)]="form.ordem" name="ordem" min="0" />
+                <input id="livro-ordem" type="number" [(ngModel)]="form.ordem" name="ordem" min="0" style="width:80px" />
               </div>
             </div>
+
             <div class="acoes-formulario">
               <button type="submit" class="botao acao-primaria" [disabled]="salvando()">
                 {{ salvando() ? 'Salvando…' : 'Salvar' }}
@@ -112,15 +146,18 @@ export class WikiAdminComponent implements OnInit {
   private readonly api = inject(WikiApiService);
   private readonly dialogos = inject(DialogosService);
 
+  protected readonly icones = ICONES_DISPONIVEIS;
   protected readonly carregando = signal(true);
   protected readonly salvando = signal(false);
   protected readonly livros = signal<LivroResumo[]>([]);
+  protected readonly setores = signal<{ id: number; nome: string }[]>([]);
   protected readonly formularioAberto = signal(false);
   protected readonly editandoId = signal<string | null>(null);
   protected form: GravacaoLivro = LIVRO_VAZIO();
 
   ngOnInit(): void {
     this.carregarLivros();
+    this.api.setoresAtivos().subscribe({ next: (s) => this.setores.set(s) });
   }
 
   private carregarLivros(): void {
@@ -138,6 +175,7 @@ export class WikiAdminComponent implements OnInit {
         descricao: livro.descricao,
         setor_id: livro.setor_id,
         visibilidade_padrao: livro.visibilidade_padrao,
+        icone: livro.icone,
         ordem: livro.ordem,
       };
     } else {
@@ -147,9 +185,7 @@ export class WikiAdminComponent implements OnInit {
     this.formularioAberto.set(true);
   }
 
-  protected fecharFormulario(): void {
-    this.formularioAberto.set(false);
-  }
+  protected fecharFormulario(): void { this.formularioAberto.set(false); }
 
   protected salvarLivro(): void {
     if (!this.form.titulo.trim()) return;
@@ -159,6 +195,18 @@ export class WikiAdminComponent implements OnInit {
     req.subscribe({
       next: () => { this.fecharFormulario(); this.salvando.set(false); this.carregarLivros(); },
       error: (e) => { this.dialogos.mostrarErro(e, 'Erro ao salvar o livro'); this.salvando.set(false); },
+    });
+  }
+
+  protected async confirmarArquivar(livro: LivroResumo): Promise<void> {
+    const ok = await this.dialogos.confirmar({
+      titulo: 'Arquivar livro',
+      mensagem: `Deseja arquivar "${livro.titulo}"? Os artigos não serão excluídos, mas o livro deixará de aparecer.`,
+    });
+    if (!ok) return;
+    this.api.arquivarLivro(livro.id).subscribe({
+      next: () => this.carregarLivros(),
+      error: (e) => this.dialogos.mostrarErro(e, 'Erro ao arquivar o livro'),
     });
   }
 }

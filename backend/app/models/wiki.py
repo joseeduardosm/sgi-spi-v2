@@ -45,6 +45,7 @@ class WikiLivro(Base):
     # Padrão de visibilidade herdado pelos artigos: 'publica' | 'setor' | 'interna'
     visibilidade_padrao: Mapped[str] = mapped_column(String(20), nullable=False, default="setor", server_default="'setor'")
     criado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True)
+    icone: Mapped[str] = mapped_column(String(10), nullable=False, default="📖", server_default="'📖'")
     ativo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     ordem: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)

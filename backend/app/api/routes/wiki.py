@@ -4,13 +4,15 @@ ARQUIVO: wiki.py
 AUTOR: José Eduardo Santana Martins
 
 FINALIDADE:
-Rotas da API do módulo Wiki (/api/wiki): busca full-text, CRUD de artigos e
-livros, histórico de revisões.
+Rotas da API do módulo Wiki (/api/wiki): dashboard, busca full-text, CRUD de
+artigos e livros, histórico de revisões.
 
 RESUMO TÉCNICO:
+- GET /painel: estatísticas agregadas para o dashboard
 - GET /buscar: FTS português filtrado por visibilidade do usuário
+- GET /artigos/recentes: últimos artigos publicados visíveis ao usuário
 - GET/POST/PUT/DELETE /artigos e /artigos/{id}/revisoes
-- GET/POST/PUT /livros e /livros/{id}
+- GET/POST/PUT/DELETE /livros e /livros/{id}
 - Leitura increments visualizacoes do artigo
 - Cada PUT /artigos/{id} gera uma WikiRevisao (snapshot antes da edição)
 
@@ -43,6 +45,7 @@ from app.schemas.wiki import (
     GravacaoLivro,
     LivroLeitura,
     LivroResumo,
+    PainelWiki,
     RevisaoLeitura,
 )
 from app.services.wiki import acesso as acl
@@ -77,17 +80,32 @@ def admin_wiki(ctx: tuple[Usuario, acl.Papeis] = Depends(ctx_wiki)) -> Usuario:
     return usuario
 
 
+# ─── Dashboard ───────────────────────────────────────────────────────────────
+
+@roteador.get("/painel", response_model=PainelWiki)
+def painel_wiki(
+    ctx: tuple[Usuario, acl.Papeis] = Depends(ctx_wiki),
+    sessao: Session = Depends(obter_sessao),
+) -> PainelWiki:
+    """Estatísticas agregadas para o dashboard da Wiki."""
+    usuario, p = ctx
+    dados = servico.painel(sessao, p)
+    return PainelWiki(**dados, pode_administrar=p.administrar)
+
+
 # ─── Busca ───────────────────────────────────────────────────────────────────
 
 @roteador.get("/buscar", response_model=list[ArtigoResumo])
 def buscar(
-    q: str = Query("", min_length=1),
+    q: str = Query(""),
     livro_id: uuid.UUID | None = None,
     limite: int = Query(10, le=50),
     ctx: tuple[Usuario, acl.Papeis] = Depends(ctx_wiki),
     sessao: Session = Depends(obter_sessao),
 ) -> list[ArtigoResumo]:
     """Busca full-text nos artigos visíveis ao usuário (português, ranqueado por ts_rank)."""
+    if not q.strip():
+        return []
     usuario, p = ctx
     artigos = servico.buscar(sessao, usuario, p, q, livro_id=livro_id, limite=limite)
     return [ArtigoResumo.from_model(a) for a in artigos]
@@ -99,6 +117,19 @@ def buscar(
 def artigo_novo_placeholder() -> None:
     """Rota estática para evitar conflito com /{artigo_id}."""
     return None
+
+
+@roteador.get("/artigos/recentes", response_model=list[ArtigoResumo])
+def artigos_recentes(
+    limite: int = Query(8, le=20),
+    ctx: tuple[Usuario, acl.Papeis] = Depends(ctx_wiki),
+    sessao: Session = Depends(obter_sessao),
+) -> list[ArtigoResumo]:
+    """Últimos N artigos publicados visíveis ao usuário, para a seção 'Últimas atualizações'."""
+    usuario, p = ctx
+    setores = acl.setores_do_usuario(sessao, usuario)
+    artigos = servico.artigos_recentes(sessao, usuario, p, setores, limite)
+    return [ArtigoResumo.from_model(a) for a in artigos]
 
 
 @roteador.get("/artigos/{artigo_id}", response_model=ArtigoLeitura)
@@ -116,9 +147,17 @@ def artigo_detalhe(
     # Verifica visibilidade
     setores = acl.setores_do_usuario(sessao, usuario)
     visivel_publica = artigo.visibilidade == "publica"
-    visivel_setor = artigo.visibilidade == "setor" and artigo.livro and artigo.livro.setor_id in setores
+    visivel_setor = (
+        artigo.visibilidade == "setor"
+        and artigo.livro is not None
+        and artigo.livro.setor_id in setores
+    )
+    # "setor" sem livro associado: visível a quem pode editar (artigo órfão)
+    visivel_setor_sem_livro = artigo.visibilidade == "setor" and artigo.livro_id is None and p.editar
     visivel_interna = artigo.visibilidade == "interna" and p.editar
-    if not (visivel_publica or visivel_setor or visivel_interna or usuario.superusuario):
+    # O próprio criador sempre pode ler seu artigo
+    visivel_criador = artigo.criado_por_id == usuario.id
+    if not (visivel_publica or visivel_setor or visivel_setor_sem_livro or visivel_interna or visivel_criador or usuario.superusuario):
         raise ErroApi(status.HTTP_403_FORBIDDEN, "sem_acesso", "Sem permissão para ver este artigo.")
 
     artigo.visualizacoes += 1
@@ -136,7 +175,6 @@ def criar_artigo(
     """Cria um artigo e registra a revisão 1."""
     usuario, _ = ctx
 
-    # Valida livro se informado
     if corpo.livro_id:
         livro = sessao.get(WikiLivro, corpo.livro_id)
         if not livro or not livro.ativo:
@@ -157,9 +195,8 @@ def criar_artigo(
         versao_atual=1,
     )
     sessao.add(artigo)
-    sessao.flush()  # gera o id antes de criar a revisão
+    sessao.flush()
 
-    # Revisão 1 — estado inicial
     revisao = WikiRevisao(
         id=uuid.uuid4(),
         artigo_id=artigo.id,
@@ -192,7 +229,6 @@ def editar_artigo(
         if not livro or not livro.ativo:
             raise ErroApi(**resposta_nao_encontrado("livro"))
 
-    # Salva snapshot antes de editar
     servico.criar_revisao(sessao, artigo, usuario)
 
     artigo.livro_id = corpo.livro_id
@@ -256,7 +292,6 @@ def listar_livros(
         .order_by(WikiLivro.ordem, WikiLivro.titulo)
     ).all()
 
-    # Conta artigos publicados por livro
     contagens = dict(sessao.execute(
         select(WikiArtigo.livro_id, func.count(WikiArtigo.id))
         .where(WikiArtigo.ativo.is_(True), WikiArtigo.status == "publicado")
@@ -289,18 +324,18 @@ def detalhe_livro(
     ).all()
 
     contagem = len(artigos)
-    resultado = LivroLeitura(
+    return LivroLeitura(
         id=livro.id,
         titulo=livro.titulo,
         descricao=livro.descricao,
         setor_id=livro.setor_id,
         visibilidade_padrao=livro.visibilidade_padrao,
+        icone=livro.icone,
         ordem=livro.ordem,
         total_artigos=contagem,
         setor_nome=livro.setor.nome if livro.setor else None,
         artigos=[ArtigoResumo.from_model(a) for a in artigos],
     )
-    return resultado
 
 
 @roteador.post("/livros", response_model=LivroResumo, status_code=status.HTTP_201_CREATED)
@@ -316,6 +351,7 @@ def criar_livro(
         descricao=corpo.descricao,
         setor_id=corpo.setor_id,
         visibilidade_padrao=corpo.visibilidade_padrao,
+        icone=corpo.icone,
         ordem=corpo.ordem,
     )
     sessao.add(livro)
@@ -340,6 +376,7 @@ def editar_livro(
     livro.descricao = corpo.descricao
     livro.setor_id = corpo.setor_id
     livro.visibilidade_padrao = corpo.visibilidade_padrao
+    livro.icone = corpo.icone
     livro.ordem = corpo.ordem
 
     sessao.commit()
@@ -350,3 +387,18 @@ def editar_livro(
         .where(WikiArtigo.livro_id == livro_id, WikiArtigo.ativo.is_(True))
     ) or 0
     return LivroResumo.from_model(livro, total_artigos=contagem)
+
+
+@roteador.delete("/livros/{livro_id}", status_code=status.HTTP_204_NO_CONTENT)
+def arquivar_livro(
+    livro_id: uuid.UUID,
+    _: Usuario = Depends(admin_wiki),
+    sessao: Session = Depends(obter_sessao),
+) -> Response:
+    """Arquiva (soft delete) um livro. Apenas admins."""
+    livro = sessao.get(WikiLivro, livro_id)
+    if not livro or not livro.ativo:
+        raise ErroApi(**resposta_nao_encontrado("livro"))
+    livro.ativo = False
+    sessao.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -1,6 +1,19 @@
 // Criado por José Eduardo Santana Martins
 // Interfaces TypeScript para o módulo Wiki (Base de Conhecimento interna)
 
+// ── Painel ────────────────────────────────────────────────────────────────────
+
+export interface PainelWiki {
+  total_livros: number;
+  total_artigos: number;
+  atualizados_30d: number;
+  pode_administrar: boolean;
+}
+
+// ── Setores (seletor no admin de livros) ─────────────────────────────────────
+
+export interface SetorSimples { id: number; nome: string; }
+
 // ── Livro ─────────────────────────────────────────────────────────────────────
 
 export interface LivroResumo {
@@ -10,6 +23,7 @@ export interface LivroResumo {
   setor_id: number | null;
   setor_nome: string | null;
   visibilidade_padrao: 'publica' | 'setor' | 'interna';
+  icone: string;
   ordem: number;
   total_artigos: number;
 }
@@ -23,6 +37,7 @@ export interface GravacaoLivro {
   descricao: string | null;
   setor_id: number | null;
   visibilidade_padrao: 'publica' | 'setor' | 'interna';
+  icone: string;
   ordem: number;
 }
 
@@ -38,6 +53,7 @@ export interface ArtigoResumo {
   livro_id: string | null;
   livro_titulo: string | null;
   visualizacoes: number;
+  eh_novo: boolean;
   criado_em: string;
   atualizado_em: string;
 }

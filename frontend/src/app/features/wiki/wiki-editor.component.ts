@@ -1,5 +1,6 @@
 // Criado por José Eduardo Santana Martins
-// Editor de artigos da Wiki: cria ou edita um artigo com editor rico, tags, visibilidade e seleção de livro.
+// Editor de artigos da Wiki: layout tipo BookStack — barra de ações no topo, título em destaque,
+// editor principal à esquerda e painel de metadados (livro, visibilidade, tags) à direita.
 
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -15,85 +16,124 @@ import { WikiApiService } from './wiki-api.service';
   selector: 'app-wiki-editor',
   imports: [FormsModule, RouterLink, EditorRicoComponent, EsqueletoComponent],
   template: `
-    <div class="pagina-conteudo">
-      <div class="pagina-cabecalho">
-        <div>
+    @if (carregando()) {
+      <div class="pagina-conteudo"><app-esqueleto [linhas]="8" /></div>
+    } @else {
+      <form class="wiki-editor-layout" (ngSubmit)="salvar()">
+
+        <!-- ── Barra superior ─────────────────────────────────── -->
+        <div class="wiki-editor-barra">
           <nav class="wiki-breadcrumb">
             <a routerLink="/wiki">Wiki</a>
+            @if (artigo()?.livro_id) {
+              <span> / </span>
+              <a [routerLink]="['/wiki', artigo()!.livro_id]">{{ artigo()!.livro_titulo ?? 'Livro' }}</a>
+            } @else if (livroId) {
+              <span> / </span>
+              <a [routerLink]="['/wiki', livroId]">{{ livroNome }}</a>
+            }
             <span> / </span>
-            <span>{{ artigo() ? 'Editar artigo' : 'Novo artigo' }}</span>
+            <span>{{ artigo() ? 'Editar' : 'Novo artigo' }}</span>
           </nav>
-          <h1 class="pagina-titulo">{{ artigo() ? 'Editar artigo' : 'Novo artigo' }}</h1>
+          <div class="wiki-editor-barra-acoes">
+            <a routerLink="/wiki" class="botao acao-terciaria">Cancelar</a>
+            <button type="submit" class="botao acao-primaria" [disabled]="salvando()">
+              {{ salvando() ? 'Salvando…' : (artigo() ? 'Salvar alterações' : 'Criar artigo') }}
+            </button>
+          </div>
         </div>
-      </div>
 
-      @if (carregando()) {
-        <app-esqueleto [linhas]="6" />
-      } @else {
-        <form class="formulario" (ngSubmit)="salvar()">
-          <div class="campo-formulario">
-            <label for="titulo">Título *</label>
-            <input id="titulo" type="text" [(ngModel)]="titulo" name="titulo" required maxlength="300" placeholder="Título do artigo" />
+        <!-- ── Título em destaque ─────────────────────────────── -->
+        <div class="wiki-editor-titulo-bloco">
+          <input
+            class="wiki-editor-titulo-input"
+            type="text"
+            [(ngModel)]="titulo"
+            name="titulo"
+            required
+            maxlength="300"
+            placeholder="Título do artigo"
+            autocomplete="off"
+          />
+        </div>
+
+        <!-- ── Corpo + Sidebar ───────────────────────────────── -->
+        <div class="wiki-editor-corpo-grid">
+
+          <!-- Editor principal -->
+          <div class="wiki-editor-principal">
+            @defer (on idle) {
+              <app-editor-rico [(html)]="corpo" [modoDocumento]="true" rotulo="Conteúdo do artigo" />
+            } @placeholder {
+              <div style="height:400px;border:1px solid var(--spi-borda,#dee2e6);border-radius:.4rem;"></div>
+            }
           </div>
 
-          <div class="campo-formulario">
-            <label for="livro">Livro</label>
-            <select id="livro" [(ngModel)]="livroId" name="livro">
-              <option value="">— Sem livro —</option>
-              @for (l of livros(); track l.id) {
-                <option [value]="l.id">{{ l.titulo }}{{ l.setor_nome ? ' (' + l.setor_nome + ')' : '' }}</option>
-              }
-            </select>
-          </div>
+          <!-- Sidebar de metadados -->
+          <aside class="wiki-editor-sidebar">
 
-          <div class="linha-formulario">
-            <div class="campo-formulario">
-              <label for="visibilidade">Visibilidade</label>
-              <select id="visibilidade" [(ngModel)]="visibilidade" name="visibilidade">
-                <option value="publica">Pública</option>
-                <option value="setor">Restrita ao setor</option>
-                <option value="interna">Interna (só analistas)</option>
+            <div class="wiki-sidebar-secao">
+              <span class="wiki-sidebar-label">Livro</span>
+              <select [(ngModel)]="livroId" name="livro" class="wiki-sidebar-select">
+                <option value="">— Sem livro —</option>
+                @for (l of livros(); track l.id) {
+                  <option [value]="l.id">{{ l.titulo }}{{ l.setor_nome ? ' (' + l.setor_nome + ')' : '' }}</option>
+                }
               </select>
             </div>
 
-            <div class="campo-formulario">
-              <label for="status">Status</label>
-              <select id="status" [(ngModel)]="status" name="status">
+            <div class="wiki-sidebar-secao">
+              <span class="wiki-sidebar-label">Visibilidade</span>
+              <div class="wiki-sidebar-opcoes">
+                <label class="wiki-sidebar-radio" [class.ativa]="visibilidade === 'publica'">
+                  <input type="radio" name="vis" value="publica" [(ngModel)]="visibilidade" />
+                  <span class="wiki-sidebar-radio-icone">🌐</span>
+                  <span>Pública</span>
+                </label>
+                <label class="wiki-sidebar-radio" [class.ativa]="visibilidade === 'setor'">
+                  <input type="radio" name="vis" value="setor" [(ngModel)]="visibilidade" />
+                  <span class="wiki-sidebar-radio-icone">🏢</span>
+                  <span>Setor</span>
+                </label>
+                <label class="wiki-sidebar-radio" [class.ativa]="visibilidade === 'interna'">
+                  <input type="radio" name="vis" value="interna" [(ngModel)]="visibilidade" />
+                  <span class="wiki-sidebar-radio-icone">🔒</span>
+                  <span>Interna</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="wiki-sidebar-secao">
+              <span class="wiki-sidebar-label">Status</span>
+              <select [(ngModel)]="status" name="status" class="wiki-sidebar-select">
                 <option value="rascunho">Rascunho</option>
                 <option value="publicado">Publicado</option>
                 <option value="desatualizado">Desatualizado</option>
               </select>
             </div>
 
-            <div class="campo-formulario">
-              <label for="revisar_ate">Revisar até</label>
-              <input id="revisar_ate" type="date" [(ngModel)]="revisarAte" name="revisar_ate" />
+            <div class="wiki-sidebar-secao">
+              <span class="wiki-sidebar-label">Revisar até</span>
+              <input type="date" [(ngModel)]="revisarAte" name="revisar_ate" class="wiki-sidebar-input" />
             </div>
-          </div>
 
-          <div class="campo-formulario">
-            <label for="tags">Tags (separadas por vírgula)</label>
-            <input id="tags" type="text" [(ngModel)]="tagsTexto" name="tags" placeholder="vpn, impressora, senha" />
-          </div>
+            <div class="wiki-sidebar-secao">
+              <span class="wiki-sidebar-label">Tags</span>
+              <input
+                type="text"
+                [(ngModel)]="tagsTexto"
+                name="tags"
+                class="wiki-sidebar-input"
+                placeholder="vpn, impressora, senha"
+              />
+              <span class="wiki-sidebar-dica">Separadas por vírgula</span>
+            </div>
 
-          <div class="campo-formulario">
-            <label>Conteúdo *</label>
-            @defer (on idle) {
-              <app-editor-rico [(html)]="corpo" [modoDocumento]="true" rotulo="Corpo do artigo" />
-            } @placeholder {
-              <div class="esqueleto-editor" style="height:280px;"></div>
-            }
-          </div>
+          </aside>
+        </div>
 
-          <div class="acoes-formulario">
-            <button type="submit" class="botao acao-primaria" [disabled]="salvando()">
-              {{ salvando() ? 'Salvando…' : 'Salvar artigo' }}
-            </button>
-            <a routerLink="/wiki" class="botao acao-terciaria">Cancelar</a>
-          </div>
-        </form>
-      }
-    </div>
+      </form>
+    }
   `,
 })
 export class WikiEditorComponent implements OnInit {
@@ -109,23 +149,23 @@ export class WikiEditorComponent implements OnInit {
 
   protected titulo = '';
   protected livroId = '';
-  protected visibilidade: 'publica' | 'setor' | 'interna' = 'setor';
+  protected visibilidade: 'publica' | 'setor' | 'interna' = 'publica';
   protected status: 'rascunho' | 'publicado' | 'desatualizado' = 'publicado';
   protected tagsTexto = '';
   protected corpo = '';
   protected revisarAte = '';
 
+  protected get livroNome(): string {
+    return this.livros().find(x => x.id === this.livroId)?.titulo ?? 'Livro';
+  }
+
   ngOnInit(): void {
     const id = this.route.snapshot.paramMap.get('id');
     const livroIdParam = this.route.snapshot.paramMap.get('livro_id');
 
-    // Carrega livros para o seletor
-    this.api.listarLivros().subscribe({
-      next: (l) => this.livros.set(l),
-    });
+    this.api.listarLivros().subscribe({ next: (l) => this.livros.set(l) });
 
     if (id && id !== 'novo') {
-      // Modo edição
       this.api.artigoDetalhe(id).subscribe({
         next: (a) => {
           this.artigo.set(a);
@@ -141,15 +181,18 @@ export class WikiEditorComponent implements OnInit {
         error: () => this.carregando.set(false),
       });
     } else {
-      // Modo criação — pode ter livro_id na rota
       if (livroIdParam) this.livroId = livroIdParam;
       this.carregando.set(false);
     }
   }
 
   protected salvar(): void {
-    if (!this.titulo.trim() || !this.corpo.trim()) {
-      this.dialogos.mostrarErro(new Error('Preencha o título e o conteúdo do artigo.'), 'Campo obrigatório');
+    if (!this.titulo.trim()) {
+      this.dialogos.avisar('Campo obrigatório', 'Preencha o título do artigo.');
+      return;
+    }
+    if (!this.livroId) {
+      this.dialogos.avisar('Campo obrigatório', 'Selecione um livro para o artigo.');
       return;
     }
     this.salvando.set(true);
@@ -166,8 +209,9 @@ export class WikiEditorComponent implements OnInit {
       chamado_origem_numero: null,
     };
 
-    const id = this.artigo()?.id;
-    const req = id ? this.api.editarArtigo(id, dados) : this.api.criarArtigo(dados);
+    const req = this.artigo()?.id
+      ? this.api.editarArtigo(this.artigo()!.id, dados)
+      : this.api.criarArtigo(dados);
 
     req.subscribe({
       next: (a) => this.router.navigate(['/wiki/artigo', a.id]),

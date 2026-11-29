@@ -9,12 +9,7 @@ import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto
 import { ArtigoLeitura } from './wiki.models';
 import { WikiApiService } from './wiki-api.service';
 
-// Entrada do sumário lateral
-interface EntradaToc {
-  id: string;
-  texto: string;
-  nivel: 2 | 3;
-}
+interface EntradaToc { id: string; texto: string; nivel: 2 | 3; }
 
 @Component({
   selector: 'app-wiki-artigo',
@@ -23,6 +18,11 @@ interface EntradaToc {
     <div class="pagina-conteudo">
       @if (carregando()) {
         <app-esqueleto [linhas]="12" />
+      } @else if (semAcesso()) {
+        <div class="pagina-vazia">
+          <p class="texto-vazio">Você não tem permissão para ver este artigo.</p>
+          <a routerLink="/wiki" class="botao acao-terciaria">← Voltar à Wiki</a>
+        </div>
       } @else if (artigo()) {
         <!-- Cabeçalho -->
         <div class="wiki-artigo-cabecalho">
@@ -44,7 +44,6 @@ interface EntradaToc {
 
         <!-- Layout: TOC + conteúdo -->
         <div class="wiki-layout">
-          <!-- Sumário lateral (só se tiver headings) -->
           @if (toc().length > 0) {
             <aside class="wiki-toc">
               <p class="wiki-toc-titulo">Neste artigo</p>
@@ -58,7 +57,6 @@ interface EntradaToc {
             </aside>
           }
 
-          <!-- Corpo do artigo -->
           <article class="wiki-artigo-corpo">
             <h1>{{ artigo()!.titulo }}</h1>
 
@@ -77,14 +75,16 @@ interface EntradaToc {
               <span class="wiki-artigo-vis">{{ artigo()!.visualizacoes }} visualização{{ artigo()!.visualizacoes !== 1 ? 'ões' : '' }}</span>
             </div>
 
-            <!-- HTML do corpo renderizado -->
             <div #corpoEl [innerHTML]="artigo()!.corpo" class="wiki-artigo-html"></div>
 
-            <!-- Rodapé com metadados -->
             <footer class="wiki-artigo-rodape">
+              @if (artigo()!.criado_por_nome) {
+                <span>Criado por: <strong>{{ artigo()!.criado_por_nome }}</strong></span>
+              }
               @if (artigo()!.proprietario_nome) {
                 <span>Responsável: <strong>{{ artigo()!.proprietario_nome }}</strong></span>
               }
+              <span>Atualizado: {{ artigo()!.atualizado_em | date:'dd/MM/yyyy HH:mm' }}</span>
               @if (artigo()!.revisar_ate) {
                 <span [class]="revisar_vencido() ? 'wiki-revisar-alerta' : ''">
                   Revisar até: {{ artigo()!.revisar_ate | date:'dd/MM/yyyy' }}
@@ -97,7 +97,10 @@ interface EntradaToc {
           </article>
         </div>
       } @else {
-        <p class="texto-vazio">Artigo não encontrado.</p>
+        <div class="pagina-vazia">
+          <p class="texto-vazio">Artigo não encontrado.</p>
+          <a routerLink="/wiki" class="botao acao-terciaria">← Voltar à Wiki</a>
+        </div>
       }
     </div>
   `,
@@ -107,6 +110,7 @@ export class WikiArtigoComponent implements OnInit, AfterViewInit {
   private readonly route = inject(ActivatedRoute);
 
   protected readonly carregando = signal(true);
+  protected readonly semAcesso = signal(false);
   protected readonly artigo = signal<ArtigoLeitura | null>(null);
   protected readonly toc = signal<EntradaToc[]>([]);
 
@@ -116,12 +120,14 @@ export class WikiArtigoComponent implements OnInit, AfterViewInit {
     const id = this.route.snapshot.paramMap.get('id') ?? '';
     this.api.artigoDetalhe(id).subscribe({
       next: (a) => { this.artigo.set(a); this.carregando.set(false); },
-      error: () => this.carregando.set(false),
+      error: (e) => {
+        if (e.status === 403) this.semAcesso.set(true);
+        this.carregando.set(false);
+      },
     });
   }
 
   ngAfterViewInit(): void {
-    // Aguarda o Angular renderizar o [innerHTML] antes de construir o TOC
     queueMicrotask(() => this.construirToc());
   }
 
@@ -132,17 +138,13 @@ export class WikiArtigoComponent implements OnInit, AfterViewInit {
     };
   }
 
-  /** Varre os H2/H3 do corpo renderizado e monta o TOC com âncoras. */
   private construirToc(): void {
     const el = this.corpoEl?.nativeElement;
     if (!el) return;
-
     const headings = Array.from(el.querySelectorAll('h2, h3')) as HTMLElement[];
     const entradas: EntradaToc[] = headings.map((h, i) => {
-      // Gera um id único a partir do texto (slug simples)
       const id = h.id || `h-${i}-${h.textContent!.toLowerCase().replace(/[^a-z0-9]+/g, '-').substring(0, 40)}`;
       h.id = id;
-      // Adiciona âncora visível ao hover
       if (!h.querySelector('.wiki-ancora')) {
         const ancora = document.createElement('a');
         ancora.href = `#${id}`;

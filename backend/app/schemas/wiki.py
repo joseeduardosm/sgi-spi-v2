@@ -12,9 +12,10 @@ RESUMO TÉCNICO:
 - LivroResumo: listagem de livros (card na home)
 - LivroLeitura: detalhe do livro + artigos
 - GravacaoArtigo: criação/edição de artigo
-- ArtigoResumo: listagem e sugestões em chamados (sem corpo)
+- ArtigoResumo: listagem e sugestões em chamados (sem corpo); inclui eh_novo
 - ArtigoLeitura: artigo completo com metadados
 - RevisaoLeitura: snapshot de revisão para o histórico
+- PainelWiki: estatísticas do dashboard
 
 FINALIDADE DE NEGÓCIO:
 Suporta a Wiki interna que substitui o BookStack externo.
@@ -27,7 +28,7 @@ app/models/wiki.py.
 
 import re
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -35,6 +36,25 @@ from pydantic import BaseModel, ConfigDict, Field
 def _strip_html(html: str) -> str:
     """Remove tags HTML para gerar um trecho de texto puro (snippet de busca)."""
     return re.sub(r"<[^>]+>", " ", html or "").strip()
+
+
+def _eh_novo(criado_em: datetime, atualizado_em: datetime) -> bool:
+    """Artigo é 'novo' se nunca foi editado (criado_em ≈ atualizado_em, diff < 5 min)."""
+    if criado_em.tzinfo is None:
+        criado_em = criado_em.replace(tzinfo=timezone.utc)
+    if atualizado_em.tzinfo is None:
+        atualizado_em = atualizado_em.replace(tzinfo=timezone.utc)
+    return abs((atualizado_em - criado_em).total_seconds()) < 300
+
+
+# ─── Painel ──────────────────────────────────────────────────────────────────
+
+class PainelWiki(BaseModel):
+    """Estatísticas do dashboard da Wiki."""
+    total_livros: int
+    total_artigos: int
+    atualizados_30d: int
+    pode_administrar: bool
 
 
 # ─── Livro ───────────────────────────────────────────────────────────────────
@@ -45,6 +65,7 @@ class GravacaoLivro(BaseModel):
     descricao: str | None = None
     setor_id: int | None = None
     visibilidade_padrao: str = Field("setor", pattern="^(publica|setor|interna)$")
+    icone: str = Field("📖", max_length=10)
     ordem: int = 0
 
 
@@ -57,10 +78,9 @@ class LivroResumo(BaseModel):
     descricao: str | None
     setor_id: int | None
     visibilidade_padrao: str
+    icone: str
     ordem: int
     total_artigos: int = 0
-
-    # Nome do setor (opcional, injetado pela rota)
     setor_nome: str | None = None
 
     @classmethod
@@ -71,6 +91,7 @@ class LivroResumo(BaseModel):
             descricao=livro.descricao,
             setor_id=livro.setor_id,
             visibilidade_padrao=livro.visibilidade_padrao,
+            icone=livro.icone,
             ordem=livro.ordem,
             total_artigos=total_artigos,
             setor_nome=livro.setor.nome if livro.setor else None,
@@ -89,12 +110,11 @@ class GravacaoArtigo(BaseModel):
     livro_id: uuid.UUID | None = None
     titulo: str = Field(..., max_length=300)
     corpo: str
-    visibilidade: str = Field("setor", pattern="^(publica|setor|interna)$")
+    visibilidade: str = Field("publica", pattern="^(publica|setor|interna)$")
     status: str = Field("publicado", pattern="^(rascunho|publicado|desatualizado)$")
     tags: list[str] = []
     proprietario_id: int | None = None
     revisar_ate: date | None = None
-    # Preenchido ao publicar da tela de resolução de chamado
     chamado_origem_numero: int | None = None
 
 
@@ -111,6 +131,7 @@ class ArtigoResumo(BaseModel):
     livro_id: uuid.UUID | None
     livro_titulo: str | None = None
     visualizacoes: int
+    eh_novo: bool = True
     criado_em: datetime
     atualizado_em: datetime
 
@@ -126,6 +147,7 @@ class ArtigoResumo(BaseModel):
             livro_id=artigo.livro_id,
             livro_titulo=artigo.livro.titulo if artigo.livro else None,
             visualizacoes=artigo.visualizacoes,
+            eh_novo=_eh_novo(artigo.criado_em, artigo.atualizado_em),
             criado_em=artigo.criado_em,
             atualizado_em=artigo.atualizado_em,
         )
@@ -155,6 +177,7 @@ class ArtigoLeitura(ArtigoResumo):
             livro_id=artigo.livro_id,
             livro_titulo=artigo.livro.titulo if artigo.livro else None,
             visualizacoes=artigo.visualizacoes,
+            eh_novo=_eh_novo(artigo.criado_em, artigo.atualizado_em),
             versao_atual=artigo.versao_atual,
             revisar_ate=artigo.revisar_ate,
             chamado_origem_numero=artigo.chamado_origem_numero,

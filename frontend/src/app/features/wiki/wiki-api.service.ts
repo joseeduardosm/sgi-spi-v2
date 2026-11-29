@@ -13,7 +13,9 @@ import {
   GravacaoLivro,
   LivroLeitura,
   LivroResumo,
+  PainelWiki,
   RevisaoLeitura,
+  SetorSimples,
 } from './wiki.models';
 
 @Injectable({ providedIn: 'root' })
@@ -21,9 +23,21 @@ export class WikiApiService {
   private readonly http = inject(HttpClient);
   private readonly base = `${ambiente.urlApi}/wiki`;
 
+  // ── Dashboard ─────────────────────────────────────────────────────────────
+
+  painel(): Observable<PainelWiki> {
+    return this.http.get<PainelWiki>(`${this.base}/painel`);
+  }
+
+  artigosRecentes(limite = 8): Observable<ArtigoResumo[]> {
+    return this.http.get<ArtigoResumo[]>(`${this.base}/artigos/recentes`, {
+      params: new HttpParams().set('limite', limite),
+    });
+  }
+
   // ── Busca ─────────────────────────────────────────────────────────────────
 
-  /** Busca full-text nos artigos visíveis ao usuário. Usado também pelo novo-chamado. */
+  /** Busca full-text nos artigos visíveis ao usuário. Retorna [] para q vazio. */
   buscar(q: string, livroId?: string, limite = 10): Observable<ArtigoResumo[]> {
     let params = new HttpParams().set('q', q).set('limite', limite.toString());
     if (livroId) params = params.set('livro_id', livroId);
@@ -68,5 +82,15 @@ export class WikiApiService {
 
   editarLivro(id: string, dados: GravacaoLivro): Observable<LivroResumo> {
     return this.http.put<LivroResumo>(`${this.base}/livros/${id}`, dados);
+  }
+
+  arquivarLivro(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/livros/${id}`);
+  }
+
+  // ── Setores (para o seletor de setor no admin de livros) ──────────────────
+
+  setoresAtivos(): Observable<SetorSimples[]> {
+    return this.http.get<SetorSimples[]>(`${ambiente.urlApi}/chamados/setores`);
   }
 }

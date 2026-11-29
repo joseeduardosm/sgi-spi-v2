@@ -95,6 +95,15 @@ export class WikiApiService {
     return this.http.delete<void>(`${this.base}/livros/${id}`);
   }
 
+  // ── Imagens ───────────────────────────────────────────────────────────────
+
+  /** Envia um arquivo de imagem para o servidor e retorna a URL para inserção no editor. */
+  uploadImagem(arquivo: File): Observable<{ url: string }> {
+    const form = new FormData();
+    form.append('arquivo', arquivo, arquivo.name);
+    return this.http.post<{ url: string }>(`${this.base}/imagens`, form);
+  }
+
   // ── Setores (para o seletor de setor no admin de livros) ──────────────────
 
   setoresAtivos(): Observable<SetorSimples[]> {

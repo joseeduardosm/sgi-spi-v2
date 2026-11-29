@@ -2,7 +2,7 @@
 // Editor de artigos da Wiki: layout tipo BookStack — barra de ações no topo, título em destaque,
 // editor principal à esquerda e painel de metadados (livro, visibilidade, tags) à direita.
 
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, inject, OnInit, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
@@ -66,7 +66,8 @@ import { WikiApiService } from './wiki-api.service';
           <!-- Editor principal -->
           <div class="wiki-editor-principal">
             @defer (on idle) {
-              <app-editor-rico [(html)]="corpo" [modoDocumento]="true" rotulo="Conteúdo do artigo" />
+              <app-editor-rico #editorRef [(html)]="corpo" [modoDocumento]="true" rotulo="Conteúdo do artigo"
+                (imagemColada)="aoImagemColada($event)" />
             } @placeholder {
               <div style="height:400px;border:1px solid var(--spi-borda,#dee2e6);border-radius:.4rem;"></div>
             }
@@ -164,6 +165,9 @@ export class WikiEditorComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly dialogos = inject(DialogosService);
 
+  // Referência ao editor para chamar inserirImagemUrl() após upload
+  protected readonly editorRef = viewChild<EditorRicoComponent>('editorRef');
+
   protected readonly carregando = signal(true);
   protected readonly salvando = signal(false);
   protected readonly artigo = signal<ArtigoLeitura | null>(null);
@@ -233,6 +237,14 @@ export class WikiEditorComponent implements OnInit {
       if (livroIdParam) this.livroId = livroIdParam;
       this.carregando.set(false);
     }
+  }
+
+  /** Upload de imagem colada ou selecionada pelo botão do editor — insere no cursor após receber a URL. */
+  protected aoImagemColada(arquivo: File): void {
+    this.api.uploadImagem(arquivo).subscribe({
+      next: (r) => this.editorRef()?.inserirImagemUrl(r.url, arquivo.name),
+      error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível enviar a imagem'),
+    });
   }
 
   protected salvar(): void {

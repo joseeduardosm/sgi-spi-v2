@@ -26,9 +26,12 @@ services/wiki/acesso.py. Tabelas: wiki_livros, wiki_artigos, wiki_revisoes.
 ===============================================================================
 """
 
+import re
+import shutil
 import uuid
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -37,6 +40,12 @@ from app.api.respostas import CONFLITO, INVALIDO, VALIDACAO, resposta_nao_encont
 from app.core.banco import obter_sessao
 from app.core.erros import ErroApi
 from sqlalchemy import delete as sa_delete
+
+# Diretório onde as imagens enviadas pela Wiki ficam salvas
+UPLOADS_WIKI = Path(__file__).resolve().parents[4] / "uploads" / "wiki"
+UPLOADS_WIKI.mkdir(parents=True, exist_ok=True)
+_EXTS_IMAGEM = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
+_MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp"}
 
 from app.models.usuario import Usuario
 from app.models.wiki import WikiArtigo, WikiArtigoAutor, WikiLivro, WikiRevisao
@@ -328,6 +337,44 @@ def revisoes_do_artigo(
         .order_by(WikiRevisao.numero.desc())
     ).all()
     return [RevisaoLeitura.from_model(r) for r in revisoes]
+
+
+# ─── Imagens ─────────────────────────────────────────────────────────────────
+
+@roteador.post("/imagens", response_model=dict, status_code=status.HTTP_201_CREATED,
+               summary="Upload de imagem para a Wiki")
+async def upload_imagem(
+    arquivo: UploadFile = File(...),
+    _ctx: tuple[Usuario, acl.Papeis] = Depends(editor_wiki),
+) -> dict:
+    """Recebe uma imagem (JPEG/PNG/GIF/WebP) e devolve a URL para inserção no editor."""
+    ext = Path(arquivo.filename or "").suffix.lower()
+    if ext not in _EXTS_IMAGEM:
+        raise ErroApi(status.HTTP_422_UNPROCESSABLE_ENTITY, "formato_invalido",
+                      "Formato não suportado. Use JPEG, PNG, GIF ou WebP.")
+    # Limita a 10 MB
+    conteudo = await arquivo.read()
+    if len(conteudo) > 10 * 1024 * 1024:
+        raise ErroApi(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "muito_grande", "Imagem acima de 10 MB.")
+    nome = f"{uuid.uuid4()}{ext}"
+    (UPLOADS_WIKI / nome).write_bytes(conteudo)
+    return {"url": f"/api/wiki/imagens/{nome}"}
+
+
+@roteador.get("/imagens/{nome}", response_class=Response, include_in_schema=False)
+def servir_imagem(nome: str) -> Response:
+    """Serve uma imagem salva via upload na Wiki (cache público de 1 ano)."""
+    if not re.fullmatch(r"[a-f0-9\-]+\.(jpg|jpeg|png|gif|webp)", nome):
+        raise ErroApi(status.HTTP_400_BAD_REQUEST, "invalido", "Nome de arquivo inválido.")
+    caminho = UPLOADS_WIKI / nome
+    if not caminho.exists():
+        raise ErroApi(status.HTTP_404_NOT_FOUND, "nao_encontrado", "Imagem não encontrada.")
+    ext = Path(nome).suffix.lower()
+    return Response(
+        content=caminho.read_bytes(),
+        media_type=_MIME.get(ext, "image/png"),
+        headers={"Cache-Control": "public, max-age=31536000"},
+    )
 
 
 # ─── Livros ───────────────────────────────────────────────────────────────────

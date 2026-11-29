@@ -5,6 +5,7 @@ import { Component, effect, ElementRef, input, model, OnDestroy, output, signal,
 import { FormsModule } from '@angular/forms';
 import { Editor } from '@tiptap/core';
 import Highlight from '@tiptap/extension-highlight';
+import Image from '@tiptap/extension-image';
 import Link from '@tiptap/extension-link';
 import { TableKit } from '@tiptap/extension-table';
 import TextAlign from '@tiptap/extension-text-align';
@@ -68,6 +69,11 @@ const CORES_REALCE = [
           <!-- Modo HTML (editar fonte) — só no modoDocumento -->
           @if (modoDocumento()) {
             <span class="separador"></span>
+            <!-- Inserir imagem por ficheiro (modoDocumento) -->
+            <label class="botao-editor-imagem" title="Inserir imagem">
+              🖼
+              <input #inputImagem type="file" accept="image/jpeg,image/png,image/gif,image/webp" style="display:none" (change)="aoEscolherArquivo($event)" />
+            </label>
             <button type="button" title="Editar HTML fonte" [class.ativo]="modoHtml()" (click)="alternarModoHtml()">&lt;/&gt;</button>
           }
         </div>
@@ -94,7 +100,7 @@ export class EditorRicoComponent implements AfterViewInit, OnDestroy {
   readonly modoDocumento = input(false);
   /** Mantém a formatação ao colar (negrito, listas, tabelas e links do que foi copiado); padrão: só texto puro. */
   readonly colarFormatado = input(false);
-  /** Emite quando o usuário cola uma imagem (Ctrl+V / screenshot) no editor — o pai decide o que fazer com o arquivo. */
+  /** Emite quando o usuário cola ou insere uma imagem — o pai faz o upload e chama inserirImagemUrl(). */
   readonly imagemColada = output<File>();
   protected readonly coresTexto = CORES_TEXTO;
   protected readonly coresRealce = CORES_REALCE;
@@ -126,7 +132,8 @@ export class EditorRicoComponent implements AfterViewInit, OnDestroy {
         }),
         Underline,
         TextStyleKit,
-        TextAlign.configure({ types: this.modoDocumento() ? ['heading', 'paragraph'] : ['paragraph'] }),
+        TextAlign.configure({ types: this.modoDocumento() ? ['heading', 'paragraph', 'image'] : ['paragraph'] }),
+        Image.configure({ inline: false, allowBase64: false }),
         Link.configure({ openOnClick: false, autolink: false, defaultProtocol: 'https' }),
         Highlight.configure({ multicolor: true }),
         TableKit.configure({ table: { resizable: true } }),
@@ -165,6 +172,22 @@ export class EditorRicoComponent implements AfterViewInit, OnDestroy {
   /** Insere o texto na posição do cursor (usado, por exemplo, para os placeholders das máscaras). */
   inserir(texto: string): void {
     this.editor?.chain().focus().insertContent(texto).run();
+  }
+
+  /** Insere uma imagem pela URL na posição do cursor, centralizada por padrão. */
+  inserirImagemUrl(url: string, alt = '', alinhamento: 'left' | 'center' | 'right' = 'center'): void {
+    this.editor?.chain().focus()
+      .setImage({ src: url, alt })
+      .setTextAlign(alinhamento)
+      .run();
+  }
+
+  /** Disparado pelo <input type="file"> embutido na barra de ferramentas. */
+  protected aoEscolherArquivo(evento: Event): void {
+    const arquivo = (evento.target as HTMLInputElement).files?.[0];
+    if (arquivo) this.imagemColada.emit(arquivo);
+    // Limpa o valor para permitir re-selecionar o mesmo arquivo
+    (evento.target as HTMLInputElement).value = '';
   }
 
   /** Leva o cursor ao fim do texto (ex.: ao escolher um comentário para responder). */

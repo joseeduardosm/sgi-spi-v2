@@ -29,6 +29,13 @@ export class WikiApiService {
     return this.http.get<PainelWiki>(`${this.base}/painel`);
   }
 
+  listarArtigos(livroId?: string, q?: string, limite = 50): Observable<ArtigoResumo[]> {
+    let params = new HttpParams().set('limite', limite.toString());
+    if (livroId) params = params.set('livro_id', livroId);
+    if (q?.trim()) params = params.set('q', q.trim());
+    return this.http.get<ArtigoResumo[]>(`${this.base}/artigos`, { params });
+  }
+
   artigosRecentes(limite = 8): Observable<ArtigoResumo[]> {
     return this.http.get<ArtigoResumo[]>(`${this.base}/artigos/recentes`, {
       params: new HttpParams().set('limite', limite),

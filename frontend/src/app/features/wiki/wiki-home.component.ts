@@ -89,32 +89,32 @@ const PALETAS_ICONE = [
         </div>
       } @else if (painel()) {
         <div class="wiki-kpi-tiles">
-          <div class="wiki-kpi-tile">
+          <a class="wiki-kpi-tile" [routerLink]="['/wiki']" fragment="biblioteca">
             <div class="wiki-kpi-header">
               <span>📚</span>
               <span>Livros</span>
             </div>
             <span class="wiki-kpi-valor">{{ painel()!.total_livros }}</span>
-          </div>
-          <div class="wiki-kpi-tile">
+          </a>
+          <a class="wiki-kpi-tile" routerLink="/wiki/artigos">
             <div class="wiki-kpi-header">
               <span>📄</span>
               <span>Artigos</span>
             </div>
             <span class="wiki-kpi-valor">{{ painel()!.total_artigos }}</span>
-          </div>
-          <div class="wiki-kpi-tile">
+          </a>
+          <a class="wiki-kpi-tile" routerLink="/wiki/artigos">
             <div class="wiki-kpi-header">
               <span>🔄</span>
               <span>Atualizados em 30 dias</span>
             </div>
             <span class="wiki-kpi-valor">{{ painel()!.atualizados_30d }}</span>
-          </div>
+          </a>
         </div>
       }
 
       <!-- ── Biblioteca de conhecimento ──────────────────────────────────── -->
-      <section class="wiki-secao">
+      <section id="biblioteca" class="wiki-secao">
         <div class="wiki-secao-cabecalho">
           <h2 class="wiki-secao-titulo">Biblioteca de conhecimento</h2>
         </div>
@@ -146,7 +146,7 @@ const PALETAS_ICONE = [
 
       <!-- ── Últimas atualizações ─────────────────────────────────────────── -->
       @if (recentes().length > 0 || carregandoRecentes()) {
-        <section class="wiki-secao">
+        <section id="recentes" class="wiki-secao">
           <div class="wiki-secao-cabecalho">
             <h2 class="wiki-secao-titulo">Últimas atualizações</h2>
           </div>

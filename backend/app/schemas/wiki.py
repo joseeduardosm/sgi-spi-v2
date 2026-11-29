@@ -116,6 +116,8 @@ class GravacaoArtigo(BaseModel):
     proprietario_id: int | None = None
     revisar_ate: date | None = None
     chamado_origem_numero: int | None = None
+    # Autores adicionais (só para artigos avulsos; ignorado quando há livro com setor)
+    autores_ids: list[int] = []
 
 
 class ArtigoResumo(BaseModel):
@@ -153,6 +155,15 @@ class ArtigoResumo(BaseModel):
         )
 
 
+class AutorArtigo(BaseModel):
+    """Autor adicional de um artigo avulso (para pré-popular o seletor no editor)."""
+    id: int
+    login: str
+    nome_completo: str
+    cargo: str = ""
+    ativo: bool = True
+
+
 class ArtigoLeitura(ArtigoResumo):
     """Artigo completo para a tela de leitura."""
     corpo: str
@@ -163,9 +174,23 @@ class ArtigoLeitura(ArtigoResumo):
     proprietario_nome: str | None = None
     criado_por_id: int | None
     criado_por_nome: str | None = None
+    autores_ids: list[int] = []
+    autores: list[AutorArtigo] = []
+    # Calculado pela rota com base na sessão/usuário — não vem do modelo diretamente
+    pode_editar: bool = False
 
     @classmethod
-    def from_model(cls, artigo) -> "ArtigoLeitura":
+    def from_model(cls, artigo, pode_editar: bool = False) -> "ArtigoLeitura":
+        autores = [
+            AutorArtigo(
+                id=a.usuario_id,
+                login=a.usuario.login if a.usuario else "",
+                nome_completo=a.usuario.nome_completo if a.usuario else f"ID {a.usuario_id}",
+                cargo=a.usuario.cargo or "" if a.usuario else "",
+                ativo=a.usuario.ativo if a.usuario else True,
+            )
+            for a in artigo.autores
+        ]
         return cls(
             id=artigo.id,
             titulo=artigo.titulo,
@@ -185,6 +210,9 @@ class ArtigoLeitura(ArtigoResumo):
             proprietario_nome=artigo.proprietario.nome_completo if artigo.proprietario else None,
             criado_por_id=artigo.criado_por_id,
             criado_por_nome=artigo.criado_por.nome_completo if artigo.criado_por else None,
+            autores_ids=[a.usuario_id for a in artigo.autores],
+            autores=autores,
+            pode_editar=pode_editar,
             criado_em=artigo.criado_em,
             atualizado_em=artigo.atualizado_em,
         )

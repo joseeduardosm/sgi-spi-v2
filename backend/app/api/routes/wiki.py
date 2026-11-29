@@ -36,8 +36,10 @@ from app.api.dependencias import obter_usuario_atual
 from app.api.respostas import CONFLITO, INVALIDO, VALIDACAO, resposta_nao_encontrado
 from app.core.banco import obter_sessao
 from app.core.erros import ErroApi
+from sqlalchemy import delete as sa_delete
+
 from app.models.usuario import Usuario
-from app.models.wiki import WikiArtigo, WikiLivro, WikiRevisao
+from app.models.wiki import WikiArtigo, WikiArtigoAutor, WikiLivro, WikiRevisao
 from app.schemas.wiki import (
     ArtigoLeitura,
     ArtigoResumo,
@@ -89,7 +91,8 @@ def painel_wiki(
 ) -> PainelWiki:
     """Estatísticas agregadas para o dashboard da Wiki."""
     usuario, p = ctx
-    dados = servico.painel(sessao, p)
+    setores = acl.setores_do_usuario(sessao, usuario)
+    dados = servico.painel(sessao, p, setores)
     return PainelWiki(**dados, pode_administrar=p.administrar)
 
 
@@ -112,6 +115,36 @@ def buscar(
 
 
 # ─── Artigos ─────────────────────────────────────────────────────────────────
+
+@roteador.get("/artigos", response_model=list[ArtigoResumo])
+def listar_artigos(
+    livro_id: uuid.UUID | None = None,
+    q: str = Query(""),
+    limite: int = Query(50, le=200),
+    offset: int = Query(0, ge=0),
+    ctx: tuple[Usuario, acl.Papeis] = Depends(ctx_wiki),
+    sessao: Session = Depends(obter_sessao),
+) -> list[ArtigoResumo]:
+    """Lista todos os artigos publicados visíveis ao usuário, com filtro opcional por livro."""
+    usuario, p = ctx
+    setores = acl.setores_do_usuario(sessao, usuario)
+    fil = acl.filtro_visibilidade(p, setores)
+
+    stmt = (
+        select(WikiArtigo)
+        .outerjoin(WikiLivro, WikiLivro.id == WikiArtigo.livro_id)
+        .where(WikiArtigo.ativo.is_(True), WikiArtigo.status == "publicado", fil)
+    )
+    if livro_id:
+        stmt = stmt.where(WikiArtigo.livro_id == livro_id)
+    if q.strip():
+        vetor = func.to_tsvector("portuguese", WikiArtigo.titulo + " " + WikiArtigo.corpo)
+        stmt = stmt.where(vetor.op("@@")(func.plainto_tsquery("portuguese", q)))
+    stmt = stmt.order_by(WikiArtigo.atualizado_em.desc()).offset(offset).limit(limite)
+
+    artigos = sessao.scalars(stmt).all()
+    return [ArtigoResumo.from_model(a) for a in artigos]
+
 
 @roteador.get("/artigos/novo", response_model=None, include_in_schema=False)
 def artigo_novo_placeholder() -> None:
@@ -160,10 +193,11 @@ def artigo_detalhe(
     if not (visivel_publica or visivel_setor or visivel_setor_sem_livro or visivel_interna or visivel_criador or usuario.superusuario):
         raise ErroApi(status.HTTP_403_FORBIDDEN, "sem_acesso", "Sem permissão para ver este artigo.")
 
+    pode_editar = acl.pode_editar_artigo(sessao, usuario, artigo, p)
     artigo.visualizacoes += 1
     sessao.commit()
     sessao.refresh(artigo)
-    return ArtigoLeitura.from_model(artigo)
+    return ArtigoLeitura.from_model(artigo, pode_editar=pode_editar)
 
 
 @roteador.post("/artigos", response_model=ArtigoLeitura, status_code=status.HTTP_201_CREATED)
@@ -180,6 +214,9 @@ def criar_artigo(
         if not livro or not livro.ativo:
             raise ErroApi(**resposta_nao_encontrado("livro"))
 
+    # O criador torna-se proprietário se não especificado
+    proprietario_id = corpo.proprietario_id or usuario.id
+
     artigo = WikiArtigo(
         id=uuid.uuid4(),
         livro_id=corpo.livro_id,
@@ -188,7 +225,7 @@ def criar_artigo(
         visibilidade=corpo.visibilidade,
         status=corpo.status,
         tags=corpo.tags,
-        proprietario_id=corpo.proprietario_id,
+        proprietario_id=proprietario_id,
         revisar_ate=corpo.revisar_ate,
         chamado_origem_numero=corpo.chamado_origem_numero,
         criado_por_id=usuario.id,
@@ -196,6 +233,10 @@ def criar_artigo(
     )
     sessao.add(artigo)
     sessao.flush()
+
+    # Autores adicionais (só para artigos avulsos sem setor definido via livro)
+    for uid in corpo.autores_ids:
+        sessao.add(WikiArtigoAutor(artigo_id=artigo.id, usuario_id=uid))
 
     revisao = WikiRevisao(
         id=uuid.uuid4(),
@@ -208,21 +249,24 @@ def criar_artigo(
     sessao.add(revisao)
     sessao.commit()
     sessao.refresh(artigo)
-    return ArtigoLeitura.from_model(artigo)
+    return ArtigoLeitura.from_model(artigo, pode_editar=True)
 
 
 @roteador.put("/artigos/{artigo_id}", response_model=ArtigoLeitura)
 def editar_artigo(
     artigo_id: uuid.UUID,
     corpo: GravacaoArtigo,
-    ctx: tuple[Usuario, acl.Papeis] = Depends(editor_wiki),
+    ctx: tuple[Usuario, acl.Papeis] = Depends(ctx_wiki),
     sessao: Session = Depends(obter_sessao),
 ) -> ArtigoLeitura:
     """Edita um artigo: registra snapshot da versão atual como revisão antes de salvar."""
-    usuario, _ = ctx
+    usuario, p = ctx
     artigo = sessao.get(WikiArtigo, artigo_id)
     if not artigo or not artigo.ativo:
         raise ErroApi(**resposta_nao_encontrado("artigo"))
+
+    if not acl.pode_editar_artigo(sessao, usuario, artigo, p):
+        raise ErroApi(status.HTTP_403_FORBIDDEN, "sem_acesso", "Você não tem permissão para editar este artigo.")
 
     if corpo.livro_id and corpo.livro_id != artigo.livro_id:
         livro = sessao.get(WikiLivro, corpo.livro_id)
@@ -240,21 +284,29 @@ def editar_artigo(
     artigo.proprietario_id = corpo.proprietario_id
     artigo.revisar_ate = corpo.revisar_ate
 
+    # Atualiza lista de autores adicionais (substitui toda a lista)
+    sessao.execute(sa_delete(WikiArtigoAutor).where(WikiArtigoAutor.artigo_id == artigo_id))
+    for uid in corpo.autores_ids:
+        sessao.add(WikiArtigoAutor(artigo_id=artigo.id, usuario_id=uid))
+
     sessao.commit()
     sessao.refresh(artigo)
-    return ArtigoLeitura.from_model(artigo)
+    return ArtigoLeitura.from_model(artigo, pode_editar=True)
 
 
 @roteador.delete("/artigos/{artigo_id}", status_code=status.HTTP_204_NO_CONTENT)
 def arquivar_artigo(
     artigo_id: uuid.UUID,
-    _: Usuario = Depends(admin_wiki),
+    ctx: tuple[Usuario, acl.Papeis] = Depends(ctx_wiki),
     sessao: Session = Depends(obter_sessao),
 ) -> Response:
-    """Arquiva (soft delete) um artigo. Apenas admins."""
+    """Arquiva (soft delete) um artigo. Permite quem pode editar o artigo ou admin wiki."""
+    usuario, p = ctx
     artigo = sessao.get(WikiArtigo, artigo_id)
     if not artigo or not artigo.ativo:
         raise ErroApi(**resposta_nao_encontrado("artigo"))
+    if not acl.pode_editar_artigo(sessao, usuario, artigo, p):
+        raise ErroApi(status.HTTP_403_FORBIDDEN, "sem_acesso", "Você não tem permissão para excluir este artigo.")
     artigo.ativo = False
     sessao.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -289,7 +341,7 @@ def listar_livros(
     livros = sessao.scalars(
         select(WikiLivro)
         .where(WikiLivro.ativo.is_(True))
-        .order_by(WikiLivro.ordem, WikiLivro.titulo)
+        .order_by(WikiLivro.titulo)
     ).all()
 
     contagens = dict(sessao.execute(

@@ -58,6 +58,14 @@ export interface ArtigoResumo {
   atualizado_em: string;
 }
 
+export interface AutorArtigo {
+  id: number;
+  login: string;
+  nome_completo: string;
+  cargo: string;
+  ativo: boolean;
+}
+
 export interface ArtigoLeitura extends ArtigoResumo {
   corpo: string;
   versao_atual: number;
@@ -67,6 +75,9 @@ export interface ArtigoLeitura extends ArtigoResumo {
   proprietario_nome: string | null;
   criado_por_id: number | null;
   criado_por_nome: string | null;
+  autores_ids: number[];
+  autores: AutorArtigo[];
+  pode_editar: boolean;
 }
 
 export interface GravacaoArtigo {
@@ -79,6 +90,7 @@ export interface GravacaoArtigo {
   proprietario_id: number | null;
   revisar_ate: string | null;
   chamado_origem_numero: number | null;
+  autores_ids: number[];
 }
 
 // ── Revisão ───────────────────────────────────────────────────────────────────

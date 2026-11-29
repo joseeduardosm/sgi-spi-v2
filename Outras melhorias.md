@@ -1,7 +1,3 @@
-# Excluir chamados migrados do GLPI. Nao vamos usar migração. Vamos usar um "a partir de". Os usuários começam a abrir chamados a partir de uma data especifica, e as equipes finalizam os atendimentos pendentes do GLPI e passam a atender no SGI.
+# Painel chamado - marcador do nome da equipe que esta atendendo ao lado do chamado, marcador parecido com o tarefas. Isso ajuda lideres e equipes com muitas subequipes. Marcadores aparecem somente para a equipe e equipes superiores. Nunca abaixo. Deu pra entender sera? rs O mesmo com chamado, um lider de varias subequipes (que tbm tem seus lideres) ve seus chamados e o que estao a baixo dele. 
 
-# redes - e quando tiver dois dispositivos na porta? tipo um telefone ip e um pc. Ex: sw -> telefone ip -> pc?
-
-# pq o chamado "Impressoras" ja vem com local preenchido?
-
-# SGI > Chamados: como ficou exonerações e nomeações?
+# tarefas - lideres podem marcar um novo atributo 'Prioridade' em forma de estrelinha na tarefa. Tarefas com prioridade ficam sempre no topo de suas colunas. Sempre que marcar a prirodaide, precisa de justificativa, para tirar, tbm. Isso fica no historico da tarefa. Subtarefas da tarefa com prirodiade tbm recebem a prirodiade.

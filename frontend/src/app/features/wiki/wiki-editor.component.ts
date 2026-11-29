@@ -6,15 +6,18 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
+import { OpcaoUsuario } from '../../core/modelos/usuario.model';
+import { UsuariosApiService } from '../usuarios/usuarios-api.service';
 import { EditorRicoComponent } from '../contratacoes/editor-rico.component';
 import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto.component';
+import { SeletorUsuariosComponent } from '../../shared/componentes/seletor-usuarios/seletor-usuarios.component';
 import { DialogosService } from '../../shared/servicos/dialogos.service';
-import { ArtigoLeitura, GravacaoArtigo, LivroResumo } from './wiki.models';
+import { ArtigoLeitura, AutorArtigo, GravacaoArtigo, LivroResumo } from './wiki.models';
 import { WikiApiService } from './wiki-api.service';
 
 @Component({
   selector: 'app-wiki-editor',
-  imports: [FormsModule, RouterLink, EditorRicoComponent, EsqueletoComponent],
+  imports: [FormsModule, RouterLink, EditorRicoComponent, EsqueletoComponent, SeletorUsuariosComponent],
   template: `
     @if (carregando()) {
       <div class="pagina-conteudo"><app-esqueleto [linhas]="8" /></div>
@@ -74,13 +77,31 @@ import { WikiApiService } from './wiki-api.service';
 
             <div class="wiki-sidebar-secao">
               <span class="wiki-sidebar-label">Livro</span>
-              <select [(ngModel)]="livroId" name="livro" class="wiki-sidebar-select">
+              <select [(ngModel)]="livroId" name="livro" class="wiki-sidebar-select" (ngModelChange)="aoMudarLivro($event)">
                 <option value="">— Sem livro —</option>
                 @for (l of livros(); track l.id) {
                   <option [value]="l.id">{{ l.titulo }}{{ l.setor_nome ? ' (' + l.setor_nome + ')' : '' }}</option>
                 }
               </select>
             </div>
+
+            <!-- Autores adicionais: só para artigo avulso (sem livro) -->
+            @if (!livroId) {
+              <div class="wiki-sidebar-secao">
+                <span class="wiki-sidebar-label">Autores adicionais</span>
+                <app-seletor-usuarios
+                  [fonte]="buscarUsuarios"
+                  [(selecionados)]="autoresSelecionados"
+                  textoAjuda="Buscar por nome ou login"
+                />
+                <span class="wiki-sidebar-dica">O proprietário do artigo já pode editar. Adicione outros aqui.</span>
+              </div>
+            } @else {
+              <div class="wiki-sidebar-secao">
+                <span class="wiki-sidebar-label">Editores</span>
+                <span class="wiki-sidebar-dica">Determinados pelo setor do livro.</span>
+              </div>
+            }
 
             <div class="wiki-sidebar-secao">
               <span class="wiki-sidebar-label">Visibilidade</span>
@@ -138,6 +159,7 @@ import { WikiApiService } from './wiki-api.service';
 })
 export class WikiEditorComponent implements OnInit {
   private readonly api = inject(WikiApiService);
+  private readonly usuariosApi = inject(UsuariosApiService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly dialogos = inject(DialogosService);
@@ -154,9 +176,28 @@ export class WikiEditorComponent implements OnInit {
   protected tagsTexto = '';
   protected corpo = '';
   protected revisarAte = '';
+  protected autoresSelecionados: OpcaoUsuario[] = [];
+
+  readonly buscarUsuarios = (busca: string) => this.usuariosApi.opcoes(busca);
 
   protected get livroNome(): string {
     return this.livros().find(x => x.id === this.livroId)?.titulo ?? 'Livro';
+  }
+
+  protected async aoMudarLivro(novoLivroId: string): Promise<void> {
+    // Avisa que autores adicionais serão descartados ao associar artigo avulso a um livro
+    if (novoLivroId && this.autoresSelecionados.length > 0) {
+      const ok = await this.dialogos.confirmar({
+        titulo: 'Autores adicionais serão removidos',
+        mensagem: 'Este artigo tem autores adicionais. Ao associá-lo a um livro, os editores passam a ser os membros do setor do livro e os autores adicionais serão removidos. Deseja continuar?',
+      });
+      if (!ok) {
+        // Reverte a seleção
+        this.livroId = '';
+        return;
+      }
+      this.autoresSelecionados = [];
+    }
   }
 
   ngOnInit(): void {
@@ -176,6 +217,14 @@ export class WikiEditorComponent implements OnInit {
           this.tagsTexto = a.tags.join(', ');
           this.corpo = a.corpo;
           this.revisarAte = a.revisar_ate ?? '';
+          // Pré-popula o seletor de autores com os dados retornados pela API
+          this.autoresSelecionados = (a.autores ?? []).map(au => ({
+            id: au.id,
+            login: au.login,
+            nome_completo: au.nome_completo,
+            cargo: au.cargo,
+            ativo: au.ativo,
+          }));
           this.carregando.set(false);
         },
         error: () => this.carregando.set(false),
@@ -207,6 +256,7 @@ export class WikiEditorComponent implements OnInit {
       proprietario_id: null,
       revisar_ate: this.revisarAte || null,
       chamado_origem_numero: null,
+      autores_ids: this.autoresSelecionados.map(u => u.id),
     };
 
     const req = this.artigo()?.id

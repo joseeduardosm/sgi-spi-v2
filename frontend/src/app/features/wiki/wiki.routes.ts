@@ -12,6 +12,10 @@ export const ROTAS_WIKI: Routes = [
     path: 'admin',
     loadComponent: () => import('./wiki-admin.component').then(m => m.WikiAdminComponent),
   },
+  {
+    path: 'artigos',
+    loadComponent: () => import('./wiki-artigos-lista.component').then(m => m.WikiArtigosListaComponent),
+  },
   // Rotas fixas de artigo antes de :livro_id para evitar conflito
   {
     path: 'artigo/novo',

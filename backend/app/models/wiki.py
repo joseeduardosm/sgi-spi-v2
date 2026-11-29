@@ -17,8 +17,8 @@ Manuais, procedimentos e soluções reutilizáveis da SPI; substitui o BookStack
 externo. Artigos são sugeridos ao solicitante ao abrir chamados.
 
 CONTEXTO NO SISTEMA:
-Tabelas: wiki_livros, wiki_artigos, wiki_revisoes.
-Migration: 42d3abe4f0b8_wiki_base_conhecimento.py
+Tabelas: wiki_livros, wiki_artigos, wiki_revisoes, wiki_artigo_autores.
+Migrations: 42d3abe4f0b8_wiki_base_conhecimento.py, 5aca11b59afc_wiki_artigo_autores.py
 ===============================================================================
 """
 
@@ -86,6 +86,19 @@ class WikiArtigo(Base):
     criado_por: Mapped["Usuario | None"] = relationship("Usuario", foreign_keys=[criado_por_id], lazy="selectin")
     revisoes: Mapped[list["WikiRevisao"]] = relationship("WikiRevisao", back_populates="artigo",
                                                           order_by="WikiRevisao.numero.desc()", lazy="select")
+    autores: Mapped[list["WikiArtigoAutor"]] = relationship("WikiArtigoAutor", cascade="all, delete-orphan",
+                                                             lazy="selectin")
+
+
+class WikiArtigoAutor(Base):
+    """Autores adicionais de um artigo avulso (sem livro). O proprietário já está em WikiArtigo.proprietario_id."""
+    __tablename__ = "wiki_artigo_autores"
+
+    artigo_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("wiki_artigos.id", ondelete="CASCADE"),
+                                                   primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), primary_key=True)
+
+    usuario: Mapped["Usuario"] = relationship("Usuario", lazy="selectin")
 
 
 class WikiRevisao(Base):

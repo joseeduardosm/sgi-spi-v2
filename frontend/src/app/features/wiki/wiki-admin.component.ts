@@ -8,10 +8,9 @@ import { RouterLink } from '@angular/router';
 
 import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto.component';
 import { DialogosService } from '../../shared/servicos/dialogos.service';
-import { GravacaoLivro, LivroResumo, SetorSimples } from './wiki.models';
+import { GravacaoLivro, LivroResumo } from './wiki.models';
 import { WikiApiService } from './wiki-api.service';
 
-// Ícones disponíveis no picker
 const ICONES_DISPONIVEIS = ['📖', '📚', '🖥️', '🔧', '📋', '🗂️', '🏢', '👥', '🔗', '📊', '📝', '🌐'];
 
 const LIVRO_VAZIO = (): GravacaoLivro => ({
@@ -38,18 +37,18 @@ const LIVRO_VAZIO = (): GravacaoLivro => ({
       @if (carregando()) {
         <app-esqueleto [linhas]="6" />
       } @else if (livros().length === 0) {
-        <p class="texto-vazio">Nenhum livro criado ainda.</p>
+        <p class="texto-vazio">Nenhum livro criado ainda. Clique em "Novo livro" para criar o primeiro.</p>
       } @else {
         <table class="tabela-dados">
           <thead>
             <tr>
-              <th>Ícone</th>
+              <th style="width:3rem">Ícone</th>
               <th>Título</th>
               <th>Setor</th>
               <th>Visibilidade</th>
-              <th>Artigos</th>
-              <th>Ordem</th>
-              <th></th>
+              <th style="width:5rem">Artigos</th>
+              <th style="width:4rem">Ordem</th>
+              <th style="width:12rem"></th>
             </tr>
           </thead>
           <tbody>
@@ -74,72 +73,71 @@ const LIVRO_VAZIO = (): GravacaoLivro => ({
           </tbody>
         </table>
       }
-
-      <!-- Formulário em modal inline -->
-      @if (formularioAberto()) {
-        <div class="modal-fundo" (click)="fecharFormulario()"></div>
-        <div class="modal-caixa">
-          <h2 class="modal-titulo">{{ editandoId() ? 'Editar livro' : 'Novo livro' }}</h2>
-          <form class="formulario" (ngSubmit)="salvarLivro()">
-
-            <div class="campo-formulario">
-              <label>Ícone</label>
-              <div class="wiki-icone-picker">
-                @for (ic of icones; track ic) {
-                  <button type="button"
-                          class="wiki-icone-opcao"
-                          [class.selecionado]="form.icone === ic"
-                          (click)="form.icone = ic">
-                    {{ ic }}
-                  </button>
-                }
-              </div>
-            </div>
-
-            <div class="campo-formulario">
-              <label for="livro-titulo">Título *</label>
-              <input id="livro-titulo" type="text" [(ngModel)]="form.titulo" name="titulo" required maxlength="200" />
-            </div>
-
-            <div class="campo-formulario">
-              <label for="livro-desc">Descrição</label>
-              <textarea id="livro-desc" [(ngModel)]="form.descricao" name="descricao" rows="2"></textarea>
-            </div>
-
-            <div class="linha-formulario">
-              <div class="campo-formulario">
-                <label for="livro-setor">Setor</label>
-                <select id="livro-setor" [(ngModel)]="form.setor_id" name="setor_id">
-                  <option [ngValue]="null">— Nenhum (livro transversal) —</option>
-                  @for (s of setores(); track s.id) {
-                    <option [ngValue]="s.id">{{ s.nome }}</option>
-                  }
-                </select>
-              </div>
-              <div class="campo-formulario">
-                <label for="livro-vis">Visibilidade padrão</label>
-                <select id="livro-vis" [(ngModel)]="form.visibilidade_padrao" name="visibilidade_padrao">
-                  <option value="publica">Pública</option>
-                  <option value="setor">Restrita ao setor</option>
-                  <option value="interna">Interna</option>
-                </select>
-              </div>
-              <div class="campo-formulario">
-                <label for="livro-ordem">Ordem</label>
-                <input id="livro-ordem" type="number" [(ngModel)]="form.ordem" name="ordem" min="0" style="width:80px" />
-              </div>
-            </div>
-
-            <div class="acoes-formulario">
-              <button type="submit" class="botao acao-primaria" [disabled]="salvando()">
-                {{ salvando() ? 'Salvando…' : 'Salvar' }}
-              </button>
-              <button type="button" class="botao acao-terciaria" (click)="fecharFormulario()">Cancelar</button>
-            </div>
-          </form>
-        </div>
-      }
     </div>
+
+    <!-- Modal fora do pagina-conteudo para evitar problemas de overflow -->
+    @if (formularioAberto()) {
+      <div class="fundo-modal" (click)="fecharFormulario()"></div>
+      <div class="modal-portal" role="dialog" aria-modal="true">
+        <header class="modal-cabecalho">
+          <h2 class="modal-titulo">{{ editandoId() ? 'Editar livro' : 'Novo livro' }}</h2>
+          <button type="button" class="botao-fechar-modal" (click)="fecharFormulario()" aria-label="Fechar">✕</button>
+        </header>
+
+        <form class="formulario" (ngSubmit)="salvarLivro()">
+          <div class="campo-formulario">
+            <label>Ícone</label>
+            <div class="wiki-icone-picker">
+              @for (ic of icones; track ic) {
+                <button type="button"
+                        class="wiki-icone-opcao"
+                        [class.selecionado]="form.icone === ic"
+                        (click)="form.icone = ic">
+                  {{ ic }}
+                </button>
+              }
+            </div>
+          </div>
+
+          <div class="campo-formulario">
+            <label for="livro-titulo">Título *</label>
+            <input id="livro-titulo" type="text" [(ngModel)]="form.titulo" name="titulo" required maxlength="200" />
+          </div>
+
+          <div class="campo-formulario">
+            <label for="livro-desc">Descrição</label>
+            <textarea id="livro-desc" [(ngModel)]="form.descricao" name="descricao" rows="2"></textarea>
+          </div>
+
+          <div class="linha-formulario">
+            <div class="campo-formulario">
+              <label for="livro-setor">Setor</label>
+              <select id="livro-setor" [(ngModel)]="form.setor_id" name="setor_id">
+                <option [ngValue]="null">— Nenhum —</option>
+                @for (s of setores(); track s.id) {
+                  <option [ngValue]="s.id">{{ s.nome }}</option>
+                }
+              </select>
+            </div>
+            <div class="campo-formulario">
+              <label for="livro-vis">Visibilidade padrão</label>
+              <select id="livro-vis" [(ngModel)]="form.visibilidade_padrao" name="visibilidade_padrao">
+                <option value="publica">Pública</option>
+                <option value="setor">Restrita ao setor</option>
+                <option value="interna">Interna</option>
+              </select>
+            </div>
+          </div>
+
+          <footer class="acoes-formulario">
+            <button type="submit" class="botao acao-primaria" [disabled]="salvando()">
+              {{ salvando() ? 'Salvando…' : 'Salvar' }}
+            </button>
+            <button type="button" class="botao acao-terciaria" (click)="fecharFormulario()">Cancelar</button>
+          </footer>
+        </form>
+      </div>
+    }
   `,
 })
 export class WikiAdminComponent implements OnInit {

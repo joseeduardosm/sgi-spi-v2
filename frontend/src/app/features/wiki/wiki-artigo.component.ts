@@ -3,9 +3,10 @@
 
 import { AfterViewInit, Component, ElementRef, inject, OnInit, signal, ViewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto.component';
+import { DialogosService } from '../../shared/servicos/dialogos.service';
 import { ArtigoLeitura } from './wiki.models';
 import { WikiApiService } from './wiki-api.service';
 
@@ -37,7 +38,10 @@ interface EntradaToc { id: string; texto: string; nivel: 2 | 3; }
           </nav>
 
           <div class="wiki-artigo-acoes">
-            <a [routerLink]="['/wiki/artigo', artigo()!.id, 'editar']" class="botao acao-secundaria">Editar</a>
+            @if (artigo()!.pode_editar) {
+              <a [routerLink]="['/wiki/artigo', artigo()!.id, 'editar']" class="botao acao-secundaria">Editar</a>
+              <button type="button" class="botao acao-perigo-terciaria" (click)="confirmarExcluir()">Excluir</button>
+            }
             <a [routerLink]="['/wiki/artigo', artigo()!.id, 'revisoes']" class="botao acao-terciaria">Histórico</a>
           </div>
         </div>
@@ -108,6 +112,8 @@ interface EntradaToc { id: string; texto: string; nivel: 2 | 3; }
 export class WikiArtigoComponent implements OnInit, AfterViewInit {
   private readonly api = inject(WikiApiService);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly dialogos = inject(DialogosService);
 
   protected readonly carregando = signal(true);
   protected readonly semAcesso = signal(false);
@@ -129,6 +135,20 @@ export class WikiArtigoComponent implements OnInit, AfterViewInit {
 
   ngAfterViewInit(): void {
     queueMicrotask(() => this.construirToc());
+  }
+
+  protected async confirmarExcluir(): Promise<void> {
+    const a = this.artigo();
+    if (!a) return;
+    const ok = await this.dialogos.confirmar({
+      titulo: 'Excluir artigo',
+      mensagem: `Deseja excluir "${a.titulo}"? O artigo será arquivado e deixará de aparecer na Wiki.`,
+    });
+    if (!ok) return;
+    this.api.arquivarArtigo(a.id).subscribe({
+      next: () => this.router.navigate(['/wiki']),
+      error: (e) => this.dialogos.mostrarErro(e, 'Erro ao excluir o artigo'),
+    });
   }
 
   protected get revisar_vencido(): () => boolean {

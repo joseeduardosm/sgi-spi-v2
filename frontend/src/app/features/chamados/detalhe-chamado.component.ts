@@ -917,7 +917,7 @@ export class DetalheChamadoComponent implements OnInit {
   // Prompt pós-resolução: propõe publicar a solução como artigo da Wiki
   protected readonly promptPublicar = signal<{ titulo: string; servico_id: string } | null>(null);
   protected readonly livrosWiki = signal<LivroResumo[]>([]);
-  protected publicarArtigo: GravacaoArtigo = { livro_id: null, titulo: '', corpo: '', tags: [], visibilidade: 'setor', status: 'publicado', proprietario_id: null, revisar_ate: null, chamado_origem_numero: null };
+  protected publicarArtigo: GravacaoArtigo = { livro_id: null, titulo: '', corpo: '', tags: [], visibilidade: 'setor', status: 'publicado', proprietario_id: null, revisar_ate: null, chamado_origem_numero: null, autores_ids: [] };
 
   // Quem atende vê os nomes técnicos do status; quem pediu, a linguagem simples
   protected readonly status = computed(() => {
@@ -1359,6 +1359,7 @@ export class DetalheChamadoComponent implements OnInit {
             proprietario_id: null,
             revisar_ate: null,
             chamado_origem_numero: c.numero,
+            autores_ids: [],
           };
           // Carrega livros disponíveis para o seletor
           this.wikiApi.listarLivros().subscribe(l => this.livrosWiki.set(l));

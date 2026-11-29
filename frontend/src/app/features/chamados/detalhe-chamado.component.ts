@@ -310,15 +310,15 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
                 }
                 @if (c.acoes.alterar) {
                   <li>
-                    <button type="button" class="rel-btn" (click)="alterando() ? alterando.set(false) : abrirAlteracao()">
-                      <span class="rel-icone">🔗</span> Vincular chamado (relação)
+                    <button type="button" class="botao acao-secundaria acao-pequena" (click)="abrirModalRelacao()">
+                      🔗 Vincular chamado (relação)
                     </button>
                   </li>
                 }
                 @if (c.acoes.pedir_aprovacao) {
                   <li>
-                    <button type="button" class="rel-btn" (click)="pedindoAprovacao() ? pedindoAprovacao.set(false) : abrirPedidoAprovacao()">
-                      <span class="rel-icone">✅</span> Solicitar aprovação
+                    <button type="button" class="botao acao-secundaria acao-pequena" (click)="abrirPedidoAprovacao()">
+                      ✅ Solicitar aprovação
                     </button>
                   </li>
                 }
@@ -391,37 +391,45 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
                 </div>
               }
 
-              <!-- Form pedir aprovação inline -->
-              @if (pedindoAprovacao()) {
-                <form class="formulario-linha-chamado" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--spi-borda)"
-                  (submit)="$event.preventDefault(); pedirAprovacao()">
-                  <div class="campo-linha"><label for="dc-aprov-tipo">Quem aprova</label>
-                    <select id="dc-aprov-tipo" name="aprov-tipo" [(ngModel)]="alvoAprovacao.tipo"
-                      (ngModelChange)="alvoAprovacao.id = null; aprovacaoPessoa = []">
-                      <option value="pessoa">Uma pessoa</option><option value="setor">Um setor</option>
-                    </select></div>
-                  @if (alvoAprovacao.tipo === 'pessoa') {
-                    <div class="campo-linha"><label for="dc-aprov-busca">Pessoa</label>
-                      <app-seletor-usuarios idCampo="dc-aprov-busca" [multiplo]="false" [selecionados]="aprovacaoPessoa"
-                        (selecionadosChange)="aprovacaoPessoa = $event; alvoAprovacao.id = $event[0]?.id ?? null"
-                        [fonte]="fontePessoas" textoAjuda="Pesquisar usuário" /></div>
-                  } @else {
-                    <div class="campo-linha"><label for="dc-aprov-setor">Setor</label>
-                      <select id="dc-aprov-setor" name="aprov-setor" [(ngModel)]="alvoAprovacao.id">
-                        <option [ngValue]="null">Escolha</option>
-                        @for (s of setores(); track s.id) { <option [ngValue]="s.id">{{ s.caminho }}</option> }
-                      </select></div>
-                  }
-                  <div class="campo-linha"><label for="dc-aprov-pedido">O que precisa ser aprovado</label>
-                    <textarea id="dc-aprov-pedido" name="aprov-pedido" rows="2" maxlength="2000" [(ngModel)]="pedidoAprovacao"></textarea></div>
-                  <footer class="acoes-formulario">
-                    <button type="button" class="acao-secundaria" (click)="pedindoAprovacao.set(false)">Cancelar</button>
-                    <button type="submit" class="acao-primaria"
-                      [disabled]="enviando() || !alvoAprovacao.id || pedidoAprovacao.trim().length < 3">Pedir</button>
-                  </footer>
-                </form>
-              }
             </section>
+
+            <!-- Modal: Solicitar aprovação -->
+            @if (pedindoAprovacao()) {
+              <div class="fundo-modal" (click)="pedindoAprovacao.set(false)">
+                <div class="modal-portal" (click)="$event.stopPropagation()">
+                  <div class="modal-cabecalho">
+                    <h2 class="modal-titulo">Solicitar aprovação</h2>
+                    <button type="button" class="botao-fechar-modal" (click)="pedindoAprovacao.set(false)" aria-label="Fechar">✕</button>
+                  </div>
+                  <form class="modal-corpo formulario-linha-chamado" (submit)="$event.preventDefault(); pedirAprovacao()">
+                    <div class="campo-linha"><label for="dc-aprov-tipo">Quem aprova</label>
+                      <select id="dc-aprov-tipo" name="aprov-tipo" [(ngModel)]="alvoAprovacao.tipo"
+                        (ngModelChange)="alvoAprovacao.id = null; aprovacaoPessoa = []">
+                        <option value="pessoa">Uma pessoa</option><option value="setor">Um setor</option>
+                      </select></div>
+                    @if (alvoAprovacao.tipo === 'pessoa') {
+                      <div class="campo-linha"><label for="dc-aprov-busca">Pessoa</label>
+                        <app-seletor-usuarios idCampo="dc-aprov-busca" [multiplo]="false" [selecionados]="aprovacaoPessoa"
+                          (selecionadosChange)="aprovacaoPessoa = $event; alvoAprovacao.id = $event[0]?.id ?? null"
+                          [fonte]="fontePessoas" textoAjuda="Pesquisar usuário" /></div>
+                    } @else {
+                      <div class="campo-linha"><label for="dc-aprov-setor">Setor</label>
+                        <select id="dc-aprov-setor" name="aprov-setor" [(ngModel)]="alvoAprovacao.id">
+                          <option [ngValue]="null">Escolha</option>
+                          @for (s of setores(); track s.id) { <option [ngValue]="s.id">{{ s.caminho }}</option> }
+                        </select></div>
+                    }
+                    <div class="campo-linha"><label for="dc-aprov-pedido">O que precisa ser aprovado</label>
+                      <textarea id="dc-aprov-pedido" name="aprov-pedido" rows="3" maxlength="2000" [(ngModel)]="pedidoAprovacao"></textarea></div>
+                    <div class="modal-rodape">
+                      <button type="button" class="botao acao-terciaria" (click)="pedindoAprovacao.set(false)">Cancelar</button>
+                      <button type="submit" class="botao acao-primaria"
+                        [disabled]="enviando() || !alvoAprovacao.id || pedidoAprovacao.trim().length < 3">Pedir aprovação</button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            }
 
             <!-- SATISFAÇÃO / NÃO RESOLVEU / EXCLUIR -->
             @if (c.acoes.nao_resolveu || c.satisfacao?.pode_avaliar || (c.satisfacao?.nota && !c.satisfacao?.pode_avaliar) || c.acoes.excluir) {
@@ -441,22 +449,14 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
                   <div [style.margin-top]="c.acoes.nao_resolveu ? '12px' : '0'">
                     <div class="sidebar-secao-cabecalho" style="margin-bottom:8px">
                       <span class="sidebar-icone-secao">⭐</span>
-                      <h3>{{ sat.pode_avaliar ? 'Como foi o atendimento?' : 'Avaliação' }}</h3>
+                      <h3>Avaliação</h3>
                     </div>
                     @if (sat.pode_avaliar) {
-                      <div class="botoes-linha notas-satisfacao" role="group" aria-label="Nota do atendimento">
-                        @for (n of notas; track n[0]) {
-                          <button type="button" class="acao-secundaria acao-pequena" [class.nota-escolhida]="sat.nota === n[0]"
-                            [attr.aria-pressed]="sat.nota === n[0]" [disabled]="enviando()" (click)="avaliar(n[0])">{{ n[1] }}</button>
-                        }
-                      </div>
+                      <button type="button" class="botao acao-secundaria acao-pequena" (click)="modalSatisfacaoAberto.set(true)">
+                        {{ sat.nota ? 'Alterar avaliação' : 'Como foi o atendimento?' }}
+                      </button>
                       @if (sat.nota) {
-                        <div class="campo-linha" style="margin-top:8px">
-                          <label for="dc-comentario-nota">Comentário <small>(opcional)</small></label>
-                          <textarea id="dc-comentario-nota" rows="2" maxlength="2000" [(ngModel)]="comentarioNota" name="comentario-nota"></textarea>
-                        </div>
-                        <button type="button" class="acao-secundaria acao-pequena" style="margin-top:6px"
-                          [disabled]="enviando()" (click)="avaliar(sat.nota)">Enviar comentário</button>
+                        <small class="dado-rotulo" style="margin-top:4px;display:block">Atual: {{ sat.rotulo }}</small>
                       }
                     } @else if (sat.nota) {
                       <small class="dado-rotulo">Nota: {{ sat.rotulo }}</small>
@@ -891,6 +891,71 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
 
         </div>
       }
+
+        <!-- Modal: Vincular chamado (relação) -->
+        @if (modalRelacaoAberto()) {
+          @let c = chamado()!;
+          <div class="fundo-modal" (click)="modalRelacaoAberto.set(false); alterando.set(false)">
+            <div class="modal-portal" (click)="$event.stopPropagation()">
+              <div class="modal-cabecalho">
+                <h2 class="modal-titulo">Vincular chamado (relação)</h2>
+                <button type="button" class="botao-fechar-modal" (click)="modalRelacaoAberto.set(false); alterando.set(false)" aria-label="Fechar">✕</button>
+              </div>
+              <form class="modal-corpo formulario-linha-chamado" (submit)="$event.preventDefault(); salvarAlteracao(); modalRelacaoAberto.set(false)">
+                <div class="campo-linha"><label for="dc-rel-tipo">Tipo de relação</label>
+                  <select id="dc-rel-tipo" name="rel-tipo" [(ngModel)]="alteracao.tipo_relacao">
+                    <option [ngValue]="null">Nenhum</option>
+                    <option value="relacionado">Relacionado a</option>
+                    <option value="duplicata_de">Duplicata de</option>
+                    <option value="causado_por_problema">Causado por problema</option>
+                  </select></div>
+                @if (alteracao.tipo_relacao) {
+                  <div class="campo-linha"><label for="dc-rel-num">Nº do chamado pai</label>
+                    <input id="dc-rel-num" name="rel-num" type="number" min="1" placeholder="Ex: 1234"
+                      [ngModel]="alteracao._relacionado_numero" (ngModelChange)="alteracao._relacionado_numero = $event" /></div>
+                }
+                <div class="modal-rodape">
+                  <button type="button" class="botao acao-terciaria" (click)="modalRelacaoAberto.set(false); alterando.set(false)">Cancelar</button>
+                  <button type="submit" class="botao acao-primaria" [disabled]="enviando()">Salvar</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        }
+
+        <!-- Modal: Como foi o atendimento? (satisfação) -->
+        @if (modalSatisfacaoAberto()) {
+          @if (chamado()?.satisfacao; as sat) {
+            <div class="fundo-modal" (click)="modalSatisfacaoAberto.set(false)">
+              <div class="modal-portal modal-portal-pequeno" (click)="$event.stopPropagation()">
+                <div class="modal-cabecalho">
+                  <h2 class="modal-titulo">Como foi o atendimento?</h2>
+                  <button type="button" class="botao-fechar-modal" (click)="modalSatisfacaoAberto.set(false)" aria-label="Fechar">✕</button>
+                </div>
+                <div class="modal-corpo">
+                  <div class="botoes-linha notas-satisfacao" role="group" aria-label="Nota do atendimento">
+                    @for (n of notas; track n[0]) {
+                      <button type="button" class="botao acao-secundaria" [class.nota-escolhida]="sat.nota === n[0]"
+                        [attr.aria-pressed]="sat.nota === n[0]" [disabled]="enviando()" (click)="avaliar(n[0])">{{ n[1] }}</button>
+                    }
+                  </div>
+                  @if (sat.nota) {
+                    <div class="campo-linha" style="margin-top:12px">
+                      <label for="dc-comentario-nota2">Comentário <small>(opcional)</small></label>
+                      <textarea id="dc-comentario-nota2" rows="3" maxlength="2000" [(ngModel)]="comentarioNota" name="comentario-nota2"></textarea>
+                    </div>
+                  }
+                </div>
+                <div class="modal-rodape">
+                  <button type="button" class="botao acao-terciaria" (click)="modalSatisfacaoAberto.set(false)">Fechar</button>
+                  @if (sat.nota) {
+                    <button type="button" class="botao acao-primaria" [disabled]="enviando()" (click)="avaliar(sat.nota); modalSatisfacaoAberto.set(false)">Enviar avaliação</button>
+                  }
+                </div>
+              </div>
+            </div>
+          }
+        }
     </div>
   `,
 })
@@ -948,6 +1013,8 @@ export class DetalheChamadoComponent implements OnInit {
   protected readonly pondoPendente = signal(false);
   protected readonly pedindoAprovacao = signal(false);
   protected readonly alterando = signal(false);
+  protected readonly modalRelacaoAberto = signal(false);
+  protected readonly modalSatisfacaoAberto = signal(false);
   // Application Shell: controle de abas e dropdowns
   protected readonly abaAtiva = signal<'atendimento' | 'historico' | 'anexos' | 'aprovacoes'>('atendimento');
   protected readonly maisAcoesAberto = signal(false);
@@ -1135,6 +1202,12 @@ export class DetalheChamadoComponent implements OnInit {
 
   protected marcarTarefa(id: string, feita: boolean): void {
     this.executar(this.api.marcarTarefa(this.numero, id, feita), 'Não foi possível marcar a tarefa');
+  }
+
+  protected abrirModalRelacao(): void {
+    // Pré-carrega os dados de alteração e abre modal específico de vincular relação
+    this.abrirAlteracao();
+    this.modalRelacaoAberto.set(true);
   }
 
   protected abrirPedidoAprovacao(): void {

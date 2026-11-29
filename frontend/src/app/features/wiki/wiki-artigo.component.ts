@@ -31,7 +31,7 @@ interface EntradaToc { id: string; texto: string; nivel: 2 | 3; }
             <a routerLink="/wiki">Wiki</a>
             @if (artigo()!.livro_titulo) {
               <span> / </span>
-              <a [routerLink]="['/wiki', artigo()!.livro_id]">{{ artigo()!.livro_titulo }}</a>
+              <a [routerLink]="['/wiki/livros', artigo()!.livro_id]">{{ artigo()!.livro_titulo }}</a>
             }
             <span> / </span>
             <span>{{ artigo()!.titulo }}</span>
@@ -39,10 +39,10 @@ interface EntradaToc { id: string; texto: string; nivel: 2 | 3; }
 
           <div class="wiki-artigo-acoes">
             @if (artigo()!.pode_editar) {
-              <a [routerLink]="['/wiki/artigo', artigo()!.id, 'editar']" class="botao acao-secundaria">Editar</a>
-              <button type="button" class="botao acao-perigo-terciaria" (click)="confirmarExcluir()">Excluir</button>
+              <a [routerLink]="['/wiki/artigos', artigo()!.id, 'editar']" class="botao acao-secundaria">Editar</a>
+              <button type="button" class="botao acao-perigo" (click)="confirmarExcluir()">Excluir</button>
             }
-            <a [routerLink]="['/wiki/artigo', artigo()!.id, 'revisoes']" class="botao acao-terciaria">Histórico</a>
+            <a [routerLink]="['/wiki/artigos', artigo()!.id, 'revisoes']" class="botao acao-terciaria">Histórico</a>
           </div>
         </div>
 

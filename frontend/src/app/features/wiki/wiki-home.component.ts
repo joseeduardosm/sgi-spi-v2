@@ -42,7 +42,7 @@ const PALETAS_ICONE = [
           @if (painel()?.pode_administrar) {
             <a routerLink="/wiki/admin" class="botao acao-terciaria">⚙ Gerenciar livros</a>
           }
-          <a routerLink="/wiki/artigo/novo" class="botao acao-primaria">+ Novo artigo</a>
+          <a routerLink="/wiki/artigos/novo" class="botao acao-primaria">+ Novo artigo</a>
         </div>
       </div>
 
@@ -62,7 +62,7 @@ const PALETAS_ICONE = [
           <div class="wiki-busca-dropdown">
             @for (r of resultadosBusca(); track r.id) {
               <a
-                [routerLink]="['/wiki/artigo', r.id]"
+                [routerLink]="['/wiki/artigos', r.id]"
                 class="wiki-busca-resultado"
                 (mousedown)="$event.preventDefault()"
               >
@@ -130,7 +130,7 @@ const PALETAS_ICONE = [
         } @else {
           <div class="wiki-livros-grid">
             @for (livro of livros(); track livro.id; let i = $index) {
-              <a [routerLink]="['/wiki', livro.id]" class="wiki-livro-card">
+              <a [routerLink]="['/wiki/livros', livro.id]" class="wiki-livro-card">
                 <div class="wiki-livro-icone-box"
                      [style.background]="paleta(i).bg"
                      [style.color]="paleta(i).cor">
@@ -156,7 +156,7 @@ const PALETAS_ICONE = [
           } @else {
             <div class="wiki-recentes-lista">
               @for (a of recentes(); track a.id) {
-                <a [routerLink]="['/wiki/artigo', a.id]" class="wiki-recente-item">
+                <a [routerLink]="['/wiki/artigos', a.id]" class="wiki-recente-item">
                   <span class="wiki-recente-icone">📄</span>
                   <div class="wiki-recente-info">
                     <div class="wiki-recente-titulo">{{ a.titulo }}</div>

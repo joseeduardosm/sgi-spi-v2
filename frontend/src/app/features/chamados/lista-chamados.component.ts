@@ -77,10 +77,10 @@ const TAMANHO = 50;
                 }
               </tr></thead>
               <tbody>
-                @for (c of itens(); track c.id) {
-                  <tr>
-                    <td data-rotulo="Nº"><a class="numero-chamado" [routerLink]="['/chamados', c.numero]">#{{ c.numero }}</a></td>
-                    <td data-rotulo="Chamado"><span><a [routerLink]="['/chamados', c.numero]"><strong>{{ c.titulo }}</strong></a><br /><small>{{ c.servico_caminho }}</small></span></td>
+                @for (c of itens(); track c.id; let par = $even) {
+                  <tr class="linha-tabela-clicavel" [class.linha-par]="par" [routerLink]="['/chamados', c.numero]" style="cursor:pointer">
+                    <td data-rotulo="Nº"><strong>#{{ c.numero }}</strong></td>
+                    <td data-rotulo="Chamado"><span><strong>{{ c.titulo }}</strong><br /><small>{{ c.servico_caminho }}</small></span></td>
                     <td [attr.data-rotulo]="fila ? 'Solicitante' : 'Setor'"><span>{{ fila ? c.solicitante_nome : c.setor_nome }}@if (fila && c.responsavel_nome) { <br /><small>Com {{ c.responsavel_nome }}</small> }</span></td>
                     <td data-rotulo="Situação"><span><span class="selo-status" [attr.data-chamado]="cor(c)">{{ status(c) }}</span>
                       @if (c.importado) { <span class="selo-status" data-chamado="neutro">Importado do GLPI</span> }</span></td>

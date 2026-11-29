@@ -817,6 +817,13 @@
   }
 }
 
+// Tabela de chamados: linha inteira clicável com hover e cor alternada
+.linha-tabela-clicavel {
+  &:hover td { background: var(--spi-fundo-hover, rgba(0,0,0,.03)); }
+  transition: background .1s;
+}
+.linha-par td { background: var(--spi-superficie-alt, #f9fafb); }
+
 // Selos do módulo: a forma é a global (pílula); aqui só as cores, pelos atributos próprios do Chamados
 .selo-status[data-chamado] { color: var(--spi-info); background: var(--spi-info-suave); }
 .selo-status[data-chamado='alerta'] { color: var(--spi-alerta); background: var(--spi-alerta-suave); }

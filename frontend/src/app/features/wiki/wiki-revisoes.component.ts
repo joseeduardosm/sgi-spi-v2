@@ -20,7 +20,7 @@ import { WikiApiService } from './wiki-api.service';
           <nav class="wiki-breadcrumb">
             <a routerLink="/wiki">Wiki</a>
             <span> / </span>
-            <a [routerLink]="['/wiki/artigo', artigoId()]">Artigo</a>
+            <a [routerLink]="['/wiki/artigos', artigoId()]">Artigo</a>
             <span> / </span>
             <span>Histórico de revisões</span>
           </nav>

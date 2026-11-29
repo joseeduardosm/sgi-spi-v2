@@ -24,11 +24,11 @@ import { WikiApiService } from './wiki-api.service';
           </nav>
           <h1 class="pagina-titulo">Todos os artigos</h1>
         </div>
-        <a routerLink="/wiki/artigo/novo" class="botao acao-primaria">+ Novo artigo</a>
+        <a routerLink="/wiki/artigos/novo" class="botao acao-primaria">+ Novo artigo</a>
       </div>
 
       <!-- Filtros -->
-      <div class="wiki-lista-filtros">
+      <div class="wiki-lista-filtros" style="margin-top: 1rem">
         <input
           type="search"
           class="wiki-busca-input"
@@ -53,7 +53,7 @@ import { WikiApiService } from './wiki-api.service';
       } @else {
         <div class="wiki-recentes-lista">
           @for (a of artigos(); track a.id) {
-            <a [routerLink]="['/wiki/artigo', a.id]" class="wiki-recente-item">
+            <a [routerLink]="['/wiki/artigos', a.id]" class="wiki-recente-item">
               <span class="wiki-recente-icone">📄</span>
               <div class="wiki-recente-info">
                 <div class="wiki-recente-titulo">{{ a.titulo }}</div>

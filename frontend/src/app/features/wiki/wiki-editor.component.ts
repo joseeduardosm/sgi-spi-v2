@@ -30,10 +30,10 @@ import { WikiApiService } from './wiki-api.service';
             <a routerLink="/wiki">Wiki</a>
             @if (artigo()?.livro_id) {
               <span> / </span>
-              <a [routerLink]="['/wiki', artigo()!.livro_id]">{{ artigo()!.livro_titulo ?? 'Livro' }}</a>
+              <a [routerLink]="['/wiki/livros', artigo()!.livro_id]">{{ artigo()!.livro_titulo ?? 'Livro' }}</a>
             } @else if (livroId) {
               <span> / </span>
-              <a [routerLink]="['/wiki', livroId]">{{ livroNome }}</a>
+              <a [routerLink]="['/wiki/livros', livroId]">{{ livroNome }}</a>
             }
             <span> / </span>
             <span>{{ artigo() ? 'Editar' : 'Novo artigo' }}</span>
@@ -264,7 +264,7 @@ export class WikiEditorComponent implements OnInit {
       : this.api.criarArtigo(dados);
 
     req.subscribe({
-      next: (a) => this.router.navigate(['/wiki/artigo', a.id]),
+      next: (a) => this.router.navigate(['/wiki/artigos', a.id]),
       error: (e) => { this.dialogos.mostrarErro(e, 'Erro ao salvar o artigo'); this.salvando.set(false); },
     });
   }

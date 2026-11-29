@@ -14,6 +14,7 @@ import { ChamadosApiService } from './chamados-api.service';
 import { MigracaoGlpiComponent } from './migracao-glpi.component';
 import { CampoEscolhaComponent, OpcaoEscolha } from '../../shared/componentes/campo-escolha/campo-escolha.component';
 import { PALETA_MARCADORES, classeMarcador } from '../tarefas/marcadores.paleta';
+import { EditorRicoComponent } from '../contratacoes/editor-rico.component';
 import {
   CampoLeitura, Servico, CorStatus, dataHora, DIAS_SEMANA, GravacaoRecorrente, ParametrosGerais, Recorrente, ROTULOS_COR, SaudeChamados, SetorAtendimento,
   StatusApresentacao, Substatus, Expediente, FaixaExpediente, GravacaoCampo, GravacaoServico, MarcadorChamadoAdmin, GravacaoMarcadorChamado, ROTULOS_PRIORIDADE, ROTULOS_TIPO_CAMPO, ROTULOS_UNIDADE, SetorResumo, Sla,
@@ -53,7 +54,7 @@ function servicoVazio(): GravacaoServico {
 
 @Component({
   selector: 'app-parametros-chamados',
-  imports: [FormsModule, CabecalhoChamadosComponent, EsqueletoComponent, MigracaoGlpiComponent, CampoEscolhaComponent, SeletorCorComponent],
+  imports: [FormsModule, CabecalhoChamadosComponent, EsqueletoComponent, MigracaoGlpiComponent, CampoEscolhaComponent, SeletorCorComponent, EditorRicoComponent],
   template: `
     <div class="modulo-chamados">
       <app-cabecalho-chamados titulo="Parâmetros" descricao="Serviços, prazos e horários de trabalho. Nada disso fica no código: muda aqui e vale para os próximos chamados." />
@@ -353,7 +354,8 @@ function servicoVazio(): GravacaoServico {
                 <div><label for="pr-cat">Serviço</label>
                   <app-campo-escolha idCampo="pr-cat" name="cat" required [opcoes]="opCategoriasAtivas()" [(ngModel)]="rec.servico_id" /></div>
                 <div class="ocupa-duas"><label for="pr-titulo">Título do chamado</label><input id="pr-titulo" name="titulo" required minlength="3" maxlength="250" [(ngModel)]="rec.titulo" /></div>
-                <div class="ocupa-duas"><label for="pr-desc">Descrição <small>(opcional)</small></label><textarea id="pr-desc" name="desc" rows="2" [(ngModel)]="rec.descricao"></textarea></div>
+                <div class="ocupa-duas"><label>Descrição <small>(opcional)</small></label>
+                  @defer (on idle) { <app-editor-rico [(html)]="rec.descricao" rotulo="Descrição do chamado recorrente" [colarFormatado]="true" /> } @placeholder { <textarea name="desc" rows="3" [(ngModel)]="rec.descricao"></textarea> }</div>
                 <div><label for="pr-qtd">A cada</label><input id="pr-qtd" name="qtd" type="number" min="1" required [(ngModel)]="rec.periodicidade_quantidade" /></div>
                 <div><label for="pr-uni">Período</label>
                   <app-campo-escolha idCampo="pr-uni" name="uni" [opcoes]="opPeriodicidade" [(ngModel)]="rec.periodicidade_unidade" /></div>

@@ -155,6 +155,8 @@ export interface Baixa {
 export interface IndicadoresPatrimonio {
   total_bens: number; valor_aquisicao: string; valor_atual: string; fora_garantia: number; aguardando_baixa: number; solicitacoes_pendentes: number;
   dados_contabeis_pendentes: number; movimentacoes_em_aberto: number;
+  bens_cadastrados_hoje: number; bens_atualizados_hoje: number;
+  movimentacoes_pendentes: number; movimentacoes_aprovadas: number; movimentacoes_realizadas: number;
 }
 export interface LinhaGarantia { id: string; chapa: string | null; rotulo: string; descricao: string; sala: string; fim_garantia: string | null; dias: number | null; vence_em_90_dias: boolean }
 export interface PainelPatrimonio {

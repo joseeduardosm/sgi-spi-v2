@@ -13,7 +13,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.banco import hoje_sao_paulo
+from app.core.banco import FUSO_SAO_PAULO, hoje_sao_paulo
 from app.models.patrimonio import Baixa, Bem, Classificacao, EventoPatrimonio, GrupoMaterial, Localizacao, Movimentacao
 from app.models.usuario import Usuario
 from app.services.patrimonio import servico_bens
@@ -70,14 +70,24 @@ def painel(sessao: Session, *, agrupar_por: str = "andar", situacao: str | None 
         if servico_bens.situacao_garantia(bem, hoje) == "vencida":
             fora_garantia.append(bem)
     em_aberto = sessao.scalar(select(func.count(Movimentacao.id)).where(Movimentacao.status.in_(("pendente", "autorizada")))) or 0
-    solicitacoes = (sessao.scalar(select(func.count(Movimentacao.id)).where(Movimentacao.status == "pendente")) or 0) \
+    movs_pendentes = sessao.scalar(select(func.count(Movimentacao.id)).where(Movimentacao.status == "pendente")) or 0
+    movs_aprovadas = sessao.scalar(select(func.count(Movimentacao.id)).where(Movimentacao.status == "autorizada")) or 0
+    movs_realizadas = sessao.scalar(select(func.count(Movimentacao.id)).where(Movimentacao.status == "concluida")) or 0
+    solicitacoes = movs_pendentes \
         + (sessao.scalar(select(func.count(Classificacao.id)).where(Classificacao.status == "pendente")) or 0) \
         + (sessao.scalar(select(func.count(Baixa.id)).where(Baixa.status == "aguardando_aceite")) or 0)
+    # Janela de hoje em São Paulo convertida para UTC (para comparar com os campos UTC do banco)
+    inicio_hoje = datetime(hoje.year, hoje.month, hoje.day, tzinfo=FUSO_SAO_PAULO)
+    inicio_amanha = inicio_hoje + timedelta(days=1)
+    bens_cadastrados_hoje = sum(1 for b in bens if inicio_hoje <= b.criado_em < inicio_amanha)
+    bens_atualizados_hoje = sum(1 for b in bens if inicio_hoje <= b.atualizado_em < inicio_amanha and not (inicio_hoje <= b.criado_em < inicio_amanha))
     return {
         "indicadores": {
             "total_bens": len(bens), "valor_aquisicao": aquisicao, "valor_atual": atual, "fora_garantia": len(fora_garantia),
             "aguardando_baixa": sum(1 for b in bens if b.situacao in ("inservivel", "extraviado")), "solicitacoes_pendentes": solicitacoes,
             "dados_contabeis_pendentes": len(pendentes), "movimentacoes_em_aberto": em_aberto,
+            "bens_cadastrados_hoje": bens_cadastrados_hoje, "bens_atualizados_hoje": bens_atualizados_hoje,
+            "movimentacoes_pendentes": movs_pendentes, "movimentacoes_aprovadas": movs_aprovadas, "movimentacoes_realizadas": movs_realizadas,
         },
         "agrupar_por": agrupar_por,
         "grupos": [{"chave": k[0], "rotulo": k[1], **v} for k, v in sorted(grupos.items())],

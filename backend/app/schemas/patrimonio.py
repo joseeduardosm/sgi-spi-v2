@@ -588,6 +588,11 @@ class IndicadoresPatrimonio(BaseModel):
     solicitacoes_pendentes: int = Field(..., description="Movimentações, classificações e baixas aguardando aprovação.")
     dados_contabeis_pendentes: int
     movimentacoes_em_aberto: int
+    bens_cadastrados_hoje: int = 0
+    bens_atualizados_hoje: int = 0
+    movimentacoes_pendentes: int = 0
+    movimentacoes_aprovadas: int = 0
+    movimentacoes_realizadas: int = 0
 
 
 class GrupoPainel(BaseModel):

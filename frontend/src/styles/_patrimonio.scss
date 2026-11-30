@@ -330,6 +330,31 @@
   .pat-fotos img, .pat-foto-vazia { width: 140px; height: 140px; border-radius: var(--spi-raio-g); object-fit: cover; background: var(--cor-f1f2f4); display: grid; place-items: center; font-size: 12px; }
   .pat-adicionar-foto { display: grid; place-items: center; width: 140px; height: 140px; border: 2px dashed var(--cor-e2e5e8); border-radius: var(--spi-raio-g); color: var(--spi-vermelho); font-weight: 700; cursor: pointer; }
 
+  /* Cards do cabeçalho do painel (6 indicadores rápidos) */
+  .pat-cards-header {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .pat-card-header {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 14px 16px;
+    border: 1px solid var(--cor-e8eaec);
+    border-radius: var(--spi-raio-g);
+    background: var(--cor-ffffff);
+
+    b { font-size: 26px; line-height: 1.1; color: var(--spi-texto); }
+    span { color: var(--spi-apagado); font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; }
+
+    &.destaque { border-color: var(--spi-vermelho); background: var(--spi-vermelho-suave); b { color: var(--spi-vermelho); } }
+    &.alerta { border-color: var(--cor-f0c9cd); background: var(--spi-vermelho-suave); }
+    &.sucesso { border-color: #b7ddb0; background: #f0faf0; b { color: #2a7a2a; } }
+  }
+
   /* Painel */
   .pat-indicadores {
     display: grid;

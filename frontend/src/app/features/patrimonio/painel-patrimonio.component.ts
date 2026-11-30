@@ -90,6 +90,14 @@ const ROTULOS_AGRUPAMENTO: Record<Agrupamento, string> = { andar: 'Andar', sala:
       </div>
 
       @if (painel(); as p) {
+        <div class="pat-cards-header">
+          <div class="pat-card-header"><b>{{ p.indicadores.bens_cadastrados_hoje }}</b><span>Cadastrados hoje</span></div>
+          <div class="pat-card-header"><b>{{ p.indicadores.bens_atualizados_hoje }}</b><span>Atualizados hoje</span></div>
+          <div class="pat-card-header destaque"><b>{{ p.indicadores.total_bens }}</b><span>Total de bens</span></div>
+          <div class="pat-card-header" [class.alerta]="p.indicadores.movimentacoes_pendentes > 0"><b>{{ p.indicadores.movimentacoes_pendentes }}</b><span>Movimentações pendentes</span></div>
+          <div class="pat-card-header"><b>{{ p.indicadores.movimentacoes_aprovadas }}</b><span>Movimentações aprovadas</span></div>
+          <div class="pat-card-header sucesso"><b>{{ p.indicadores.movimentacoes_realizadas }}</b><span>Movimentações realizadas</span></div>
+        </div>
         <div class="pat-indicadores">
           <div><b>{{ p.indicadores.total_bens }}</b><span>Bens</span></div>
           <div><b>{{ p.indicadores.valor_aquisicao | moeda }}</b><span>Valor de aquisição</span></div>

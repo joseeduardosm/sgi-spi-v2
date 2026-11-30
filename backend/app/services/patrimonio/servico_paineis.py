@@ -155,35 +155,34 @@ def feed(sessao: Session, *, dias: int = 30, limite: int = 80) -> list[dict]:
             ocorrido_em=ev.ocorrido_em,
         ))
 
-    # Eventos 'alterou' — 1 por bem por hora (evita ruído de edições em cascata)
-    alteracoes = sessao.execute(
-        select(
-            EventoPatrimonio.bem_id,
-            Bem.chapa, Bem.descricao.label("bem_desc"), GrupoMaterial.nome.label("grupo_nome"),
-            func.max(EventoPatrimonio.autor_nome).label("autor_nome"),
-            func.date_trunc("hour", EventoPatrimonio.ocorrido_em).label("hora"),
-            func.max(EventoPatrimonio.ocorrido_em).label("ocorrido_em"),
-        )
+    # Eventos 'alterou' — deduplica por (bem_id, hora) em Python para evitar ruído
+    alteracoes_rows = sessao.execute(
+        select(EventoPatrimonio, Bem.chapa, Bem.descricao.label("bem_desc"), GrupoMaterial.nome.label("grupo_nome"))
         .join(Bem, Bem.id == EventoPatrimonio.bem_id)
         .outerjoin(GrupoMaterial, GrupoMaterial.id == Bem.grupo_id)
         .where(EventoPatrimonio.tipo == "alterou", EventoPatrimonio.ocorrido_em >= corte)
-        .group_by(EventoPatrimonio.bem_id, Bem.chapa, Bem.descricao, GrupoMaterial.nome, func.date_trunc("hour", EventoPatrimonio.ocorrido_em))
-        .order_by(func.max(EventoPatrimonio.ocorrido_em).desc())
-        .limit(limite)
+        .order_by(EventoPatrimonio.ocorrido_em.desc())
+        .limit(limite * 8)
     ).all()
 
-    for row in alteracoes:
+    vistos_alt: set[tuple] = set()
+    for ev, chapa, bem_desc, grupo_nome in alteracoes_rows:
+        hora = ev.ocorrido_em.replace(minute=0, second=0, microsecond=0)
+        chave_alt = (ev.bem_id, hora)
+        if chave_alt in vistos_alt:
+            continue
+        vistos_alt.add(chave_alt)
         itens.append(_item(
             "atualizou",
-            id=f"alt-{row.bem_id}-{row.hora}",
+            id=f"alt-{ev.bem_id}-{hora.isoformat()}",
             descricao="",
-            bem_id=row.bem_id,
-            bem_chapa=row.chapa,
-            bem_descricao=row.bem_desc,
-            bem_grupo=row.grupo_nome,
+            bem_id=ev.bem_id,
+            bem_chapa=chapa,
+            bem_descricao=bem_desc,
+            bem_grupo=grupo_nome,
             processo_id=None,
-            autor_nome=row.autor_nome or "—",
-            ocorrido_em=row.ocorrido_em,
+            autor_nome=ev.autor_nome or "—",
+            ocorrido_em=ev.ocorrido_em,
         ))
 
     # ── 2. Movimentações (ciclo de vida do processo) ─────────────────────────

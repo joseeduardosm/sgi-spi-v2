@@ -22,6 +22,7 @@ import { LinhaDoTempoComponent } from '../compartilhado/linha-do-tempo.component
 import { MESES, PAPEIS, PERIODICIDADES, ROTULOS_CAMPO, ROTULOS_SITUACAO, ROTULOS_TIPO_ITEM } from '../compartilhado/rotulos';
 import { AbaChecklistsComponent } from './aba-checklists.component';
 import { AbaCorrecoesComponent } from './aba-correcoes.component';
+import { AbaMesParcialComponent } from './aba-meses-parciais.component';
 import { AbaDocumentosComponent } from './aba-documentos.component';
 import { PortariasEquipeComponent } from './portarias-equipe.component';
 import { AutenticacaoService } from '../../../core/autenticacao/autenticacao.service';
@@ -35,14 +36,14 @@ import { EsqueletoComponent } from '../../../shared/componentes/esqueleto/esquel
 import { TornarSemEfeitoComponent } from '../compartilhado/tornar-sem-efeito.component';
 import { AbaEventosComponent } from './aba-eventos.component';
 /** Abas da tela de detalhe. */
-type Aba = 'principal' | 'itens' | 'previsao' | 'processos' | 'equipe' | 'documentos' | 'checklists' | 'formularios' | 'correcoes' | 'notas' | 'diario' | 'execucao' | 'eventos';
+type Aba = 'principal' | 'itens' | 'previsao' | 'processos' | 'equipe' | 'documentos' | 'checklists' | 'formularios' | 'correcoes' | 'notas' | 'diario' | 'execucao' | 'eventos' | 'meses_parciais';
 
 /** Tela 3: detalhe do contrato com abas. */
 @Component({
   selector: 'app-detalhe-contrato',
   imports: [AbaEventosComponent, EsqueletoComponent, TornarSemEfeitoComponent, 
     RouterLink, AvatarComponent, BotaoCopiarComponent, CabecalhoModuloComponent, HistoricoCampoComponent, LinhaDoTempoComponent, AbaPrevisaoComponent, AbaDocumentosComponent,
-    AbaChecklistsComponent, AbaCorrecoesComponent, AbaFormulariosComponent, AbaNotasComponent, AbaDiarioComponent, AbaExecucaoComponent, PortariasEquipeComponent, ...PIPES_FORMATACAO,
+    AbaChecklistsComponent, AbaCorrecoesComponent, AbaFormulariosComponent, AbaNotasComponent, AbaDiarioComponent, AbaExecucaoComponent, PortariasEquipeComponent, AbaMesParcialComponent, ...PIPES_FORMATACAO,
   ],
   templateUrl: './detalhe-contrato.component.html',
 })
@@ -73,6 +74,7 @@ export class DetalheContratoComponent {
     { id: 'checklists', rotulo: 'Checklists' },
     { id: 'formularios', rotulo: 'Formulários de avaliação' },
     { id: 'correcoes', rotulo: 'Correções de itens' },
+    { id: 'meses_parciais', rotulo: 'Meses parciais' },
     { id: 'notas', rotulo: 'Notas de Empenho' },
     { id: 'diario', rotulo: 'Diário de bordo' },
     { id: 'execucao', rotulo: 'Execução' },

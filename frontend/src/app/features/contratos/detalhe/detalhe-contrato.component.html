@@ -266,6 +266,7 @@
     @case ('documentos') { <app-aba-documentos [contratoId]="c.id" [podeEditar]="c.permissoes.pode_editar" /> }
     @case ('checklists') { <app-aba-checklists [contratoId]="c.id" [podeEditar]="c.permissoes.pode_editar" /> }
     @case ('correcoes') { <app-aba-correcoes [contratoId]="c.id" [itens]="c.itens" (aplicada)="carregar()" /> }
+    @case ('meses_parciais') { <app-aba-meses-parciais [contratoId]="c.id" /> }
     @case ('formularios') { <app-aba-formularios [contratoId]="c.id" [podeEditar]="c.permissoes.pode_editar" /> }
     @case ('notas') { <app-aba-notas [contratoId]="c.id" [podeEditar]="c.permissoes.pode_editar" /> }
     @case ('diario') { <app-aba-diario [contratoId]="c.id" [usuarioId]="usuarioId()" /> }

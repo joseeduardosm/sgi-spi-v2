@@ -45,9 +45,10 @@ from app.models.contratos import (
     NotaEmpenho,
     SelecaoNotaEmpenho,
 )
-from app.models.contratos.execucao import ETAPAS_PARALELAS, TIPOS_DIFERENCA, DocumentoMensal
+from app.models.contratos.execucao import ETAPAS_PARALELAS, TIPOS_DIFERENCA, DocumentoMensal, QuantidadeMesParcialItem
 from app.models.usuario import Usuario
 from app.schemas.contratos.execucao import (
+    ObSigeoSugerida,
     Contestacao,
     ConferenciaNota,
     DescontoReajuste,
@@ -634,7 +635,8 @@ def _rotulo_do_trecho(trecho: valores.TrechoCompetencia, precos: list[Decimal], 
     return base
 
 
-def itens_previstos(contrato: Contrato, periodo: calculos.PeriodoExecucao, itens_do_contrato=None) -> list[ItemMedicao]:
+def itens_previstos(contrato: Contrato, periodo: calculos.PeriodoExecucao, itens_do_contrato=None,
+                    overrides_parciais: dict[tuple, "Decimal"] | None = None) -> list[ItemMedicao]:
     """Fotografia dos itens na competência: preço vigente e quantidade prevista (pró-rata por item).
 
     A competência é cortada em trechos nas viradas (mudança de vigência ou data de efeito de reajuste). Sem virada, uma linha por item.
@@ -642,6 +644,7 @@ def itens_previstos(contrato: Contrato, periodo: calculos.PeriodoExecucao, itens
     inclusive os "sempre integral"). Fora dele, vale a regra de sempre: pró-rata nos meses parciais para quem usa; mês cheio para os demais.
 
     `itens_do_contrato` permite calcular com itens alternativos (a prévia de uma correção usa cópias com os valores propostos, sem tocar no cadastro).
+    `overrides_parciais` é um dict {(item_id, competencia): quantidade_manual} para meses parciais definidos pelo fiscal.
     """
     trechos = valores.trechos_da_competencia(contrato, periodo)
     dividido = len(trechos) > 1
@@ -664,9 +667,15 @@ def itens_previstos(contrato: Contrato, periodo: calculos.PeriodoExecucao, itens
             for parte in trecho.partes:
                 irmas = partes_por_mes[parte.competencia]
                 if item.tipo == "continuo":
-                    # Mês cortado: pelos dias da parte; senão, pró-rata (se o item usar) ou mês cheio
-                    f = parte.fator if (len(irmas) > 1 or item.calcula_pro_rata) else Decimal(1)
-                    quantidade += valores.quantidade_mensal_em(contrato, item, parte.competencia) * f
+                    # Override de mês parcial: o fiscal definiu a quantidade exata; ignora o cálculo automático
+                    override = (overrides_parciais or {}).get((item.id, parte.competencia))
+                    if override is not None:
+                        quantidade += override
+                        f = Decimal(1)  # fator simbólico — o override já é a quantidade final
+                    else:
+                        # Mês cortado: pelos dias da parte; senão, pró-rata (se o item usar) ou mês cheio
+                        f = parte.fator if (len(irmas) > 1 or item.calcula_pro_rata) else Decimal(1)
+                        quantidade += valores.quantidade_mensal_em(contrato, item, parte.competencia) * f
                 else:
                     # Sob demanda: o apontamento do mês na vigência da parte, repartido pelos dias se o mês tem mais de um preço nela
                     mesma_vigencia = [i for i in irmas if i.sequencia_vigencia == parte.sequencia_vigencia]
@@ -698,7 +707,8 @@ def _periodos_por_inicio(contrato: Contrato) -> dict:
     return {p.inicio: p for p in calculos.periodos_de_execucao(vigencias(contrato), contrato.periodicidade_meses)}
 
 
-def sincronizar_competencia(contrato: Contrato, competencia: Competencia, periodos: dict | None = None, itens_do_contrato=None, aplicar: bool = True) -> dict | None:
+def sincronizar_competencia(contrato: Contrato, competencia: Competencia, periodos: dict | None = None, itens_do_contrato=None, aplicar: bool = True,
+                            overrides_parciais: dict | None = None) -> dict | None:
     """Alinha as linhas de item de uma competência aberta ao cadastro, preservando a `quantidade_medida`.
 
     Atualiza preço, quantidade prevista, fator, ordem e descrição; cria a linha de item novo; remove a de item que saiu do contrato (se nada foi
@@ -713,7 +723,7 @@ def sincronizar_competencia(contrato: Contrato, competencia: Competencia, period
     if periodo is None:
         return None
     atuais = {(i.item_id, i.segmento): i for i in competencia.itens if i.item_id is not None}
-    novos = {(i.item_id, i.segmento): i for i in itens_previstos(contrato, periodo, itens_do_contrato)}
+    novos = {(i.item_id, i.segmento): i for i in itens_previstos(contrato, periodo, itens_do_contrato, overrides_parciais=overrides_parciais)}
     resultado: dict = {"alteradas": [], "incluidas": [], "removidas": [], "valor_antes": ZERO, "valor_depois": ZERO}
     # Mudou a divisão do mês em trechos (reajuste ou prorrogação no meio do mês) e já há quantidade medida: as linhas não são refeitas
     if {c[1] for c in atuais} != {c[1] for c in novos} and any(i.quantidade_medida > 0 for i in competencia.itens):
@@ -750,29 +760,43 @@ def sincronizar_competencia(contrato: Contrato, competencia: Competencia, period
     return resultado
 
 
-def sincronizar_abertas(contrato: Contrato) -> list[tuple[Competencia, dict]]:
+def sincronizar_abertas(contrato: Contrato, sessao: Session | None = None) -> list[tuple[Competencia, dict]]:
     """Sincroniza todas as competências abertas do contrato; devolve só as que mudaram."""
     periodos = _periodos_por_inicio(contrato)
+    overrides = _overrides_parciais(sessao, contrato)
     mudadas = []
     for competencia in competencias_abertas(contrato):
-        r = sincronizar_competencia(contrato, competencia, periodos)
+        r = sincronizar_competencia(contrato, competencia, periodos, overrides_parciais=overrides)
         if r and (r["alteradas"] or r["incluidas"] or r["removidas"]):
             mudadas.append((competencia, r))
     return mudadas
 
 
-def garantir_itens(contrato: Contrato, competencia: Competencia) -> bool:
+def _overrides_parciais(sessao: Session | None, contrato: Contrato) -> dict[tuple, Decimal]:
+    """Carrega os overrides de quantidade para meses parciais do contrato (dict {(item_id, competencia): qty})."""
+    if sessao is None:
+        return {}
+    ids_itens = [item.id for item in contrato.itens]
+    if not ids_itens:
+        return {}
+    rows = sessao.scalars(select(QuantidadeMesParcialItem).where(QuantidadeMesParcialItem.item_id.in_(ids_itens))).all()
+    return {(r.item_id, r.competencia): r.quantidade_manual for r in rows}
+
+
+def garantir_itens(contrato: Contrato, competencia: Competencia, sessao: Session | None = None) -> bool:
     """Início da medição: a competência liberada copia os itens do cadastro agora (uma única vez; depois ficam congelados).
 
     Antes disso (período em andamento) ela não guarda itens. Competências complementares e migradas do SGI já nascem completas
     ou fora do calendário e não são tocadas. Devolve se copiou.
+    Passa `sessao` para aplicar overrides de quantidade de meses parciais definidos pelo fiscal.
     """
     if competencia.tipo != "regular" or competencia.itens or competencia.medicao_concluida_em is not None or not _liberada(competencia):
         return False
     periodo = _periodos_por_inicio(contrato).get(competencia.periodo_inicio)
     if periodo is None:
         return False
-    competencia.itens = itens_previstos(contrato, periodo)
+    overrides = _overrides_parciais(sessao, contrato)
+    competencia.itens = itens_previstos(contrato, periodo, overrides_parciais=overrides)
     competencia.versao_cadastro_sincronizada = contrato.versao_cadastro
     return True
 
@@ -929,7 +953,7 @@ def detalhar(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID,
     contrato = obter_contrato(sessao, contrato_id)
     competencia = _carregar_competencia(sessao, contrato, competencia_id)
     # Primeiro acesso com o período encerrado: a medição começa e os itens são copiados (uma vez só)
-    if garantir_itens(contrato, competencia):
+    if garantir_itens(contrato, competencia, sessao=sessao):
         sessao.commit()
     # Todos os anexos da competência em uma consulta: {id: anexo}
     anexos = {a.id: a for a in sessao.scalars(select(Anexo).where(Anexo.id.in_(_ids_anexos(competencia))))}
@@ -974,7 +998,8 @@ def detalhar(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID,
                 id=i.id, ordem=i.ordem, descricao=i.descricao, segmento=i.segmento, periodo_rotulo=i.periodo_rotulo or "", tipo=i.tipo, calcula_pro_rata=i.calcula_pro_rata,
                 valor_unitario=i.valor_unitario, fator_meses=i.fator_meses, quantidade_prevista=i.quantidade_prevista,
                 quantidade_medida=i.quantidade_medida, acerto=i.acerto or ZERO, subtotal=subtotal_item(i),
-                saldo=saldos[i.id].saldo, glosas=saldos[i.id].glosas, saldo_liquido=saldos[i.id].saldo_liquido, despesa_variavel=i.despesa_variavel,
+                saldo=saldos[i.id].saldo, glosas=saldos[i.id].glosas, saldo_liquido=saldos[i.id].saldo_liquido,
+                saldo_acumulado_anterior=saldos[i.id].saldo_acumulado_anterior, despesa_variavel=i.despesa_variavel,
             )
             for i in competencia.itens
         ],
@@ -1009,6 +1034,7 @@ def detalhar(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID,
         pode_excluir_adicional=competencia.tipo == "adicional" and competencia.etapa_atual != "concluida" and pode_editar(sessao, contrato, usuario),
         adicional_justificativa=competencia.adicional_justificativa, adicional_por_nome=competencia.adicional_por_nome,
         adicional_anexo=_arquivo(competencia.adicional_anexo),
+        excedente_justificativa=competencia.excedente_justificativa, excedente_por_nome=competencia.excedente_por_nome,
         reaberturas_permitidas=pode_reabrir(sessao, contrato, usuario),
         glosas_periodo=glosas_periodo,
         email_nf=EmailMedicao(enviado_em=competencia.email_nf_enviado_em, ok=competencia.email_nf_ok,
@@ -1061,6 +1087,9 @@ def detalhar(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID,
         ordem_bancaria=_arquivo(competencia.ob_anexo),
         ob_origem=competencia.ob_origem, ob_numero=competencia.ob_numero, ob_data=competencia.ob_data, ob_valor=competencia.ob_valor,
         ob_sigeo_pendencia=competencia.ob_sigeo_pendencia, ob_sigeo_verificado_em=competencia.ob_sigeo_verificado_em,
+        # OBs sugeridas só fazem sentido enquanto a competência espera a OB
+        ob_sigeo_sugestoes=[ObSigeoSugerida(**d) for d in competencia.ob_sigeo_sugestoes or []]
+        if competencia.etapa_atual == "ordem_bancaria" and competencia.ob_anexo_id is None else [],
         carga_historica=LeituraCargaHistorica(em=competencia.carga_historica_em, observacao=competencia.carga_historica_obs or "", excedentes=excedentes_da_medicao(contrato, competencia))
         if competencia.carga_historica_em else None,
         concluida_em=competencia.concluida_em,
@@ -1126,10 +1155,16 @@ def _exigir_saldo(notas: list[NotaEmpenho], valor: Decimal, reservado: dict[uuid
 
 @dataclass(frozen=True)
 class SaldoItem:
-    """Quanto pode ser medido de um item na competência: saldo − glosas do período = saldo líquido."""
+    """Quanto pode ser medido de um item na competência: saldo − glosas do período = saldo líquido.
+
+    ``saldo_acumulado_anterior`` é o excedente não medido de competências regulares anteriores da mesma
+    vigência (apenas itens contínuos em competências regulares). O teto total é
+    ``saldo_liquido + saldo_acumulado_anterior``; ao usar o acumulado, a justificativa é obrigatória.
+    """
     saldo: Decimal
     glosas: Decimal
     saldo_liquido: Decimal
+    saldo_acumulado_anterior: Decimal = ZERO
 
 
 def saldos_da_medicao(contrato: Contrato, competencia: Competencia) -> dict[uuid.UUID, SaldoItem]:
@@ -1169,22 +1204,43 @@ def saldos_da_medicao(contrato: Contrato, competencia: Competencia) -> dict[uuid
         else:
             saldo = linha.quantidade_prevista
         glosa = glosas_do_trecho(linha).get(linha.item_id, ZERO)
-        resultado[linha.id] = SaldoItem(saldo, glosa, max(ZERO, saldo - glosa))
+        # Acumulado de meses anteriores: só para itens contínuos em competências regulares; soma o
+        # não-medido de cada competência regular anterior da mesma vigência que já concluiu a medição.
+        acumulado = ZERO
+        if regular and item is not None and item.tipo == "continuo":
+            seq = linha.sequencia_vigencia or competencia.sequencia_vigencia
+            for ant in contrato.competencias:
+                if (ant.tipo == "regular" and ant.medicao_concluida_em is not None
+                        and ant.periodo_inicio < competencia.periodo_inicio
+                        and ant.sequencia_vigencia == seq):
+                    for ant_linha in ant.itens:
+                        if ant_linha.item_id == linha.item_id:
+                            # O não-medido deste mês anterior vira saldo disponível agora
+                            nao_medido = max(ZERO, ant_linha.quantidade_prevista - ant_linha.quantidade_medida)
+                            acumulado += nao_medido
+        resultado[linha.id] = SaldoItem(saldo, glosa, max(ZERO, saldo - glosa), acumulado)
     return resultado
 
 
 def excedentes_da_medicao(contrato: Contrato, competencia: Competencia) -> list[str]:
-    """Linhas cuja medição passa do saldo líquido (saldo − glosas), com a explicação de cada uma."""
+    """Linhas cuja medição passa do teto permitido, com a explicação de cada uma.
+
+    O teto é ``saldo_liquido + saldo_acumulado_anterior``. Medições que apenas usam o acumulado
+    (entre saldo_liquido e o teto) são permitidas, mas exigem justificativa — validada em
+    ``salvar_medicao``, não aqui.
+    """
     saldos = saldos_da_medicao(contrato, competencia)
     avisos = []
     for linha in competencia.itens:
         saldo = saldos[linha.id]
-        if linha.quantidade_medida > saldo.saldo_liquido:
+        teto = saldo.saldo_liquido + saldo.saldo_acumulado_anterior
+        if linha.quantidade_medida > teto:
             conta = f"saldo {saldo.saldo:.4f} − glosas {saldo.glosas:.4f}" if saldo.glosas else f"saldo {saldo.saldo:.4f}"
+            acum = f" + acumulado {saldo.saldo_acumulado_anterior:.4f}" if saldo.saldo_acumulado_anterior else ""
             dica = " Registre um aditamento para ampliar o limite." if linha.tipo == "sob_demanda" and not saldo.glosas else ""
             avisos.append(
-                f"\"{linha.descricao_completa}\": a medição ({linha.quantidade_medida:.4f}) passa do saldo líquido "
-                f"({saldo.saldo_liquido:.4f} = {conta}).{dica}"
+                f"\"{linha.descricao_completa}\": a medição ({linha.quantidade_medida:.4f}) passa do teto "
+                f"({teto:.4f} = {conta}{acum}).{dica}"
             )
     return avisos
 
@@ -1194,7 +1250,7 @@ def salvar_medicao(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid
     contrato = obter_contrato(sessao, contrato_id)
     exigir_edicao(sessao, contrato, autor)
     competencia = _carregar_competencia(sessao, contrato, competencia_id)
-    garantir_itens(contrato, competencia)
+    garantir_itens(contrato, competencia, sessao=sessao)
     sincronizar_se_defasada(contrato, competencia)
     _exigir_liberada(competencia)
     _exigir_etapa(competencia, "medicao", "A medição")
@@ -1219,10 +1275,27 @@ def salvar_medicao(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid
         if linha.despesa_variavel is not None:
             alterou |= item.despesa_variavel != linha.despesa_variavel
             item.despesa_variavel = linha.despesa_variavel
-    # Nenhum item pode ser medido acima do saldo líquido (saldo − glosas do diário de bordo)
+    # Nenhum item pode ser medido acima do teto (saldo líquido + acumulado de meses anteriores)
     excedentes = excedentes_da_medicao(contrato, competencia)
     if excedentes:
         raise ErroRegraContrato(" ".join(excedentes))
+    # Quando algum item usa saldo acumulado (medição > saldo_liquido), a justificativa é obrigatória
+    saldos = saldos_da_medicao(contrato, competencia)
+    usa_acumulado = any(
+        itens[linha.id].quantidade_medida > saldos[linha.id].saldo_liquido
+        for linha in dados.itens
+        if linha.id in itens and saldos[linha.id].saldo_acumulado_anterior > ZERO
+    )
+    justificativa_excedente = (dados.justificativa_excedente or "").strip()
+    if usa_acumulado and not justificativa_excedente:
+        raise ErroRegraContrato("Informe a justificativa para usar o saldo acumulado de meses anteriores.")
+    # Grava ou limpa a justificativa do excedente
+    if usa_acumulado:
+        competencia.excedente_justificativa = justificativa_excedente
+        competencia.excedente_por_nome = _nome(autor)
+    elif competencia.excedente_justificativa:
+        competencia.excedente_justificativa = ""
+        competencia.excedente_por_nome = ""
     # As NEs precisam cobrir o valor a pagar, descontado o que outras competências já reservaram
     _exigir_saldo(notas, valor_a_pagar(competencia), compromissos(contrato, exceto=competencia.id))
     # Se a seleção de NEs mudou, substitui a lista (a posição define a ordem de consumo)
@@ -1244,7 +1317,7 @@ def registrar_ciencia(sessao: Session, contrato_id: uuid.UUID, competencia_id: u
     """Etapa 1: registra a ciência do usuário logado na medição salva."""
     contrato = obter_contrato(sessao, contrato_id)
     competencia = _carregar_competencia(sessao, contrato, competencia_id)
-    garantir_itens(contrato, competencia)
+    garantir_itens(contrato, competencia, sessao=sessao)
     if sincronizar_se_defasada(contrato, competencia):
         sessao.commit()
         raise ErroRegraContrato("Os itens do contrato foram atualizados por uma correção de cadastro. Recarregue a página e confira os valores antes de dar ciência.")
@@ -1317,7 +1390,7 @@ def concluir_medicao(
     contrato = obter_contrato(sessao, contrato_id)
     exigir_edicao(sessao, contrato, autor)
     competencia = _carregar_competencia(sessao, contrato, competencia_id)
-    garantir_itens(contrato, competencia)
+    garantir_itens(contrato, competencia, sessao=sessao)
     sincronizar_se_defasada(contrato, competencia)
     _exigir_liberada(competencia)
     _exigir_etapa(competencia, "medicao", "A medição")
@@ -2404,7 +2477,11 @@ def concluir_ordem_bancaria(sessao: Session, contrato: Contrato, competencia: Co
     competencia.ob_enviada_em = competencia.concluida_em = agora
     competencia.etapa_atual = "concluida"
     competencia.ob_origem, competencia.ob_numero, competencia.ob_data, competencia.ob_valor = origem, numero, data, valor
-    competencia.ob_descricao_sigeo, competencia.ob_sigeo_pendencia = descricao, None
+    competencia.ob_descricao_sigeo, competencia.ob_sigeo_pendencia, competencia.ob_sigeo_sugestoes = descricao, None, None
+    # Encerra os avisos de "OB do SIGEO para conferir" desta competência (a OB chegou por qualquer caminho)
+    from app.services.contratos import avisos
+
+    avisos.ob_concluida(sessao, competencia)
     _auditar(sessao, autor, "contrato.execucao.ordem_bancaria" if origem == "manual" else "contrato.execucao.ordem_bancaria.sigeo", contrato, competencia,
              debito=debito, notas={n.numero: v for n, v in lancamentos or []}, ob=numero)
     return debito

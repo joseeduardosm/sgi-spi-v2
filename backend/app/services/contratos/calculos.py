@@ -230,6 +230,30 @@ def meses_da_vigencia(vigencia: Vigencia) -> list[PeriodoMensal]:
     return periodos
 
 
+def meses_parciais_do_contrato(vigencias: Sequence[Vigencia]) -> list[date]:
+    """Retorna as datas de competência (dia 1) dos meses parciais do contrato.
+
+    "Mês parcial" = primeiro ou último mês de uma vigência cujo fator < 1 (início após dia 1 ou
+    fim antes do último dia). Vigências contínuas compartilham o mês de virada — se a virada
+    acontece sem intervalo, esse mês é cheio na vigência mais recente e NÃO é parcial.
+    """
+    parciais: set[date] = set()
+    for i, v in enumerate(vigencias):
+        periodos = meses_da_vigencia(v)
+        if not periodos:
+            continue
+        proximo_inicio = vigencias[i + 1].inicio if i + 1 < len(vigencias) else None
+        ultimo_deste = periodos[-1]
+        virada_continua = proximo_inicio is not None and v.fim + timedelta(days=1) == proximo_inicio
+        for p in periodos:
+            # Mês de virada contínua: será cheio na vigência seguinte, não é parcial aqui
+            if p is ultimo_deste and virada_continua:
+                continue
+            if p.fator < Decimal(1):
+                parciais.add(p.competencia)
+    return sorted(parciais)
+
+
 @dataclass(frozen=True)
 class PeriodoExecucao:
     """Período de uma competência de execução: N meses civis (periodicidade), recortados pela vigência."""

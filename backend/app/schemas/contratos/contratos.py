@@ -343,3 +343,25 @@ class ResultadoPedidoProcesso(BaseModel):
     pedido_em: datetime = Field(..., description="Instante do pedido (fica gravado no contrato).")
     pedido_por: str = Field(..., description="Nome de quem pediu.")
     destinatarios: int = Field(..., description="Quantas pessoas do Financeiro receberam o pedido (e-mail e sino).")
+
+
+
+class LinhaItemMesParcial(BaseModel):
+    """Uma célula da grade de meses parciais: item × mês."""
+    item_id: uuid.UUID
+    descricao: str
+    competencia: date = Field(..., description="Dia 1 do mês parcial.")
+    fator: Decimal = Field(..., description="Fração de dias do mês (ex.: 0.2333 para 7/30 dias).")
+    quantidade_automatica: Decimal = Field(..., description="Quantidade calculada automaticamente (pro-rata ou integral).")
+    quantidade_manual: Decimal | None = Field(None, description="Override do fiscal; None = usar o cálculo automático.")
+
+
+class GradeMesParcial(BaseModel):
+    """Grade de meses parciais do contrato (itens contínuos × meses parciais)."""
+    meses: list[date] = Field(..., description="Lista de competências parciais do contrato.")
+    linhas: list[LinhaItemMesParcial]
+
+
+class GravacaoMesParcial(BaseModel):
+    """Corpo do PUT /contratos/{id}/meses-parciais."""
+    linhas: list[LinhaItemMesParcial]

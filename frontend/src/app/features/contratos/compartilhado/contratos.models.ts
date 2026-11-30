@@ -2038,3 +2038,21 @@ export interface PaginaEventosContrato {
   por_pagina: number;
   por_categoria: Record<string, number>;
 }
+
+// --- Meses parciais ----------------------------------------------------------------------------
+
+/** Uma célula da grade de meses parciais: item contínuo × mês parcial. */
+export interface LinhaItemMesParcial {
+  item_id: string;
+  descricao: string;
+  competencia: string; // ISO date YYYY-MM-DD
+  fator: Decimal;
+  quantidade_automatica: Decimal;
+  quantidade_manual: Decimal | null;
+}
+
+/** Grade de meses parciais do contrato (itens contínuos × meses parciais). */
+export interface GradeMesParcial {
+  meses: string[]; // ISO dates
+  linhas: LinhaItemMesParcial[];
+}

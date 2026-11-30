@@ -19,6 +19,8 @@ import {
   GravacaoEmpresa,
   GravacaoOcorrencia,
   GravacaoPreposto,
+  GradeMesParcial,
+  LinhaItemMesParcial,
   Modelo, PlaceholderPortaria, TipoModelo,
   NotaEmpenho,
   OrcamentoExecutivo,
@@ -26,6 +28,7 @@ import {
   OpcaoEmpresa,
   Pagina,
   PainelContratos,
+  ListaPainel,
   PainelVigencias,
   CalendarioVencimentos,
   VerificacaoDocumento,
@@ -44,6 +47,8 @@ import {
 export interface ContextoCarteira {
   busca: string;
   meus: boolean;
+  /** Filtro "OB para conferir" (ausente nos contextos gravados antes do filtro existir). */
+  obParaConferir?: boolean;
   ordenarPor: string;
   direcao: 'asc' | 'desc';
 }
@@ -59,9 +64,11 @@ export class ContratosApiService {
 
   // --- Carteira e contrato ---
   /** Carteira paginada, com busca livre. */
-  listar(busca: string, pagina: number, tamanhoPagina: number, meus = false, ordenarPor = 'numero', direcao: 'asc' | 'desc' = 'desc'): Observable<Pagina<ResumoContrato>> {
+  listar(busca: string, pagina: number, tamanhoPagina: number, meus = false, ordenarPor = 'numero', direcao: 'asc' | 'desc' = 'desc',
+         obParaConferir = false): Observable<Pagina<ResumoContrato>> {
     let params = new HttpParams().set('busca', busca).set('pagina', pagina).set('tamanho_pagina', tamanhoPagina);
     if (meus) params = params.set('meus', true);
+    if (obParaConferir) params = params.set('ob_para_conferir', true);
     // Ordem padrão da API (número, mais recentes primeiro): só envia quando o usuário escolheu outra
     if (ordenarPor !== 'numero' || direcao !== 'desc') params = params.set('ordenar_por', ordenarPor).set('direcao', direcao);
     return this.http.get<Pagina<ResumoContrato>>(this.base, { params });
@@ -71,6 +78,7 @@ export class ContratosApiService {
   vizinhos(id: string, contexto: ContextoCarteira): Observable<VizinhosContrato> {
     let params = new HttpParams().set('busca', contexto.busca).set('ordenar_por', contexto.ordenarPor).set('direcao', contexto.direcao);
     if (contexto.meus) params = params.set('meus', true);
+    if (contexto.obParaConferir) params = params.set('ob_para_conferir', true);
     return this.http.get<VizinhosContrato>(`${this.base}/${id}/vizinhos`, { params });
   }
 
@@ -246,6 +254,13 @@ export class ContratosApiService {
     return this.http.get<PainelContratos>(`${this.base}/painel`, { params });
   }
 
+  /** Tabela por trás de um elemento do painel (recorte + etapa), com os mesmos filtros do painel. */
+  listaDoPainel(filtros: Record<string, string | number | undefined>): Observable<ListaPainel> {
+    let params = new HttpParams();
+    for (const [chave, valor] of Object.entries(filtros)) if (valor) params = params.set(chave, valor);
+    return this.http.get<ListaPainel>(`${this.base}/painel/lista`, { params });
+  }
+
   /** Verifica um PDF gerado pelo sistema pelo código de verificação da Folha de autenticação. */
   verificarCodigo(codigo: string): Observable<VerificacaoDocumento> {
     return this.http.get<VerificacaoDocumento>(`${this.base}/verificar-documento`, { params: new HttpParams().set('codigo', codigo) });
@@ -273,8 +288,8 @@ export class ContratosApiService {
   }
 
   /** Baixa o relatório da carteira (dados essenciais) com a mesma busca, filtro e ordem da tela. */
-  exportarCarteira(formato: 'pdf' | 'xlsx', busca: string, meus: boolean, ordenarPor: string, direcao: 'asc' | 'desc') {
-    const params = new HttpParams({ fromObject: { formato, busca, meus: String(meus), ordenar_por: ordenarPor, direcao } });
+  exportarCarteira(formato: 'pdf' | 'xlsx', busca: string, meus: boolean, ordenarPor: string, direcao: 'asc' | 'desc', obParaConferir = false) {
+    const params = new HttpParams({ fromObject: { formato, busca, meus: String(meus), ordenar_por: ordenarPor, direcao, ob_para_conferir: String(obParaConferir) } });
     return baixarArquivo(this.http, `${this.base}/exportar?${params.toString()}`);
   }
 
@@ -424,5 +439,16 @@ export class ContratosApiService {
   /** Lê um contrato no SGI (somente leitura) e devolve o rascunho do cadastro; nada é gravado. */
   rascunhoSgi(numero: string, senhaOrigem: string): Observable<RascunhoContratoSgi> {
     return this.http.post<RascunhoContratoSgi>(`${this.base}/migracao-sgi/rascunho`, { numero, senha_origem: senhaOrigem });
+  }
+
+  // --- Meses parciais ---
+  /** Retorna a grade de meses parciais do contrato (itens contínuos × meses com fator < 1). */
+  obterMesParciais(id: string): Observable<GradeMesParcial> {
+    return this.http.get<GradeMesParcial>(`${this.base}/${id}/meses-parciais`);
+  }
+
+  /** Salva os overrides de quantidade para meses parciais. */
+  salvarMesParciais(id: string, linhas: LinhaItemMesParcial[]): Observable<GradeMesParcial> {
+    return this.http.put<GradeMesParcial>(`${this.base}/${id}/meses-parciais`, { linhas });
   }
 }

@@ -35,19 +35,23 @@ from app.models.contratos import (
     PrevisaoVigencia,
     Reajuste,
 )
+from app.models.contratos.execucao import QuantidadeMesParcialItem
 from app.models.usuario import Usuario
 from app.schemas.contratos.contratos import (
     ObParaConferirCarteira,
     AlteracaoCampo,
     AutoridadeDespacho,
     DetalheContrato,
+    GradeMesParcial,
     GravacaoContrato,
     GravacaoItem,
+    GravacaoMesParcial,
     LeituraDocumento,
     LeituraPagamento,
     ArquivoPagamento,
     LeituraItem,
     LeituraVigencia,
+    LinhaItemMesParcial,
     MarcoLinhaTempo,
     MembroEquipe,
     PaginaContratos,
@@ -1056,3 +1060,87 @@ def historico(sessao: Session, contrato_id: uuid.UUID) -> list[AlteracaoCampo]:
                 AlteracaoCampo(campo=campo, de=mudanca.get("de"), para=mudanca.get("para"), autor=registro.autor, ocorrido_em=registro.ocorrido_em)
             )
     return alteracoes
+
+
+def meses_parciais_grade(sessao: Session, contrato_id: uuid.UUID) -> GradeMesParcial:
+    """Retorna a grade de meses parciais do contrato: itens contínuos × meses parciais.
+
+    Para cada célula indica a quantidade automática (cálculo pro-rata) e o override manual do fiscal (se houver).
+    """
+    from app.services.contratos import servico_competencias
+    contrato = obter_contrato(sessao, contrato_id)
+    vigs = vigencias(contrato)
+    meses = calculos.meses_parciais_do_contrato(vigs)
+    if not meses:
+        return GradeMesParcial(meses=[], linhas=[])
+    # Carrega overrides existentes
+    ids_itens = [item.id for item in contrato.itens if item.tipo == "continuo"]
+    overrides: dict[tuple, "Decimal"] = {}
+    if ids_itens:
+        from sqlalchemy import select as _select
+        rows = sessao.scalars(_select(QuantidadeMesParcialItem).where(QuantidadeMesParcialItem.item_id.in_(ids_itens))).all()
+        overrides = {(r.item_id, r.competencia): r.quantidade_manual for r in rows}
+    linhas = []
+    for mes in meses:
+        # Calcula o período de execução desse mês para obter o fator e a quantidade automática
+        periodos = calculos.periodos_de_execucao(vigs, contrato.periodicidade_meses or 1)
+        periodo = next((p for p in periodos if p.competencia == mes), None)
+        for item in contrato.itens:
+            if item.tipo != "continuo":
+                continue
+            fator = calculos.Decimal(0)
+            qtd_auto = calculos.Decimal(0)
+            if periodo:
+                for parte in periodo.meses:
+                    if parte.competencia != mes:
+                        continue
+                    f = parte.fator if item.calcula_pro_rata else calculos.Decimal(1)
+                    qtd_auto += valores.quantidade_mensal_em(contrato, item, mes) * f
+                    fator += parte.fator
+            linhas.append(LinhaItemMesParcial(
+                item_id=item.id,
+                descricao=item.descricao,
+                competencia=mes,
+                fator=fator,
+                quantidade_automatica=qtd_auto.quantize(calculos.Decimal("0.0001")),
+                quantidade_manual=overrides.get((item.id, mes)),
+            ))
+    return GradeMesParcial(meses=meses, linhas=linhas)
+
+
+def salvar_meses_parciais(sessao: Session, contrato_id: uuid.UUID, dados: GravacaoMesParcial, autor_id: int) -> GradeMesParcial:
+    """Salva os overrides de quantidade para meses parciais; None remove o override.
+
+    Apenas itens contínuos são aceitos. As competências devem ser meses parciais reais do contrato.
+    """
+    from sqlalchemy import select as _select
+    contrato = obter_contrato(sessao, contrato_id)
+    vigs = vigencias(contrato)
+    meses_validos = set(calculos.meses_parciais_do_contrato(vigs))
+    ids_itens = {item.id: item for item in contrato.itens if item.tipo == "continuo"}
+    for linha in dados.linhas:
+        if linha.item_id not in ids_itens:
+            raise ErroRegraContrato(f"Item {linha.item_id} não é contínuo ou não pertence ao contrato.")
+        if linha.competencia not in meses_validos:
+            raise ErroRegraContrato(f"A competência {linha.competencia} não é um mês parcial deste contrato.")
+        # Busca override existente
+        row = sessao.scalars(_select(QuantidadeMesParcialItem).where(
+            QuantidadeMesParcialItem.item_id == linha.item_id,
+            QuantidadeMesParcialItem.competencia == linha.competencia,
+        )).first()
+        if linha.quantidade_manual is None:
+            # Remove o override
+            if row:
+                sessao.delete(row)
+        else:
+            if row:
+                row.quantidade_manual = linha.quantidade_manual
+            else:
+                from datetime import datetime as _dt, timezone as _tz
+                sessao.add(QuantidadeMesParcialItem(
+                    item_id=linha.item_id, competencia=linha.competencia,
+                    quantidade_manual=linha.quantidade_manual, criado_por_id=autor_id,
+                    criado_em=_dt.now(_tz.utc),
+                ))
+    sessao.commit()
+    return meses_parciais_grade(sessao, contrato_id)

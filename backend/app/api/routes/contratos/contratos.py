@@ -30,7 +30,9 @@ from app.models.usuario import Usuario
 from app.schemas.contratos.contratos import (
     AlteracaoCampo,
     DetalheContrato,
+    GradeMesParcial,
     GravacaoContrato,
+    GravacaoMesParcial,
     GravacaoProcessoFinanceiro,
     LeituraDocumento,
     ResultadoPedidoProcesso,
@@ -58,13 +60,15 @@ PDF = {status.HTTP_200_OK: {"content": {"application/pdf": {}}, "description": "
     summary="Carteira de contratos",
     description="Busca por número (`012/2026`), empresa, apelido ou objeto. Mais recentes primeiro, ou a coluna escolhida em `ordenar_por` e `direcao`. "
     "**Só traz os contratos que o usuário criou ou em que integra a equipe vigente**; quem tem controle total em Contratos (administrador) e o SuperRoot veem a carteira inteira. "
-    "Com `meus=true`, só os da equipe vigente (gestor, fiscais, suplentes…). Exige ACL `contratos` ≥ LEITURA.",
+    "Com `meus=true`, só os da equipe vigente (gestor, fiscais, suplentes…). Com `ob_para_conferir=true`, só os que têm OB do SIGEO esperando a conferência da equipe "
+    "(cada item traz `obs_para_conferir`). Exige ACL `contratos` ≥ LEITURA.",
 )
 def listar_contratos(
     busca: str | None = Query(None, max_length=100),
     pagina: int = Query(1, ge=1),
     tamanho_pagina: int = Query(25, ge=1, le=100),
     meus: bool = Query(False, description="Só os contratos em que o usuário integra a equipe vigente."),
+    ob_para_conferir: bool = Query(False, description="Só os contratos com OB do SIGEO esperando a conferência da equipe (filtro \"OB para conferir\")."),
     ordenar_por: Literal["numero", "empresa", "data_inicio", "data_fim", "situacao", "base_mensal", "valor_global"] = Query(
         "numero", description="Coluna da ordenação. Empates seguem a ordem padrão (mais recentes primeiro)."),
     direcao: Literal["asc", "desc"] = Query("desc", description="`desc` (padrão: número do mais recente ao mais antigo) ou `asc`."),
@@ -73,7 +77,7 @@ def listar_contratos(
 ) -> PaginaContratos:
     """Carteira: lista paginada com busca por número, empresa, apelido ou objeto e ordenação por coluna."""
     return servico.listar_contratos(sessao, busca, pagina, tamanho_pagina, usuario.id if meus else None, ordenar_por, direcao,
-                                    None if servico.eh_administrador(sessao, usuario) else usuario.id)
+                                    None if servico.eh_administrador(sessao, usuario) else usuario.id, ob_para_conferir)
 
 
 @roteador.get(
@@ -111,7 +115,7 @@ def opcoes_usuarios(
     "/exportar",
     summary="Exportar a carteira (PDF ou XLSX)",
     description="Relatório com os dados essenciais da carteira (nº do contrato, apelido, empresa, base mensal, início e fim da vigência) e o total da base mensal. "
-    "Usa os mesmos `busca`, `meus`, `ordenar_por` e `direcao` da tela e o mesmo escopo: só os contratos que o usuário criou ou em que integra a equipe; "
+    "Usa os mesmos `busca`, `meus`, `ob_para_conferir`, `ordenar_por` e `direcao` da tela e o mesmo escopo: só os contratos que o usuário criou ou em que integra a equipe; "
     "o administrador de Contratos e o SuperRoot exportam a carteira inteira. Exige ACL `contratos` ≥ LEITURA.",
     responses={status.HTTP_200_OK: {"content": {"application/pdf": {}, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}},
                                     "description": "Arquivo para download."}},
@@ -120,6 +124,7 @@ def exportar_carteira(
     formato: Literal["pdf", "xlsx"] = Query("xlsx"),
     busca: str | None = Query(None, max_length=100),
     meus: bool = Query(False, description="Só os contratos em que o usuário integra a equipe vigente."),
+    ob_para_conferir: bool = Query(False, description="Só os contratos com OB do SIGEO esperando a conferência da equipe (filtro \"OB para conferir\")."),
     ordenar_por: Literal["numero", "empresa", "data_inicio", "data_fim", "situacao", "base_mensal", "valor_global"] = Query("numero"),
     direcao: Literal["asc", "desc"] = Query("desc"),
     sessao: Session = Depends(obter_sessao),
@@ -127,7 +132,8 @@ def exportar_carteira(
 ) -> Response:
     """Gera o arquivo na memória e devolve como download."""
     conteudo, nome, tipo = servico.exportar_carteira(sessao, busca, usuario.id if meus else None, ordenar_por, direcao,
-                                                     None if servico.eh_administrador(sessao, usuario) else usuario.id, formato, usuario)
+                                                     None if servico.eh_administrador(sessao, usuario) else usuario.id, formato, usuario,
+                                                     ob_para_conferir)
     return Response(conteudo, media_type=tipo, headers={"Content-Disposition": f'attachment; filename="{nome}"'})
 
 
@@ -262,13 +268,14 @@ def pedir_processo_financeiro(contrato_id: uuid.UUID, sessao: Session = Depends(
     "/{contrato_id}/vizinhos",
     response_model=VizinhosContrato,
     summary="Contrato anterior e próximo da lista",
-    description="Com os mesmos `busca`, `meus`, `ordenar_por` e `direcao` da carteira, devolve o contrato anterior e o próximo, a posição e o total, "
+    description="Com os mesmos `busca`, `meus`, `ob_para_conferir`, `ordenar_por` e `direcao` da carteira, devolve o contrato anterior e o próximo, a posição e o total, "
     "para navegar entre contratos sem voltar à lista. Fora da lista, `posicao` vem nula. Exige ACL `contratos` ≥ LEITURA.",
 )
 def vizinhos(
     contrato_id: uuid.UUID,
     busca: str | None = Query(None, max_length=100),
     meus: bool = Query(False, description="Só os contratos em que o usuário integra a equipe vigente."),
+    ob_para_conferir: bool = Query(False, description="Só os contratos com OB do SIGEO esperando a conferência da equipe (filtro \"OB para conferir\")."),
     ordenar_por: Literal["numero", "empresa", "data_inicio", "data_fim", "situacao", "base_mensal", "valor_global"] = Query("numero"),
     direcao: Literal["asc", "desc"] = Query("desc"),
     sessao: Session = Depends(obter_sessao),
@@ -276,7 +283,7 @@ def vizinhos(
 ) -> VizinhosContrato:
     """Anterior e próximo na ordem da carteira."""
     return servico.vizinhos_na_carteira(sessao, contrato_id, busca, usuario.id if meus else None, ordenar_por, direcao,
-                                        None if servico.eh_administrador(sessao, usuario) else usuario.id)
+                                        None if servico.eh_administrador(sessao, usuario) else usuario.id, ob_para_conferir)
 
 
 @roteador.get(
@@ -371,3 +378,25 @@ def baixar_documento(contrato_id: uuid.UUID, codigo: int, sessao: Session = Depe
     """Baixa o PDF com o nome padronizado do catálogo."""
     with traduzir_erros():
         return servico.documento_para_download(sessao, contrato_id, codigo)
+
+
+@roteador.get(
+    "/{contrato_id}/meses-parciais",
+    summary="Grade de meses parciais",
+    description="Itens contínuos × meses parciais do contrato (início/fim fora do dia 1/último), com quantidade automática e override manual.",
+    responses={**NAO_ENCONTRADO},
+)
+def obter_meses_parciais(contrato_id: uuid.UUID, sessao: Session = Depends(obter_sessao), _: Usuario = Depends(pode_ler)) -> GradeMesParcial:
+    with traduzir_erros():
+        return servico.meses_parciais_grade(sessao, contrato_id)
+
+
+@roteador.put(
+    "/{contrato_id}/meses-parciais",
+    summary="Salvar quantidades de meses parciais",
+    description="Define a quantidade de cada item em cada mês parcial. `quantidade_manual=null` remove o override.",
+    responses={**NAO_ENCONTRADO, **INVALIDO},
+)
+def salvar_meses_parciais(contrato_id: uuid.UUID, dados: GravacaoMesParcial, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(pode_modificar)) -> GradeMesParcial:
+    with traduzir_erros():
+        return servico.salvar_meses_parciais(sessao, contrato_id, dados, usuario.id)

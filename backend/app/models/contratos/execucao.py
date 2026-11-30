@@ -183,6 +183,10 @@ class Competencia(Base):
     # Reajuste que calculou e pagou o retroativo desta competência regular; None = ainda sem cobertura
     diferenca_coberta_por_reajuste_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("contratos_reajustes.id", ondelete="SET NULL"), index=True)
 
+    # Medição com uso de saldo acumulado de meses anteriores: justificativa registrada pelo fiscal
+    excedente_justificativa: Mapped[str] = mapped_column(Text, default="", server_default="")
+    excedente_por_nome: Mapped[str] = mapped_column(String(250), default="", server_default="")
+
     # Etapa 1 — medição
     medicao_iniciada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     medicao_concluida_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -225,6 +229,9 @@ class Competencia(Base):
     # Por que a rotina do SIGEO ainda não concluiu esta OB (ex.: "pago R$ x de R$ y"); limpo quando conclui
     ob_sigeo_pendencia: Mapped[str | None] = mapped_column(Text)
     ob_sigeo_verificado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # OBs do SIGEO que a conferência achou para esta competência mas não pôde juntar sozinha (lista de {codigo, numero, lancamento,
+    # valor, descricao}); a tela mostra cada uma com o botão "Juntar esta OB". Limpa junto com a pendência
+    ob_sigeo_sugestoes: Mapped[list[dict[str, Any]] | None] = mapped_column(TipoJson)
     # Carga histórica: competência lançada depois de paga, a partir dos documentos do processo (sem o limite mensal de quantidades). Quando e de onde veio.
     carga_historica_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     carga_historica_obs: Mapped[str | None] = mapped_column(Text)
@@ -662,3 +669,26 @@ class RecusaNota(Base):
 
     competencia: Mapped[Competencia] = relationship(back_populates="recusas")
     pdf_anexo: Mapped[Anexo | None] = relationship()
+
+
+class QuantidadeMesParcialItem(Base):
+    """Override manual de quantidade para meses parciais de um item contínuo.
+
+    Quando um contrato inicia ou termina no meio do mês (fator < 1) e o fiscal sabe
+    exatamente quanto vai medir naquele mês (independentemente do cálculo pro-rata),
+    esta tabela guarda o valor informado. `itens_previstos` usa `quantidade_manual` em
+    vez do cálculo automático quando existe um registro para (item_id, competencia).
+    """
+
+    __tablename__ = "contratos_itens_meses_parciais"
+    __table_args__ = (UniqueConstraint("item_id", "competencia", name="uq_contratos_itens_meses_parciais_item_comp"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("contratos_itens.id", ondelete="CASCADE"), index=True)
+    competencia: Mapped[date] = mapped_column(Date, nullable=False)
+    # Quantidade total a usar para a competência inteira (substitui o cálculo automático)
+    quantidade_manual: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
+    criado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
+
+    item: Mapped["ItemContrato"] = relationship()

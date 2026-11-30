@@ -15,8 +15,9 @@ import { formatarData } from '../../../shared/utilitarios/formatadores';
 import { PIPES_FORMATACAO } from '../../../shared/utilitarios/formatadores.pipes';
 import { CabecalhoModuloComponent } from '../compartilhado/cabecalho-modulo.component';
 import { ContratosApiService } from '../compartilhado/contratos-api.service';
-import { DetalheContrato, GravacaoContrato, ModalidadeContratacao, ModalidadeGarantia, GravacaoItem, OpcaoEmpresa, Papel, RascunhoContratoSgi, Situacao, TipoItem } from '../compartilhado/contratos.models';
+import { DetalheContrato, GravacaoContrato, ModalidadeContratacao, ModalidadeGarantia, GravacaoItem, GradeMesParcial, OpcaoEmpresa, Papel, RascunhoContratoSgi, Situacao, TipoItem } from '../compartilhado/contratos.models';
 import { ExecucaoApiService } from '../compartilhado/execucao-api.service';
+import { AbaMesParcialComponent } from '../detalhe/aba-meses-parciais.component';
 import { PARAMETROS_DE_FABRICA } from '../compartilhado/parametros-contratos.service';
 import { MESES, PAPEIS, PERIODICIDADES, paraDecimalApi, paraDecimalTela, ROTULOS_SITUACAO, ROTULOS_TIPO_ITEM } from '../compartilhado/rotulos';
 
@@ -47,7 +48,7 @@ const ITEM_VAZIO: ItemEdicao = {
 /** Tela 2: cadastro e edição do contrato (dados, processos SEI, equipe e itens financeiros). */
 @Component({
   selector: 'app-formulario-contrato',
-  imports: [DatePipe, EsqueletoComponent, FormsModule, RouterLink, CabecalhoModuloComponent, SeletorUsuariosComponent, ...PIPES_FORMATACAO],
+  imports: [DatePipe, EsqueletoComponent, FormsModule, RouterLink, CabecalhoModuloComponent, SeletorUsuariosComponent, AbaMesParcialComponent, ...PIPES_FORMATACAO],
   templateUrl: './formulario-contrato.component.html',
   // Esc fecha a janela do item
   host: { '(document:keydown.escape)': 'fecharItem()' },
@@ -120,6 +121,9 @@ export class FormularioContratoComponent implements OnInit {
   /** Autoridade do despacho de pagamento (no máximo uma pessoa). */
   protected readonly autoridade = signal<OpcaoUsuario[]>([]);
   protected readonly itens = signal<ItemEdicao[]>([]);
+
+  /** Contrato recém-criado aguardando configuração de meses parciais (null = sem modal). */
+  protected readonly mesParcialPos = signal<{ contratoId: string; grade: GradeMesParcial } | null>(null);
 
   // Janela do item (2 passos)
   protected readonly itemAberto = signal<{ passo: 1 | 2; indice: number | null } | null>(null);
@@ -479,13 +483,35 @@ export class FormularioContratoComponent implements OnInit {
     };
     this.salvando.set(true);
     const requisicao = original ? this.api.alterar(original.id, corpo) : this.api.criar(corpo);
-    requisicao.subscribe({
-      // Sucesso: vai para o detalhe do contrato
-      next: (contrato) => void this.roteador.navigate(['/contratos', contrato.id]),
+    requisicao.pipe(
+      switchMap((contrato) => {
+        // Edição: vai direto para o detalhe
+        if (original) return of({ contrato, grade: null as GradeMesParcial | null });
+        // Criação: consulta meses parciais antes de redirecionar
+        return this.api.obterMesParciais(contrato.id).pipe(
+          switchMap((grade) => of({ contrato, grade })),
+        );
+      }),
+    ).subscribe({
+      next: ({ contrato, grade }) => {
+        this.salvando.set(false);
+        if (grade && grade.meses.length > 0) {
+          // Contrato com meses parciais: exibe modal antes de redirecionar
+          this.mesParcialPos.set({ contratoId: contrato.id, grade });
+        } else {
+          void this.roteador.navigate(['/contratos', contrato.id]);
+        }
+      },
       error: (e) => {
         this.salvando.set(false);
         this.dialogos.mostrarErro(e, 'Não foi possível salvar o contrato');
       },
     });
+  }
+
+  /** Fecha o modal de meses parciais e vai para o detalhe do contrato. */
+  protected irParaContrato(): void {
+    const pos = this.mesParcialPos();
+    if (pos) void this.roteador.navigate(['/contratos', pos.contratoId]);
   }
 }

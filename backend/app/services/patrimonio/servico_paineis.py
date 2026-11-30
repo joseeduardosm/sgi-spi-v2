@@ -158,7 +158,6 @@ def feed(sessao: Session, *, dias: int = 30, limite: int = 80) -> list[dict]:
     # Eventos 'alterou' — 1 por bem por hora (evita ruído de edições em cascata)
     alteracoes = sessao.execute(
         select(
-            func.max(EventoPatrimonio.id).label("id"),
             EventoPatrimonio.bem_id,
             Bem.chapa, Bem.descricao.label("bem_desc"), GrupoMaterial.nome.label("grupo_nome"),
             func.max(EventoPatrimonio.autor_nome).label("autor_nome"),

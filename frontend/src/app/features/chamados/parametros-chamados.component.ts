@@ -25,7 +25,7 @@ type Aba = 'geral' | 'categorias' | 'itil' | 'glpi' | 'status' | 'slas' | 'exped
 
 function recorrenteVazio(): GravacaoRecorrente {
   return { nome: '', servico_id: '', titulo: '', descricao: '', periodicidade_quantidade: 1, periodicidade_unidade: 'dia', antecedencia_min: 0, so_dias_uteis: true,
-    proxima_em: '', fim_em: null, ativo: true, solicitante_id: null };
+    proxima_em: '', fim_em: null, ativo: true, necessita_patrimonio: false, solicitante_id: null };
 }
 
 /** ISO (UTC) → valor do campo datetime-local, no horário de São Paulo. */
@@ -920,7 +920,7 @@ export class ParametrosChamadosComponent implements OnInit {
   protected editarRecorrente(r: Recorrente): void {
     this.rec = { nome: r.nome, servico_id: r.servico_id, titulo: r.titulo, descricao: r.descricao, periodicidade_quantidade: r.periodicidade_quantidade,
       periodicidade_unidade: r.periodicidade_unidade, antecedencia_min: r.antecedencia_min, so_dias_uteis: r.so_dias_uteis, proxima_em: r.proxima_em,
-      fim_em: r.fim_em, ativo: r.ativo, solicitante_id: r.solicitante_id };
+      fim_em: r.fim_em, ativo: r.ativo, necessita_patrimonio: r.necessita_patrimonio ?? false, solicitante_id: r.solicitante_id };
     this.proximaLocal = paraCampoLocal(r.proxima_em);
     this.fimLocal = r.fim_em ? paraCampoLocal(r.fim_em) : '';
     this.editandoRecorrente.set(r.id);

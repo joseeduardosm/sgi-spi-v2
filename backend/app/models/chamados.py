@@ -598,6 +598,8 @@ class RecorrenteChamados(Base):
     fim_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ultima_geracao_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Quando False, chamados criados por este recorrente não são bloqueados pela validação de localização do Patrimônio
+    necessita_patrimonio: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     origem_glpi_id: Mapped[int | None] = mapped_column(Integer)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
 

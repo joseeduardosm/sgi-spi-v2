@@ -557,6 +557,7 @@ class GravacaoRecorrente(BaseModel):
     proxima_em: datetime = Field(description="Próxima ocorrência (data e hora).")
     fim_em: datetime | None = None
     ativo: bool = True
+    necessita_patrimonio: bool = Field(False, description="Quando False, chamados gerados por este recorrente ignoram a trava de validação de localização pelo Patrimônio.")
     solicitante_id: int | None = Field(None, description="Em nome de quem o chamado é aberto (padrão: quem cadastra).")
 
 

@@ -814,7 +814,7 @@ def _recorrente(sessao: Session, r) -> RecorrenteLeitura:
     return RecorrenteLeitura(
         id=r.id, nome=r.nome, servico_id=r.servico_id, titulo=r.titulo, descricao=r.descricao, periodicidade_quantidade=r.periodicidade_quantidade,
         periodicidade_unidade=r.periodicidade_unidade, antecedencia_min=r.antecedencia_min, so_dias_uteis=r.so_dias_uteis, proxima_em=r.proxima_em,
-        fim_em=r.fim_em, ativo=r.ativo, solicitante_id=r.solicitante_id, servico_caminho=r.servico.caminho,
+        fim_em=r.fim_em, ativo=r.ativo, necessita_patrimonio=r.necessita_patrimonio, solicitante_id=r.solicitante_id, servico_caminho=r.servico.caminho,
         solicitante_nome=(pessoa.nome_completo or pessoa.login) if pessoa else "", ultima_geracao_em=r.ultima_geracao_em,
     )
 

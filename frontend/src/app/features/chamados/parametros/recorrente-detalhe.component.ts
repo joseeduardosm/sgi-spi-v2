@@ -23,7 +23,7 @@ function deCampoLocal(valor: string): string {
 
 function recorrenteVazio(): GravacaoRecorrente {
   return { nome: '', servico_id: '', titulo: '', descricao: '', periodicidade_quantidade: 1, periodicidade_unidade: 'dia', antecedencia_min: 0, so_dias_uteis: true,
-    proxima_em: '', fim_em: null, ativo: true, solicitante_id: null };
+    proxima_em: '', fim_em: null, ativo: true, necessita_patrimonio: false, solicitante_id: null };
 }
 
 @Component({
@@ -94,6 +94,9 @@ function recorrenteVazio(): GravacaoRecorrente {
               <label class="linha-caixa">
                 <input type="checkbox" name="rec-ativo" [(ngModel)]="rec.ativo" /> Ativo
               </label>
+              <label class="linha-caixa">
+                <input type="checkbox" name="necessita-patrimonio" [(ngModel)]="rec.necessita_patrimonio" /> Exige validação de localização pelo Patrimônio
+              </label>
             </div>
             <div class="ocupa-duas acoes-detalhe-params">
               <button type="submit" class="acao-primaria" [class.carregando]="salvando()" [disabled]="fr.invalid || salvando()">
@@ -143,7 +146,8 @@ export class RecorrenteDetalheComponent implements OnInit {
               nome: item.nome, servico_id: item.servico_id, titulo: item.titulo, descricao: item.descricao,
               periodicidade_quantidade: item.periodicidade_quantidade, periodicidade_unidade: item.periodicidade_unidade,
               antecedencia_min: item.antecedencia_min, so_dias_uteis: item.so_dias_uteis,
-              proxima_em: item.proxima_em, fim_em: item.fim_em, ativo: item.ativo, solicitante_id: item.solicitante_id,
+              proxima_em: item.proxima_em, fim_em: item.fim_em, ativo: item.ativo,
+              necessita_patrimonio: item.necessita_patrimonio ?? false, solicitante_id: item.solicitante_id,
             };
             this.proximaLocal = paraCampoLocal(item.proxima_em);
             this.fimLocal = item.fim_em ? paraCampoLocal(item.fim_em) : '';

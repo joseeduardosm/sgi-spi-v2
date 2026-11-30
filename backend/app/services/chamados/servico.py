@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.banco import FUSO_SAO_PAULO, agora_utc, em_sao_paulo
 from app.models.chamados import (
     PRIORIDADES, STATUS_ABERTOS, STATUS_EM_ATENDIMENTO, STATUS_NOVO, STATUS_PENDENTE, STATUS_SOLUCIONADO, TIPOS, AcompanhamentoChamado, AnexoChamado,
-    AtorChamado, Chamado, MarcadorChamados, ServicoChamados, SlaChamados, SolucaoChamado, ValorCampoChamado, VinculoMarcadorChamado,
+    AtorChamado, Chamado, MarcadorChamados, RecorrenteChamados, ServicoChamados, SlaChamados, SolucaoChamado, ValorCampoChamado, VinculoMarcadorChamado,
 )
 from app.models.patrimonio import Localizacao
 from app.models.setor import MembroSetor, Setor
@@ -629,7 +629,10 @@ def solucionar(sessao: Session, usuario: Usuario, p: Papeis, numero: int, texto:
     if chamado.servico.exige_patrimonio and chamado.bem_id is None:
         raise ErroChamado("Vincule um bem patrimonial ao chamado antes de resolver.", 409, "bem_exigido")
     if chamado.aguarda_patrimonio_em is not None:
-        raise ErroChamado("Aguardando validação de localização pelo setor de Patrimônio.", 409, "aguarda_patrimonio")
+        # Chamados de recorrentes sem exigência de patrimônio não são bloqueados pela validação de localização
+        recorrente = sessao.get(RecorrenteChamados, chamado.recorrente_id) if chamado.recorrente_id else None
+        if recorrente is None or recorrente.necessita_patrimonio:
+            raise ErroChamado("Aguardando validação de localização pelo setor de Patrimônio.", 409, "aguarda_patrimonio")
     html, imagens = preparar_texto(texto)
     agora = agora_utc()
     solucao = SolucaoChamado(autor_id=usuario.id, texto=html, criado_em=agora)

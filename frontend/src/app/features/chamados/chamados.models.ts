@@ -358,6 +358,7 @@ export interface GravacaoRecorrente {
   proxima_em: string;
   fim_em: string | null;
   ativo: boolean;
+  necessita_patrimonio: boolean;
   solicitante_id: number | null;
 }
 

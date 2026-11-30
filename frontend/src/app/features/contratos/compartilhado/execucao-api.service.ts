@@ -174,9 +174,14 @@ export class ExecucaoApiService {
     return this.http.post<CorrecaoItens>(this.url(id, '/itens/correcoes'), dados);
   }
 
-  /** Confirma, recusa (motivo obrigatório, só enviado nesse caso) ou cancela uma correção proposta. */
-  decidirCorrecao(id: string, correcaoId: string, acao: 'confirmar' | 'recusar' | 'cancelar', motivo = ''): Observable<CorrecaoItens> {
-    return this.http.post<CorrecaoItens>(this.url(id, `/itens/correcoes/${correcaoId}/${acao}`), acao === 'recusar' ? { motivo } : {});
+  /** Vota (aprovado/reprovado) numa correção pendente, com justificativa obrigatória. */
+  votarCorrecao(id: string, correcaoId: string, decisao: 'aprovado' | 'reprovado', justificativa: string): Observable<CorrecaoItens> {
+    return this.http.post<CorrecaoItens>(this.url(id, `/itens/correcoes/${correcaoId}/votar`), { decisao, justificativa });
+  }
+
+  /** Cancela a proposta de correção (autor, equipe vigente ou SuperRoot). */
+  cancelarCorrecao(id: string, correcaoId: string): Observable<CorrecaoItens> {
+    return this.http.post<CorrecaoItens>(this.url(id, `/itens/correcoes/${correcaoId}/cancelar`), {});
   }
 
   // --- Formulários ---

@@ -43,7 +43,7 @@ from app.models.contratos.contrato import (
     DocumentoContrato,
     ItemContrato,
 )
-from app.models.contratos.correcoes import CorrecaoItens, HistoricoItemContrato
+from app.models.contratos.correcoes import CorrecaoItens, HistoricoItemContrato, VotoCorrecaoItens
 from app.models.contratos.parametros import PADROES as PADROES_PARAMETROS, ParametrosContratos
 from app.models.contratos.rascunho import RascunhoContrato
 from app.models.contratos.diario import AnexoOcorrencia, EmailSalvoDiario, GlosaOcorrencia, ItemAvaliacaoOcorrencia, OcorrenciaDiario
@@ -105,6 +105,7 @@ __all__ = [
     "Contrato",
     "CorrecaoItens",
     "HistoricoItemContrato",
+    "VotoCorrecaoItens",
     "DesignacaoEquipe",
     "DocumentoContrato",
     "DocumentoMensal",

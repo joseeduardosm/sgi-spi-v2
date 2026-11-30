@@ -34,6 +34,19 @@ class Motivo(BaseModel):
     motivo: str = Field(..., min_length=3, max_length=2000)
 
 
+class GravacaoVoto(BaseModel):
+    """Voto num proposta de correção: aprovar ou reprovar com justificativa obrigatória."""
+    decisao: str = Field(..., pattern="^(aprovado|reprovado)$")
+    justificativa: str = Field(..., min_length=10, max_length=2000, description="Por que aprova ou reprova.")
+
+
+class LeituraVoto(BaseModel):
+    usuario_nome: str
+    decisao: str
+    justificativa: str
+    criado_em: datetime
+
+
 class PreviaCompetencia(BaseModel):
     competencia: str
     identificador: str
@@ -74,12 +87,15 @@ class LeituraCorrecao(BaseModel):
     decidido_em: datetime | None
     motivo_decisao: str
     criado_em: datetime
-    pode_decidir: bool = Field(..., description="O usuário pode confirmar ou recusar: outra pessoa que não o autor, com permissão de edição.")
+    votos: list[LeituraVoto] = Field(default_factory=list)
+    faltam_votar: list[str] = Field(default_factory=list, description="Nomes dos membros da equipe vigente que ainda não votaram.")
+    pode_votar: bool = Field(False, description="O usuário logado ainda pode votar nesta correção.")
     pode_cancelar: bool
 
 
 class ListaCorrecoes(BaseModel):
-    pode_propor: bool = Field(..., description="Gestor titular vigente ou SuperRoot.")
+    pode_propor: bool = Field(..., description="Equipe vigente, controle total ou SuperRoot.")
+    ha_pendente: bool = Field(False, description="Há uma correção pendente: contrato suspenso para medição, reajuste e repactuação.")
     itens: list[LeituraCorrecao]
 
 

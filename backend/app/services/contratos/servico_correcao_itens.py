@@ -1,10 +1,10 @@
 # Criado por José Eduardo Santana Martins
-# Este arquivo serve para as regras da correção de itens do contrato (proposta, prévia, confirmação por outra pessoa e sincronização das competências abertas).
+# Este arquivo serve para as regras da correção de itens do contrato (proposta, votação por toda a equipe e sincronização das competências abertas).
 """Correção de erro de cadastro dos itens depois de geradas as competências.
 
-Princípio: as competências **abertas** (medição não concluída) acompanham o cadastro; as **concluídas** são histórico e nunca mudam. A
-correção é **proposta** pelo gestor titular (ou SuperRoot) e só vale depois que **outra pessoa** com permissão de edição confirma.
-Preço de item já reajustado e quantidade de item já aditado/suprimido não são corrigidos aqui (seguem o reajuste e o aditamento).
+Princípio: as competências **abertas** (medição não concluída) acompanham o cadastro; as **concluídas** são histórico e nunca mudam.
+O autor **propõe**; todos os demais membros da equipe vigente precisam **aprovar** (ou um controle_total aprova sozinho).
+Uma reprova cancela imediatamente. Enquanto pendente, o contrato fica suspenso para medição, reajuste e repactuação.
 """
 
 import uuid
@@ -16,8 +16,9 @@ from sqlalchemy.orm import Session
 
 from app.core.banco import agora_utc
 from app.models.contratos import Contrato, CorrecaoItens, HistoricoItemContrato, ItemContrato
+from app.models.contratos.correcoes import VotoCorrecaoItens
 from app.models.usuario import Usuario
-from app.schemas.contratos.correcoes import GravacaoCorrecao
+from app.schemas.contratos.correcoes import GravacaoCorrecao, GravacaoVoto
 from app.services import notificacoes
 from app.services.contratos import calculos, valores
 from app.services.contratos.erros import ErroRegraContrato, RegistroNaoEncontrado, SemPermissaoContrato
@@ -45,13 +46,40 @@ def eh_gestor(contrato: Contrato, usuario: Usuario) -> bool:
 
 
 def pode_propor(sessao: Session, contrato: Contrato, usuario: Usuario) -> bool:
-    """Equipe vigente, criador, controle total em Contratos ou SuperRoot (todos com os mesmos poderes sobre o contrato)."""
-    return pode_editar(sessao, contrato, usuario)
+    """Equipe vigente, criador, controle total em Contratos ou SuperRoot; bloqueia se já há correção pendente."""
+    return pode_editar(sessao, contrato, usuario) and correcao_pendente(sessao, contrato.id) is None
 
 
-def pode_decidir(sessao: Session, contrato: Contrato, correcao: CorrecaoItens, usuario: Usuario) -> bool:
-    """Dois olhos: outra pessoa que não o autor, com permissão de edição no contrato."""
-    return correcao.situacao == "pendente" and correcao.autor_id != usuario.id and pode_editar(sessao, contrato, usuario)
+def correcao_pendente(sessao: Session, contrato_id: uuid.UUID) -> "CorrecaoItens | None":
+    """Retorna a correção com situacao='pendente' do contrato, se houver (no máximo uma por contrato)."""
+    return sessao.scalars(
+        select(CorrecaoItens).where(CorrecaoItens.contrato_id == contrato_id, CorrecaoItens.situacao == "pendente").limit(1)
+    ).first()
+
+
+def pode_votar(sessao: Session, contrato: Contrato, correcao: CorrecaoItens, usuario: Usuario) -> bool:
+    """Pode votar quem: não é o autor, ainda não votou e tem permissão de edição no contrato (equipe, controle_total ou SuperRoot)."""
+    if correcao.situacao != "pendente" or correcao.autor_id == usuario.id:
+        return False
+    ja_votou = any(v.usuario_id == usuario.id for v in correcao.votos)
+    return not ja_votou and pode_editar(sessao, contrato, usuario)
+
+
+def _faltam_votar(contrato: Contrato, correcao: CorrecaoItens) -> list[str]:
+    """Nomes dos membros da equipe vigente que ainda não votaram (exceto o autor)."""
+    ids_aprovados = {v.usuario_id for v in correcao.votos}
+    faltam = []
+    for d in designacoes_vigentes(contrato):
+        if d.usuario_id != correcao.autor_id and d.usuario_id not in ids_aprovados:
+            faltam.append(d.nome_usuario)
+    return faltam
+
+
+def _quorum_atingido(contrato: Contrato, correcao: CorrecaoItens) -> bool:
+    """True quando todos os membros vigentes (exceto autor) aprovaram."""
+    ids_equipe = {d.usuario_id for d in designacoes_vigentes(contrato)} - {correcao.autor_id}
+    ids_aprovados = {v.usuario_id for v in correcao.votos if v.decisao == "aprovado"}
+    return ids_equipe.issubset(ids_aprovados)
 
 
 def _item_ou_erro(contrato: Contrato, item_id: uuid.UUID) -> ItemContrato:
@@ -183,18 +211,20 @@ def calcular_previa(sessao: Session, contrato_id: uuid.UUID, dados: GravacaoCorr
 
 
 def propor(sessao: Session, contrato_id: uuid.UUID, dados: GravacaoCorrecao, autor: Usuario) -> CorrecaoItens:
-    """Registra a proposta (pendente) e avisa a equipe: outra pessoa precisa confirmar."""
+    """Registra a proposta (pendente) e avisa a equipe: todos os demais membros precisam votar."""
     contrato = obter_contrato(sessao, contrato_id)
-    if not pode_propor(sessao, contrato, autor):
-        raise SemPermissaoContrato("Só o gestor titular do contrato ou o SuperRoot propõem correções dos itens.")
+    if not pode_editar(sessao, contrato, autor):
+        raise SemPermissaoContrato("Só a equipe do contrato, o criador ou o SuperRoot propõem correções dos itens.")
+    if correcao_pendente(sessao, contrato.id) is not None:
+        raise ErroRegraContrato("Já há uma correção pendente para este contrato. Aguarde a votação ser concluída antes de propor outra.", conflito=True)
     mudancas = montar_mudancas(contrato, dados)
     correcao = CorrecaoItens(contrato_id=contrato.id, autor_id=autor.id, autor_nome=_nome(autor), justificativa=dados.justificativa.strip(),
                              mudancas=mudancas, previa=previa(contrato, mudancas))
     sessao.add(correcao)
     sessao.flush()
-    _avisar(sessao, contrato, correcao, f"Correção de itens para confirmar: contrato {contrato.numero}",
+    _avisar(sessao, contrato, correcao, f"Correção de itens aguardando aprovação: contrato {contrato.numero}",
             f"{_nome(autor)} propôs corrigir {len(mudancas)} item(ns) do contrato {contrato.numero}.\n\nJustificativa: {correcao.justificativa}\n\n"
-            "Abra a aba Correções do contrato para conferir a prévia e confirmar ou recusar. Quem propõe não pode confirmar a própria correção.", "proposta", autor)
+            "Acesse a aba Correções do contrato para aprovar ou reprovar. O contrato fica suspenso para medição, reajuste e repactuação até a votação ser concluída.", "proposta", autor)
     auditar(sessao, autor.login, "contrato.itens.correcao.propor", f"Contrato {contrato.numero}", autor_id=autor.id, alvo_tipo="contrato", alvo_id=contrato.id,
             dados={"correcao": str(correcao.id), "itens": len(mudancas)})
     sessao.commit()
@@ -209,19 +239,14 @@ def _pendente(sessao: Session, contrato_id: uuid.UUID, correcao_id: uuid.UUID) -
     return contrato, correcao
 
 
-def confirmar(sessao: Session, contrato_id: uuid.UUID, correcao_id: uuid.UUID, aprovador: Usuario) -> CorrecaoItens:
-    """Segundo par de olhos: grava o cadastro, sobe a versão, registra o histórico e sincroniza as competências abertas."""
-    contrato, correcao = _pendente(sessao, contrato_id, correcao_id)
-    if correcao.autor_id == aprovador.id:
-        raise SemPermissaoContrato("Quem propôs a correção não pode confirmá-la: peça a outra pessoa da equipe.")
-    if not pode_decidir(sessao, contrato, correcao, aprovador):
-        raise SemPermissaoContrato("Somente integrantes da equipe com permissão de edição, ou o SuperRoot, confirmam a correção.")
-    # O cadastro pode ter mudado desde a proposta: cada "de" precisa ser o valor atual
+def _aplicar(sessao: Session, contrato: Contrato, correcao: CorrecaoItens, aprovador: Usuario) -> None:
+    """Grava o cadastro, sobe versão dos itens, registra histórico e sincroniza competências abertas."""
+    # Verifica que o cadastro não mudou desde a proposta
     for m in correcao.mudancas:
         item = _item_ou_erro(contrato, uuid.UUID(m["item_id"]))
         for campo, par in m["campos"].items():
             if _texto(getattr(item, campo)) != par["de"]:
-                raise ErroRegraContrato(f"O cadastro de \"{item.descricao}\" mudou depois da proposta. Recuse esta correção e proponha de novo.", conflito=True)
+                raise ErroRegraContrato(f"O cadastro de \"{item.descricao}\" mudou depois da proposta. Cancele esta correção e proponha de novo.", conflito=True)
     contrato.versao_cadastro += 1
     for m in correcao.mudancas:
         item = _item_ou_erro(contrato, uuid.UUID(m["item_id"]))
@@ -242,27 +267,53 @@ def confirmar(sessao: Session, contrato_id: uuid.UUID, correcao_id: uuid.UUID, a
     sessao.flush()
     mudadas = sincronizar_abertas(contrato)
     invalidadas = [c.numero_competencia for c, r in mudadas if r.get("ciencias_invalidadas")]
-    corpo = (f"{_nome(aprovador)} confirmou a correção de itens proposta por {correcao.autor_nome} no contrato {contrato.numero}. "
+    corpo = (f"{_nome(aprovador)} aprovou e a correção de itens proposta por {correcao.autor_nome} foi aplicada no contrato {contrato.numero}. "
              f"{len(mudadas)} competência(s) aberta(s) foram atualizadas.")
     if invalidadas:
         corpo += f" As ciências da medição foram invalidadas em: {', '.join(invalidadas)}. Confira os valores e registre a ciência de novo."
     _avisar(sessao, contrato, correcao, f"Correção de itens aplicada: contrato {contrato.numero}", corpo, "aplicada", aprovador, {correcao.autor_id} - {None})
-    auditar(sessao, aprovador.login, "contrato.itens.correcao.confirmar", f"Contrato {contrato.numero}", autor_id=aprovador.id, alvo_tipo="contrato", alvo_id=contrato.id,
+    auditar(sessao, aprovador.login, "contrato.itens.correcao.aplicar", f"Contrato {contrato.numero}", autor_id=aprovador.id, alvo_tipo="contrato", alvo_id=contrato.id,
             dados={"correcao": str(correcao.id), "competencias_atualizadas": len(mudadas), "ciencias_invalidadas": invalidadas})
-    sessao.commit()
-    return correcao
 
 
-def recusar(sessao: Session, contrato_id: uuid.UUID, correcao_id: uuid.UUID, usuario: Usuario, motivo: str) -> CorrecaoItens:
+def votar(sessao: Session, contrato_id: uuid.UUID, correcao_id: uuid.UUID, usuario: Usuario, dados: "GravacaoVoto") -> CorrecaoItens:
+    """Registra o voto (aprovado/reprovado) com justificativa. Reprova → cancela imediatamente. Quórum → aplica."""
+    from app.schemas.contratos.correcoes import GravacaoVoto  # evita importação circular na assinatura de tipo
+
     contrato, correcao = _pendente(sessao, contrato_id, correcao_id)
-    if not pode_decidir(sessao, contrato, correcao, usuario):
-        raise SemPermissaoContrato("Somente outra pessoa da equipe com permissão de edição, ou o SuperRoot, recusa a correção.")
-    correcao.situacao, correcao.decidido_por_id, correcao.decidido_por_nome = "recusada", usuario.id, _nome(usuario)
-    correcao.decidido_em, correcao.motivo_decisao = agora_utc(), motivo.strip()
-    _avisar(sessao, contrato, correcao, f"Correção de itens recusada: contrato {contrato.numero}",
-            f"{_nome(usuario)} recusou a correção proposta por {correcao.autor_nome}.\n\nMotivo: {correcao.motivo_decisao}", "recusada", usuario, {correcao.autor_id} - {None})
-    auditar(sessao, usuario.login, "contrato.itens.correcao.recusar", f"Contrato {contrato.numero}", autor_id=usuario.id, alvo_tipo="contrato", alvo_id=contrato.id,
-            dados={"correcao": str(correcao.id), "motivo": correcao.motivo_decisao})
+    if not pode_votar(sessao, contrato, correcao, usuario):
+        raise SemPermissaoContrato("Você não pode votar nesta correção: já votou, é o autor, ou não tem permissão no contrato.")
+
+    voto = VotoCorrecaoItens(correcao_id=correcao.id, usuario_id=usuario.id, usuario_nome=_nome(usuario),
+                              decisao=dados.decisao, justificativa=dados.justificativa.strip())
+    sessao.add(voto)
+    sessao.flush()
+    # Recarrega os votos para o cálculo de quórum
+    sessao.refresh(correcao)
+
+    if dados.decisao == "reprovado":
+        # Reprova imediata: cancela a correção
+        correcao.situacao, correcao.decidido_por_id, correcao.decidido_por_nome = "cancelada", usuario.id, _nome(usuario)
+        correcao.decidido_em = agora_utc()
+        correcao.motivo_decisao = dados.justificativa.strip()
+        _avisar(sessao, contrato, correcao, f"Correção de itens reprovada: contrato {contrato.numero}",
+                f"{_nome(usuario)} reprovou a correção proposta por {correcao.autor_nome}.\n\nJustificativa: {correcao.motivo_decisao}", "reprovada", usuario, {correcao.autor_id} - {None})
+        auditar(sessao, usuario.login, "contrato.itens.correcao.reprovar", f"Contrato {contrato.numero}", autor_id=usuario.id, alvo_tipo="contrato", alvo_id=contrato.id,
+                dados={"correcao": str(correcao.id), "motivo": correcao.motivo_decisao})
+        sessao.commit()
+        return correcao
+
+    # Voto de aprovação: verifica se é controle_total/SuperRoot (atalho) ou quórum completo
+    if eh_administrador(sessao, usuario) or _quorum_atingido(contrato, correcao):
+        _aplicar(sessao, contrato, correcao, usuario)
+    else:
+        # Avisa que ainda faltam votos
+        faltam = _faltam_votar(contrato, correcao)
+        _avisar(sessao, contrato, correcao, f"Voto registrado: correção de itens do contrato {contrato.numero}",
+                f"{_nome(usuario)} aprovou a correção. Aguardando: {', '.join(faltam) or 'ninguém'}.", "voto", usuario)
+
+    auditar(sessao, usuario.login, "contrato.itens.correcao.votar", f"Contrato {contrato.numero}", autor_id=usuario.id, alvo_tipo="contrato", alvo_id=contrato.id,
+            dados={"correcao": str(correcao.id), "decisao": dados.decisao})
     sessao.commit()
     return correcao
 

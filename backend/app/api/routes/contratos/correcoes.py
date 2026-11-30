@@ -1,9 +1,10 @@
 # Criado por José Eduardo Santana Martins
-# Este arquivo serve para expor as rotas da correção de itens do contrato (proposta com prévia, confirmação por outra pessoa e histórico).
+# Este arquivo serve para expor as rotas da correção de itens do contrato (proposta com prévia, votação por todos e histórico).
 """Correção de itens do contrato (`/api/contratos/{contrato_id}/itens/…`).
 
-Depois de geradas as competências, o gestor titular (ou o SuperRoot) **propõe** a correção de preço e quantidades; **outra pessoa** com
-permissão de edição confirma. As competências abertas (medição não concluída) são sincronizadas; as concluídas nunca mudam.
+O autor **propõe**; todos os demais membros da equipe vigente precisam **votar** (aprovar ou reprovar com justificativa).
+Um controle_total pode aprovar sozinho. Uma reprova cancela imediatamente. Contrato fica suspenso para medição, reajuste e
+repactuação enquanto há correção pendente.
 """
 
 import uuid
@@ -15,7 +16,7 @@ from app.api.respostas import INVALIDO, RESPOSTAS_AUTENTICADAS, resposta_nao_enc
 from app.api.routes.contratos.comum import SEM_VINCULO, pode_ler, pode_modificar, traduzir_erros
 from app.core.banco import obter_sessao
 from app.models.usuario import Usuario
-from app.schemas.contratos.correcoes import EntradaHistorico, GravacaoCorrecao, LeituraCorrecao, ListaCorrecoes, Motivo, MudancaItem, Previa
+from app.schemas.contratos.correcoes import EntradaHistorico, GravacaoCorrecao, GravacaoVoto, LeituraCorrecao, LeituraVoto, ListaCorrecoes, MudancaItem, Previa
 from app.services.contratos import servico_correcao_itens as servico
 from app.services.contratos.servico_contratos import obter_contrato
 
@@ -27,18 +28,27 @@ ESCRITA = {**NAO_ENCONTRADO, **INVALIDO, **SEM_VINCULO}
 def _leitura(sessao: Session, contrato_id: uuid.UUID, c, usuario: Usuario) -> LeituraCorrecao:
     contrato = obter_contrato(sessao, contrato_id)
     return LeituraCorrecao(
-        id=c.id, autor_id=c.autor_id, autor_nome=c.autor_nome, justificativa=c.justificativa, mudancas=[MudancaItem(**m) for m in c.mudancas], previa=c.previa,
-        situacao=c.situacao, decidido_por_nome=c.decidido_por_nome, decidido_em=c.decidido_em, motivo_decisao=c.motivo_decisao, criado_em=c.criado_em,
-        pode_decidir=servico.pode_decidir(sessao, contrato, c, usuario), pode_cancelar=c.situacao == "pendente" and (c.autor_id == usuario.id or servico.pode_editar(sessao, contrato, usuario)))
+        id=c.id, autor_id=c.autor_id, autor_nome=c.autor_nome, justificativa=c.justificativa,
+        mudancas=[MudancaItem(**m) for m in c.mudancas], previa=c.previa,
+        situacao=c.situacao, decidido_por_nome=c.decidido_por_nome, decidido_em=c.decidido_em,
+        motivo_decisao=c.motivo_decisao, criado_em=c.criado_em,
+        votos=[LeituraVoto(usuario_nome=v.usuario_nome, decisao=v.decisao, justificativa=v.justificativa, criado_em=v.criado_em) for v in c.votos],
+        faltam_votar=servico._faltam_votar(contrato, c) if c.situacao == "pendente" else [],
+        pode_votar=servico.pode_votar(sessao, contrato, c, usuario),
+        pode_cancelar=c.situacao == "pendente" and (c.autor_id == usuario.id or servico.pode_editar(sessao, contrato, usuario)))
 
 
 @roteador.get("/correcoes", response_model=ListaCorrecoes, summary="Correções de itens",
-              description="Propostas pendentes e decididas, da mais recente para a mais antiga. `pode_propor`: gestor titular vigente ou SuperRoot. Exige ACL `contratos` ≥ LEITURA.",
+              description="Propostas pendentes e decididas, da mais recente para a mais antiga. `ha_pendente`: contrato suspenso para medição/reajuste/repactuação.",
               responses=NAO_ENCONTRADO)
 def listar(contrato_id: uuid.UUID, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(pode_ler)):
     with traduzir_erros():
         contrato = obter_contrato(sessao, contrato_id)
-        return ListaCorrecoes(pode_propor=servico.pode_propor(sessao, contrato, usuario), itens=[_leitura(sessao, contrato_id, c, usuario) for c in servico.listar(sessao, contrato_id)])
+        pendente = servico.correcao_pendente(sessao, contrato_id)
+        return ListaCorrecoes(
+            pode_propor=servico.pode_propor(sessao, contrato, usuario),
+            ha_pendente=pendente is not None,
+            itens=[_leitura(sessao, contrato_id, c, usuario) for c in servico.listar(sessao, contrato_id)])
 
 
 @roteador.get("/historico", response_model=list[EntradaHistorico], summary="Histórico dos itens",
@@ -50,7 +60,7 @@ def historico(contrato_id: uuid.UUID, sessao: Session = Depends(obter_sessao), _
 
 
 @roteador.post("/correcoes/previa", response_model=Previa, summary="Prévia da correção",
-               description="Mostra quais competências abertas mudariam, a variação do valor previsto, e o que não muda (concluídas). **Não grava nada.** Só gestor titular ou SuperRoot.",
+               description="Mostra quais competências abertas mudariam, a variação do valor previsto, e o que não muda (concluídas). **Não grava nada.**",
                responses=ESCRITA)
 def previa(contrato_id: uuid.UUID, dados: GravacaoCorrecao, sessao: Session = Depends(obter_sessao), autor: Usuario = Depends(pode_modificar)):
     with traduzir_erros(sessao):
@@ -58,29 +68,25 @@ def previa(contrato_id: uuid.UUID, dados: GravacaoCorrecao, sessao: Session = De
 
 
 @roteador.post("/correcoes", response_model=LeituraCorrecao, status_code=status.HTTP_201_CREATED, summary="Propor correção de itens",
-               description="Registra a proposta como **pendente** e avisa a equipe. O cadastro só muda quando **outra pessoa** confirmar. Justificativa com ao menos 20 caracteres. "
-               "Preço de item já reajustado e quantidade de item já aditado são recusados (`400`).", responses=ESCRITA)
+               description="Registra a proposta como **pendente** e avisa a equipe. O cadastro só muda quando todos aprovarem (ou um controle_total aprovar sozinho). "
+               "`409` se já há correção pendente no contrato.", responses=ESCRITA)
 def propor(contrato_id: uuid.UUID, dados: GravacaoCorrecao, sessao: Session = Depends(obter_sessao), autor: Usuario = Depends(pode_modificar)):
     with traduzir_erros(sessao):
         correcao = servico.propor(sessao, contrato_id, dados, autor)
         return _leitura(sessao, contrato_id, correcao, autor)
 
 
-@roteador.post("/correcoes/{correcao_id}/confirmar", response_model=LeituraCorrecao, summary="Confirmar correção",
-               description="Segundo par de olhos: outra pessoa (não o autor) com permissão de edição, ou o SuperRoot. Grava o cadastro, sobe a versão, registra o histórico, "
-               "sincroniza as competências abertas e invalida as ciências das que mudaram. `409` se o cadastro mudou depois da proposta ou se já foi decidida.", responses=ESCRITA)
-def confirmar(contrato_id: uuid.UUID, correcao_id: uuid.UUID, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(pode_modificar)):
+@roteador.post("/correcoes/{correcao_id}/votar", response_model=LeituraCorrecao, summary="Votar na correção",
+               description="Aprova ou reprova a proposta com justificativa obrigatória. Reprova cancela imediatamente. "
+               "Quórum completo (todos os demais membros vigentes) ou controle_total sozinho aplica a correção.",
+               responses=ESCRITA)
+def votar(contrato_id: uuid.UUID, correcao_id: uuid.UUID, dados: GravacaoVoto, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(pode_modificar)):
     with traduzir_erros(sessao):
-        return _leitura(sessao, contrato_id, servico.confirmar(sessao, contrato_id, correcao_id, usuario), usuario)
+        return _leitura(sessao, contrato_id, servico.votar(sessao, contrato_id, correcao_id, usuario, dados), usuario)
 
 
-@roteador.post("/correcoes/{correcao_id}/recusar", response_model=LeituraCorrecao, summary="Recusar correção", description="Mesmas regras de quem confirma; exige `motivo`.", responses=ESCRITA)
-def recusar(contrato_id: uuid.UUID, correcao_id: uuid.UUID, dados: Motivo, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(pode_modificar)):
-    with traduzir_erros(sessao):
-        return _leitura(sessao, contrato_id, servico.recusar(sessao, contrato_id, correcao_id, usuario, dados.motivo), usuario)
-
-
-@roteador.post("/correcoes/{correcao_id}/cancelar", response_model=LeituraCorrecao, summary="Cancelar proposta", description="Só o autor (ou o SuperRoot), enquanto pendente.", responses=ESCRITA)
+@roteador.post("/correcoes/{correcao_id}/cancelar", response_model=LeituraCorrecao, summary="Cancelar proposta",
+               description="Só o autor, a equipe vigente ou o SuperRoot; enquanto pendente.", responses=ESCRITA)
 def cancelar(contrato_id: uuid.UUID, correcao_id: uuid.UUID, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(pode_modificar)):
     with traduzir_erros(sessao):
         return _leitura(sessao, contrato_id, servico.cancelar(sessao, contrato_id, correcao_id, usuario), usuario)

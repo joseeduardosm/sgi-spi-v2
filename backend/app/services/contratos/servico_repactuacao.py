@@ -688,8 +688,12 @@ def _competencia_diferenca(contrato: Contrato, repactuacao: Repactuacao, r: Retr
 
 def finalizar(sessao: Session, contrato_id: uuid.UUID, repactuacao_id: uuid.UUID, arquivo: BinaryIO, nome: str, autor: Usuario) -> None:
     """Anexa o apostilamento assinado e aplica a repactuação: preços dos itens vinculados, medições futuras, diferença ou crédito do retroativo."""
+    from app.services.contratos.servico_correcao_itens import correcao_pendente
+
     contrato = obter_contrato(sessao, contrato_id)
     exigir_edicao(sessao, contrato, autor)
+    if correcao_pendente(sessao, contrato_id) is not None:
+        raise ErroRegraContrato("O contrato tem uma correção de itens pendente de aprovação. Conclua a votação antes de finalizar a repactuação.", conflito=True)
     repactuacao = _em_andamento(sessao, contrato, repactuacao_id)
     if repactuacao.cadastro_concluido_em is None:
         raise ErroRegraContrato("Finalize o cadastro dos itens da repactuação.")

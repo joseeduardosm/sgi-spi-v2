@@ -880,8 +880,12 @@ def _abas_itens(contrato: Contrato, reajuste: Reajuste) -> list[Aba]:
 
 def concluir(sessao: Session, contrato_id: uuid.UUID, reajuste_id: uuid.UUID, arquivo: BinaryIO, nome: str, autor: Usuario) -> None:
     """Anexa o apostilamento e aplica os preços: itens, competências ainda não medidas e valor global."""
+    from app.services.contratos.servico_correcao_itens import correcao_pendente
+
     contrato = obter_contrato(sessao, contrato_id)
     exigir_edicao(sessao, contrato, autor)
+    if correcao_pendente(sessao, contrato_id) is not None:
+        raise ErroRegraContrato("O contrato tem uma correção de itens pendente de aprovação. Conclua a votação antes de concluir o reajuste.", conflito=True)
     reajuste = _em_andamento(sessao, contrato, reajuste_id)
     # Exige a evidência do índice e ao menos uma memória gerada
     if reajuste.evidencia_anexo_id is None:

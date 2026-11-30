@@ -9,7 +9,11 @@ Informe também migrações do banco e endpoints novos ou alterados.
 ## 2026-11-30
 
 ### Adicionado
-- **Contratos — Versionamento de itens**: o campo `calcula_pro_rata` passa a ser corrigível pelo fluxo de duas aprovações (CorrecaoItens). A cada correção aplicada o item ganha versão (`_v2`, `_v3` …) visível na aba Correções; documentos gerados não exibem o sufixo.
+- **Contratos — Versionamento de itens / Fluxo de aprovação por toda a equipe**: o fluxo de correção de itens (`CorrecaoItens`) foi reescrito. O autor propõe; todos os demais membros da equipe vigente precisam aprovar (ou um controle_total aprova sozinho). Uma reprova cancela imediatamente. O contrato fica suspenso para medição, reajuste e repactuação enquanto houver correção pendente. A aba Correções exibe o painel de votos (quem aprovou ✓, quem reprovou ✗, quem ainda falta) com as justificativas individuais.
+  - Novo endpoint: `POST /api/contratos/{id}/itens/correcoes/{id}/votar` (substitui `/confirmar` e `/recusar`)
+  - Migration: tabela `contratos_correcoes_itens_votos` com `UNIQUE(correcao_id, usuario_id)` (`d4e5f6a7b8c9`)
+  - `ListaCorrecoes` agora retorna `ha_pendente: bool` (sinaliza o bloqueio)
+- **Contratos — Versionamento de itens**: o campo `calcula_pro_rata` passa a ser corrigível pelo fluxo de aprovação (CorrecaoItens). A cada correção aplicada o item ganha versão (`_v2`, `_v3` …) visível na aba Correções; documentos gerados não exibem o sufixo.
   - Migration: coluna `versao INT DEFAULT 1` em `contratos_itens` (`b2c3d4e5f6a7`)
 - **Contratos — Meses parciais**: aba permanente "Meses parciais" com grade editável (item × mês). Permite informar a quantidade real para cada mês com fator < 1 (início/fim no meio do mês); deixar em branco usa o cálculo automático (pró-rata ou integral por item). Se a quantidade informada divergir > 20% do esperado, modal com contagem regressiva de 5 s exige confirmação antes de salvar.
   - Novo `GET /api/contratos/{id}/meses-parciais`

@@ -1729,6 +1729,13 @@ export interface PreviaCorrecao {
   avisos: string[];
 }
 
+export interface VotoCorrecao {
+  usuario_nome: string;
+  decisao: 'aprovado' | 'reprovado';
+  justificativa: string;
+  criado_em: string;
+}
+
 export interface CorrecaoItens {
   id: string;
   autor_id: number | null;
@@ -1741,12 +1748,15 @@ export interface CorrecaoItens {
   decidido_em: string | null;
   motivo_decisao: string;
   criado_em: string;
-  pode_decidir: boolean;
+  votos: VotoCorrecao[];
+  faltam_votar: string[];
+  pode_votar: boolean;
   pode_cancelar: boolean;
 }
 
 export interface ListaCorrecoes {
   pode_propor: boolean;
+  ha_pendente: boolean;
   itens: CorrecaoItens[];
 }
 

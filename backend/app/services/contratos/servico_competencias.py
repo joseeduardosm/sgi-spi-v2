@@ -1387,8 +1387,12 @@ def concluir_medicao(
     O e-mail único à contratada é obrigatório: um ou mais prepostos e o prazo de contestação (dias úteis). Sem avaliação de qualidade, o fiscal
     os informa aqui e o e-mail sai logo em seguida. Com avaliação, eles são informados ao concluí-la (`enviar_avaliacao_assinada`) e o e-mail
     só sai depois, para a contratada receber o valor a faturar já com os descontos e as glosas."""
+    from app.services.contratos.servico_correcao_itens import correcao_pendente
+
     contrato = obter_contrato(sessao, contrato_id)
     exigir_edicao(sessao, contrato, autor)
+    if correcao_pendente(sessao, contrato_id) is not None:
+        raise ErroRegraContrato("O contrato tem uma correção de itens pendente de aprovação. Conclua a votação antes de registrar a medição.", conflito=True)
     competencia = _carregar_competencia(sessao, contrato, competencia_id)
     garantir_itens(contrato, competencia, sessao=sessao)
     sincronizar_se_defasada(contrato, competencia)

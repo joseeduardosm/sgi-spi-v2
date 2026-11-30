@@ -5,7 +5,7 @@
 // NEGÓCIO: Meses parciais são o primeiro/último mês com fator < 1; o cálculo automático pode não representar a intenção real do fiscal
 // CONTEXTO: Componente 2 do plano de versionamento de itens / meses parciais
 
-import { Component, inject, input, OnInit, signal } from '@angular/core';
+import { Component, inject, input, OnInit, output, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 
@@ -100,6 +100,8 @@ import { GradeMesParcial, LinhaItemMesParcial } from '../compartilhado/contratos
 })
 export class AbaMesParcialComponent implements OnInit {
   readonly contratoId = input.required<string>();
+  /** Emitido após o usuário salvar com sucesso (quantidades definidas ou confirmação de automático). */
+  readonly salvo = output<void>();
 
   private readonly api = inject(ContratosApiService);
   private readonly dialogos = inject(DialogosService);
@@ -241,6 +243,7 @@ export class AbaMesParcialComponent implements OnInit {
         this.inicializarGrade(g);
         this.alterado = false;
         this.dialogos.avisar('Meses parciais salvos', 'As quantidades foram registradas. As competências abertas serão atualizadas no próximo acesso.');
+        this.salvo.emit();
       },
       error: (e) => { this.ocupado.set(false); this.dialogos.mostrarErro(e, 'Não foi possível salvar'); },
     });

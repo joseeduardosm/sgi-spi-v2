@@ -6,6 +6,23 @@ Toda alteração é registrada aqui assim que é feita; commit e push só quando
 Formato de cada entrada: data, e as seções **Adicionado**, **Alterado**, **Corrigido** e **Removido**, conforme o caso.
 Informe também migrações do banco e endpoints novos ou alterados.
 
+## 2026-11-30
+
+### Adicionado
+- **Contratos — Versionamento de itens**: o campo `calcula_pro_rata` passa a ser corrigível pelo fluxo de duas aprovações (CorrecaoItens). A cada correção aplicada o item ganha versão (`_v2`, `_v3` …) visível na aba Correções; documentos gerados não exibem o sufixo.
+  - Migration: coluna `versao INT DEFAULT 1` em `contratos_itens` (`b2c3d4e5f6a7`)
+- **Contratos — Meses parciais**: aba permanente "Meses parciais" com grade editável (item × mês). Permite informar a quantidade real para cada mês com fator < 1 (início/fim no meio do mês); deixar em branco usa o cálculo automático (pró-rata ou integral por item). Se a quantidade informada divergir > 20% do esperado, modal com contagem regressiva de 5 s exige confirmação antes de salvar.
+  - Novo `GET /api/contratos/{id}/meses-parciais`
+  - Novo `PUT /api/contratos/{id}/meses-parciais`
+  - Migration: tabela `contratos_itens_meses_parciais` com `UNIQUE(item_id, competencia)` (`c3d4e5f6a7b8`)
+- **Contratos — Wizard pós-cadastro de meses parciais**: ao criar um contrato com meses parciais, o sistema exibe automaticamente a grade de meses parciais num modal antes de redirecionar para o detalhe. Contratos sem meses parciais redirecionam diretamente.
+- **Chamados — Recorrentes / "Exige validação pelo Patrimônio"**: novo campo `necessita_patrimonio` (padrão `false`) no cadastro do chamado recorrente. Quando `false`, chamados gerados por esse recorrente ignoram a trava de validação de localização pelo Patrimônio, mesmo que o serviço tenha `exige_patrimonio = true`.
+  - Migration: coluna `necessita_patrimonio BOOLEAN DEFAULT false` em `chamados_recorrentes`
+
+### Corrigido
+- **Contratos — Painel / Vigência atual**: card "Valor global (vigência atual)" exibia o valor total do contrato; agora usa corretamente o valor da vigência em vigor.
+- **Patrimônio — Painel**: adicionados cards de resumo no cabeçalho (total de bens, em uso, disponíveis, em manutenção).
+
 ## 2026-11-26
 
 ### Adicionado

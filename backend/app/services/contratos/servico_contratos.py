@@ -37,6 +37,7 @@ from app.models.contratos import (
 )
 from app.models.usuario import Usuario
 from app.schemas.contratos.contratos import (
+    ObParaConferirCarteira,
     AlteracaoCampo,
     AutoridadeDespacho,
     DetalheContrato,
@@ -187,7 +188,8 @@ def permissoes(sessao: Session, contrato: Contrato, usuario: Usuario) -> Permiss
     return PermissoesContrato(
         pode_editar=pode_editar(sessao, contrato, usuario),
         pode_excluir=pode_excluir(sessao, contrato, usuario),
-        pode_administrar=pode_editar(sessao, contrato, usuario),
+        # Só SuperRoot ou controle total em Contratos (é o que libera a aba Eventos; a rota dela também exige controle total)
+        pode_administrar=eh_administrador(sessao, usuario),
         pode_gerir_autoridades=eh_administrador(sessao, usuario) or any(d.usuario_id == usuario.id and d.papel in ("gestor", "gestor_suplente") for d in designacoes_vigentes(contrato)),
         pode_editar_processo_financeiro=pode_editar_processo_financeiro(sessao, contrato, usuario),
     )
@@ -269,13 +271,12 @@ def item_valor(contrato: Contrato, item: ItemContrato, vigencia: calculos.Vigenc
 def totais(contrato: Contrato) -> tuple[Decimal, Decimal]:
     """(base mensal atual, valor global da vigência atual).
 
-    O valor global é somado mês a mês (`valores.valor_global_vigencia`), o mesmo cálculo da previsão:
-    reajustes e aditamentos/supressões valem só a partir do mês de efeito.
+    Valor global = preços atuais × quantidades × meses da vigência (mesma fórmula do formulário
+    de edição). Itens sob demanda usam o limite da vigência em vez de quantidade mensal × meses.
     """
     atual = vigencias(contrato)[-1]
-    # A vigência atual é sempre a última da lista
     itens = [item_valor(contrato, i, atual) for i in contrato.itens]
-    return calculos.base_mensal(itens), valores.valor_global_vigencia(contrato, atual)
+    return calculos.base_mensal(itens), calculos.valor_global(itens, atual.meses)
 
 
 def situacao(contrato: Contrato) -> str:
@@ -328,8 +329,11 @@ def _equipe_vigente(usuario_id: int):
     )
 
 
-def _consulta_carteira(busca: str | None, equipe_de_usuario_id: int | None, restrito_a: int | None = None):
+def _consulta_carteira(busca: str | None, equipe_de_usuario_id: int | None, restrito_a: int | None = None, ob_para_conferir: bool = False):
     """Consulta da carteira com a busca (apelido, objeto, empresa ou número) e, se pedido, só os contratos da equipe vigente do usuário.
+
+    `ob_para_conferir` (filtro "OB para conferir"): só os contratos com competência esperando a OB e com pendência da conferência do SIGEO
+    (ver `obs_para_conferir`), ou seja, uma OB achada no SIGEO que a equipe precisa conferir e juntar.
 
     `restrito_a` (quem não é administrador de Contratos) limita a carteira aos contratos que a pessoa criou ou em que integra a equipe vigente.
     """
@@ -356,17 +360,31 @@ def _consulta_carteira(busca: str | None, equipe_de_usuario_id: int | None, rest
         consulta = consulta.where(or_(Contrato.criador_id == restrito_a, Contrato.id.in_(_equipe_vigente(restrito_a))))
     if equipe_de_usuario_id is not None:
         consulta = consulta.where(Contrato.id.in_(_equipe_vigente(equipe_de_usuario_id)))
+    if ob_para_conferir:
+        consulta = consulta.where(Contrato.id.in_(select(Competencia.contrato_id).where(*_criterio_ob_para_conferir())))
     return consulta
 
 
+def _criterio_ob_para_conferir() -> tuple:
+    """Condições SQL de "OB para conferir": esperando a OB, sem OB juntada e com pendência gravada pela conferência do SIGEO."""
+    return (Competencia.etapa_atual == "ordem_bancaria", Competencia.ob_anexo_id.is_(None), Competencia.ob_sigeo_pendencia.is_not(None))
+
+
+def obs_para_conferir(contrato: Contrato) -> list[ObParaConferirCarteira]:
+    """Competências do contrato com OB do SIGEO esperando a conferência da equipe (mesmo critério do filtro, nos dados já carregados)."""
+    return [ObParaConferirCarteira(identificador=c.identificador, rotulo=c.numero_competencia)
+            for c in sorted(contrato.competencias, key=lambda c: (c.periodo_inicio, c.tipo, c.numero_adicional))
+            if c.etapa_atual == "ordem_bancaria" and c.ob_anexo_id is None and c.ob_sigeo_pendencia]
+
+
 def listar_contratos(sessao: Session, busca: str | None, pagina: int, tamanho_pagina: int, equipe_de_usuario_id: int | None = None,
-                     ordenar_por: str = "numero", direcao: str = "desc", restrito_a: int | None = None) -> PaginaContratos:
+                     ordenar_por: str = "numero", direcao: str = "desc", restrito_a: int | None = None, ob_para_conferir: bool = False) -> PaginaContratos:
     """Carteira paginada, com busca por apelido, objeto, empresa ou número. Com `equipe_de_usuario_id`, só os contratos em que a pessoa integra a equipe vigente.
 
     Ordem padrão (`numero` decrescente): ano e sequencial do mais recente ao mais antigo, direto no banco. Qualquer outra ordem carrega os
     contratos da busca, ordena pelos valores já calculados (situação, vigência, valores) e só então pagina; empates seguem a ordem padrão.
     """
-    consulta = _consulta_carteira(busca, equipe_de_usuario_id, restrito_a)
+    consulta = _consulta_carteira(busca, equipe_de_usuario_id, restrito_a, ob_para_conferir)
     # Total antes de paginar; depois, a página pedida, dos contratos mais recentes para os mais antigos
     total = sessao.scalar(select(func.count()).select_from(consulta.subquery())) or 0
     if (ordenar_por, direcao) != ("numero", "desc"):
@@ -390,14 +408,15 @@ def listar_contratos(sessao: Session, busca: str | None, pagina: int, tamanho_pa
 
 
 def exportar_carteira(sessao: Session, busca: str | None, equipe_de_usuario_id: int | None, ordenar_por: str, direcao: str, restrito_a: int | None,
-                      formato: str, autor: Usuario) -> tuple[bytes, str, str]:
+                      formato: str, autor: Usuario, ob_para_conferir: bool = False) -> tuple[bytes, str, str]:
     """Relatório da carteira (a mesma lista da tela: busca, "meus", ordem e escopo do usuário) em PDF ou XLSX, com os dados essenciais."""
     from app.services.documentos.pdf import DocumentoPdf
     from app.services.documentos.planilha import FORMATO_DATA, FORMATO_MOEDA, Aba, Coluna, gerar_planilha
 
-    linhas = listar_contratos(sessao, busca, 1, 1_000_000, equipe_de_usuario_id, ordenar_por, direcao, restrito_a).itens
+    linhas = listar_contratos(sessao, busca, 1, 1_000_000, equipe_de_usuario_id, ordenar_por, direcao, restrito_a, ob_para_conferir).itens
     total_base = sum((l.base_mensal for l in linhas), Decimal(0))
-    filtros = "; ".join(f for f in (f'busca "{busca.strip()}"' if (busca or "").strip() else "", "só meus contratos" if equipe_de_usuario_id else "") if f)
+    filtros = "; ".join(f for f in (f'busca "{busca.strip()}"' if (busca or "").strip() else "", "só meus contratos" if equipe_de_usuario_id else "",
+                                      "só com OB para conferir" if ob_para_conferir else "") if f)
     subtitulo = f"{len(linhas)} contrato(s)" + (f" · {filtros}" if filtros else "")
     if formato == "xlsx":
         conteudo = gerar_planilha([Aba(
@@ -424,12 +443,12 @@ def _moeda(valor: Decimal) -> str:
 
 
 def vizinhos_na_carteira(sessao: Session, contrato_id: uuid.UUID, busca: str | None, equipe_de_usuario_id: int | None = None,
-                         ordenar_por: str = "numero", direcao: str = "desc", restrito_a: int | None = None) -> VizinhosContrato:
+                         ordenar_por: str = "numero", direcao: str = "desc", restrito_a: int | None = None, ob_para_conferir: bool = False) -> VizinhosContrato:
     """Contrato anterior e próximo na mesma lista que o usuário estava vendo (mesma busca, filtro "meus" e ordenação).
 
     Se o contrato não está nessa lista (ex.: a busca mudou), `posicao` e os vizinhos vêm vazios.
     """
-    consulta = _consulta_carteira(busca, equipe_de_usuario_id, restrito_a)
+    consulta = _consulta_carteira(busca, equipe_de_usuario_id, restrito_a, ob_para_conferir)
     if (ordenar_por, direcao) == ("numero", "desc"):
         ids = list(sessao.scalars(consulta.with_only_columns(Contrato.id).order_by(*ordem_contratos())))
     else:
@@ -482,6 +501,7 @@ def resumo(contrato: Contrato) -> ResumoContrato:
         competencia_atual=competencia_atual(contrato),
         competencias_em_andamento=competencias_em_andamento(contrato),
         sem_competencias=not contrato.competencias,
+        obs_para_conferir=obs_para_conferir(contrato),
     )
 
 

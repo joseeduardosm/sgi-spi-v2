@@ -417,6 +417,34 @@ def obter_bem(bem_id: uuid.UUID, sessao: Session = Depends(obter_sessao), usuari
         return _bem_completo(sessao, servico_bens.obter(sessao, bem_id))
 
 
+@roteador.get("/bens/{bem_id}/chamados", response_model=list[esquema.ChamadoBem], summary="Chamados vinculados ao bem (CMDB)",
+              description="Lista os chamados com `bem_id = id`, do mais recente ao mais antigo. Máximo de 100 resultados.")
+def chamados_do_bem(bem_id: uuid.UUID, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(ver)) -> list[esquema.ChamadoBem]:
+    """Histórico CMDB: todos os chamados abertos para este bem patrimonial."""
+    from app.models.usuario import Usuario as UsuarioModel
+    stmt = (
+        select(ChamadoModel, UsuarioModel)
+        .outerjoin(UsuarioModel, UsuarioModel.id == ChamadoModel.solicitante_id)
+        .where(ChamadoModel.bem_id == bem_id, ChamadoModel.excluido_em.is_(None))
+        .order_by(ChamadoModel.aberto_em.desc())
+        .limit(100)
+    )
+    resultados = sessao.execute(stmt).all()
+    return [
+        esquema.ChamadoBem(
+            numero=c.numero,
+            titulo=c.titulo,
+            status_base=c.status_base,
+            prioridade=c.prioridade,
+            servico_nome=c.servico.nome,
+            solicitante_nome=(u.nome_completo or u.login) if u else (c.solicitante_externo or ""),
+            aberto_em=c.aberto_em,
+            solucionado_em=c.solucionado_em,
+        )
+        for c, u in resultados
+    ]
+
+
 @roteador.put("/bens/{bem_id}", response_model=esquema.BemLeitura, summary="Alterar bem",
               description="MODIFICACAO. Só os campos enviados mudam e cada campo alterado vira um evento do histórico (anterior, novo, autor, origem). Bem baixado: `409 bem_baixado`. "
               "Local, responsável, inservível/extraviado e baixa seguem fluxos próprios.", responses={**CONFLITO, **INVALIDO, **BEM_NAO_ENCONTRADO})
@@ -874,6 +902,14 @@ def bens_do_grupo(agrupar_por: esquema.Agrupamento, chave: str, situacao: esquem
                   garantia: esquema.GarantiaBem | None = None, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(ver)) -> list[esquema.BemLeitura]:
     bens = servico_paineis.bens_do_grupo(sessao, agrupar_por, chave, situacao=situacao, conservacao=conservacao, garantia=garantia)
     return [_bem_completo(sessao, b) for b in bens]
+
+
+@roteador.get("/feed", response_model=list[esquema.ItemFeed], summary="Feed de acontecimentos do Patrimônio",
+              description="Linha do tempo de eventos recentes: bens cadastrados, atualizados e movimentados, solicitações e autorizações de movimentação, "
+                          "listas de inservíveis/extraviados e baixas concluídas. Ordenados do mais recente para o mais antigo.")
+def feed_patrimonio(dias: int = Query(30, ge=1, le=180, description="Janela em dias para o feed."),
+                    sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(ver)) -> list[esquema.ItemFeed]:
+    return [esquema.ItemFeed(**item) for item in servico_paineis.feed(sessao, dias=dias)]
 
 
 @roteador.get("/classificacoes/{classificacao_id}/relatorio", response_class=Response, summary="Relatório da lista de inservíveis ou extraviados (PDF ou Excel)",

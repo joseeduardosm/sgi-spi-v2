@@ -7,13 +7,15 @@ própria. O valor que vale é o atual informado no bem (normalmente o do SAM); s
 """
 
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.banco import hoje_sao_paulo
-from app.models.patrimonio import Baixa, Bem, Classificacao, Movimentacao
+from app.models.patrimonio import Baixa, Bem, Classificacao, EventoPatrimonio, GrupoMaterial, Localizacao, Movimentacao
+from app.models.usuario import Usuario
 from app.services.patrimonio import servico_bens
 from app.services.patrimonio.servico_localizacoes import rotulo_curto
 
@@ -83,6 +85,214 @@ def painel(sessao: Session, *, agrupar_por: str = "andar", situacao: str | None 
         "vencendo_90_dias": [linha_garantia(b, hoje) for b in bens if servico_bens.vence_em_90_dias(b, hoje)],
         "contabeis_pendentes": [{"id": b.id, "chapa": b.chapa, "rotulo": b.rotulo, "descricao": b.descricao, "sala": rotulo_curto(b.localizacao)} for b in pendentes],
     }
+
+
+_ICONE: dict[str, str] = {
+    "cadastrou": "📦",
+    "atualizou": "✏️",
+    "moveu": "📍",
+    "mov_solicitada": "🚚",
+    "mov_autorizada": "✅",
+    "mov_concluida": "🏁",
+    "mov_recusada": "❌",
+    "classificou": "🔖",
+    "lista_inservivel": "🗑️",
+    "lista_extraviado": "❓",
+    "baixou": "📤",
+    "baixa_concluida": "📤",
+}
+
+_TITULO: dict[str, str] = {
+    "cadastrou": "Bem cadastrado",
+    "atualizou": "Bem atualizado",
+    "moveu": "Bem movimentado",
+    "mov_solicitada": "Movimentação solicitada",
+    "mov_autorizada": "Movimentação autorizada",
+    "mov_concluida": "Movimentação concluída",
+    "mov_recusada": "Movimentação recusada",
+    "classificou": "Bem classificado",
+    "lista_inservivel": "Lista de inservíveis criada",
+    "lista_extraviado": "Lista de extraviados criada",
+    "baixou": "Bem baixado",
+    "baixa_concluida": "Baixa concluída",
+}
+
+
+def _item(tipo: str, **kw) -> dict:
+    return {"tipo": tipo, "icone": _ICONE[tipo], "titulo": _TITULO[tipo], **kw}
+
+
+def feed(sessao: Session, *, dias: int = 30, limite: int = 80) -> list[dict]:
+    """Feed de acontecimentos do patrimônio — últimos `dias` dias, mais recentes primeiro."""
+    # Corte temporal
+    corte = datetime.now(timezone.utc) - timedelta(days=dias)
+    itens: list[dict] = []
+
+    # ── 1. Eventos de bens (bem a bem) ───────────────────────────────────────
+    # Tipos relevantes para o feed; 'alterou' é agrupado por bem+hora para evitar ruído
+    TIPOS_EVENTO = ("cadastrou", "moveu", "classificou", "baixou")
+    rows = sessao.execute(
+        select(EventoPatrimonio, Bem.chapa, Bem.descricao.label("bem_desc"), GrupoMaterial.nome.label("grupo_nome"))
+        .join(Bem, Bem.id == EventoPatrimonio.bem_id)
+        .outerjoin(GrupoMaterial, GrupoMaterial.id == Bem.grupo_id)
+        .where(EventoPatrimonio.tipo.in_(TIPOS_EVENTO), EventoPatrimonio.ocorrido_em >= corte)
+        .order_by(EventoPatrimonio.ocorrido_em.desc())
+        .limit(limite)
+    ).all()
+
+    for ev, chapa, bem_desc, grupo_nome in rows:
+        tipo_feed = "moveu" if ev.tipo == "moveu" else ("classificou" if ev.tipo == "classificou" else ("baixou" if ev.tipo == "baixou" else "cadastrou"))
+        itens.append(_item(
+            tipo_feed,
+            id=str(ev.id),
+            descricao=ev.texto or "",
+            bem_id=ev.bem_id,
+            bem_chapa=chapa,
+            bem_descricao=bem_desc,
+            bem_grupo=grupo_nome,
+            processo_id=None,
+            autor_nome=ev.autor_nome or "—",
+            ocorrido_em=ev.ocorrido_em,
+        ))
+
+    # Eventos 'alterou' — 1 por bem por hora (evita ruído de edições em cascata)
+    alteracoes = sessao.execute(
+        select(
+            func.max(EventoPatrimonio.id).label("id"),
+            EventoPatrimonio.bem_id,
+            Bem.chapa, Bem.descricao.label("bem_desc"), GrupoMaterial.nome.label("grupo_nome"),
+            func.max(EventoPatrimonio.autor_nome).label("autor_nome"),
+            func.date_trunc("hour", EventoPatrimonio.ocorrido_em).label("hora"),
+            func.max(EventoPatrimonio.ocorrido_em).label("ocorrido_em"),
+        )
+        .join(Bem, Bem.id == EventoPatrimonio.bem_id)
+        .outerjoin(GrupoMaterial, GrupoMaterial.id == Bem.grupo_id)
+        .where(EventoPatrimonio.tipo == "alterou", EventoPatrimonio.ocorrido_em >= corte)
+        .group_by(EventoPatrimonio.bem_id, Bem.chapa, Bem.descricao, GrupoMaterial.nome, func.date_trunc("hour", EventoPatrimonio.ocorrido_em))
+        .order_by(func.max(EventoPatrimonio.ocorrido_em).desc())
+        .limit(limite)
+    ).all()
+
+    for row in alteracoes:
+        itens.append(_item(
+            "atualizou",
+            id=f"alt-{row.bem_id}-{row.hora}",
+            descricao="",
+            bem_id=row.bem_id,
+            bem_chapa=row.chapa,
+            bem_descricao=row.bem_desc,
+            bem_grupo=row.grupo_nome,
+            processo_id=None,
+            autor_nome=row.autor_nome or "—",
+            ocorrido_em=row.ocorrido_em,
+        ))
+
+    # ── 2. Movimentações (ciclo de vida do processo) ─────────────────────────
+    movs = sessao.execute(
+        select(Movimentacao, Localizacao.nome.label("destino_nome"), Usuario.nome_completo.label("solicitante_nome"))
+        .join(Localizacao, Localizacao.id == Movimentacao.destino_id)
+        .outerjoin(Usuario, Usuario.id == Movimentacao.solicitante_id)
+        .where(Movimentacao.solicitada_em >= corte)
+        .order_by(Movimentacao.solicitada_em.desc())
+        .limit(limite)
+    ).all()
+
+    decidido_por: dict = {}
+    if movs:
+        ids_mov = [m.Movimentacao.id for m in movs]
+        rows_dec = sessao.execute(
+            select(Movimentacao.id, Usuario.nome_completo)
+            .outerjoin(Usuario, Usuario.id == Movimentacao.decidido_por_id)
+            .where(Movimentacao.id.in_(ids_mov))
+        ).all()
+        decidido_por = {r.id: r.nome_completo for r in rows_dec}
+
+    for row in movs:
+        m = row.Movimentacao
+        qtd = len(m.itens) if m.itens else 0
+        desc_base = f"{qtd} bem(ns) → {row.destino_nome}"
+
+        # Solicitada
+        itens.append(_item(
+            "mov_solicitada",
+            id=f"movs-{m.id}",
+            descricao=desc_base,
+            bem_id=None, bem_chapa=None, bem_descricao=None, bem_grupo=None,
+            processo_id=m.id,
+            autor_nome=row.solicitante_nome or "—",
+            ocorrido_em=m.solicitada_em,
+        ))
+        # Autorizada / recusada / concluída
+        if m.decidido_em:
+            tipo_dec = "mov_autorizada" if m.status == "autorizada" else ("mov_recusada" if m.status == "recusada" else "mov_concluida")
+            itens.append(_item(
+                tipo_dec,
+                id=f"movd-{m.id}",
+                descricao=desc_base,
+                bem_id=None, bem_chapa=None, bem_descricao=None, bem_grupo=None,
+                processo_id=m.id,
+                autor_nome=decidido_por.get(m.id) or "—",
+                ocorrido_em=m.decidido_em,
+            ))
+        if m.concluida_em and m.status == "concluida":
+            itens.append(_item(
+                "mov_concluida",
+                id=f"movc-{m.id}",
+                descricao=desc_base,
+                bem_id=None, bem_chapa=None, bem_descricao=None, bem_grupo=None,
+                processo_id=m.id,
+                autor_nome=row.solicitante_nome or "—",
+                ocorrido_em=m.concluida_em,
+            ))
+
+    # ── 3. Listas de classificação (inservíveis / extraviados) ───────────────
+    classifs = sessao.execute(
+        select(Classificacao, Usuario.nome_completo.label("solicitante_nome"))
+        .outerjoin(Usuario, Usuario.id == Classificacao.solicitante_id)
+        .where(Classificacao.criada_em >= corte, Classificacao.status != "rascunho")
+        .order_by(Classificacao.criada_em.desc())
+        .limit(50)
+    ).all()
+
+    for row in classifs:
+        c = row.Classificacao
+        qtd = len(c.itens) if c.itens else 0
+        tipo_feed = "lista_inservivel" if c.tipo == "inservivel" else "lista_extraviado"
+        itens.append(_item(
+            tipo_feed,
+            id=f"cls-{c.id}",
+            descricao=f"Lista #{c.numero} — {qtd} bem(ns)",
+            bem_id=None, bem_chapa=None, bem_descricao=None, bem_grupo=None,
+            processo_id=c.id,
+            autor_nome=row.solicitante_nome or "—",
+            ocorrido_em=c.criada_em,
+        ))
+
+    # ── 4. Baixas concluídas ─────────────────────────────────────────────────
+    baixas = sessao.execute(
+        select(Baixa, Usuario.nome_completo.label("solicitante_nome"))
+        .outerjoin(Usuario, Usuario.id == Baixa.solicitante_id)
+        .where(Baixa.criada_em >= corte, Baixa.status == "concluida")
+        .order_by(Baixa.criada_em.desc())
+        .limit(30)
+    ).all()
+
+    for row in baixas:
+        b = row.Baixa
+        qtd = len(b.itens) if b.itens else 0
+        itens.append(_item(
+            "baixa_concluida",
+            id=f"baixa-{b.id}",
+            descricao=f"Baixa #{b.numero} — {qtd} bem(ns)",
+            bem_id=None, bem_chapa=None, bem_descricao=None, bem_grupo=None,
+            processo_id=b.id,
+            autor_nome=row.solicitante_nome or "—",
+            ocorrido_em=b.decidido_em or b.criada_em,
+        ))
+
+    # Ordena por data desc e limita
+    itens.sort(key=lambda x: x["ocorrido_em"], reverse=True)
+    return itens[:limite]
 
 
 def linha_garantia(bem: Bem, hoje) -> dict:

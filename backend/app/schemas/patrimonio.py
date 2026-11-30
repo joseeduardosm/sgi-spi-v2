@@ -271,6 +271,18 @@ class ListaBens(BaseModel):
     itens: list[BemLeitura]
 
 
+class ChamadoBem(BaseModel):
+    """Chamado vinculado a um bem patrimonial — retornado pela rota de histórico CMDB do bem."""
+    numero: int
+    titulo: str
+    status_base: str
+    prioridade: str
+    servico_nome: str
+    solicitante_nome: str
+    aberto_em: datetime
+    solucionado_em: datetime | None = None
+
+
 class GravacaoBem(BaseModel):
     prefixo: str | None = Field(None, max_length=20, description="Prefixo da chapa (SPI, SLT...). Com prefixo, `chapa` é só o número: números com menos de 6 dígitos são completados com zeros à esquerda e o servidor junta tudo (ex.: SPI + 231 = SPI000231). Texto que não é só número é aceito como foi digitado, depois do prefixo. Sem prefixo, a chapa é gravada como veio.")
     id_cliente: str | None = Field(None, max_length=64, description="Identificador gerado no aparelho: o reenvio de um cadastro feito offline não duplica o bem.")
@@ -611,3 +623,29 @@ class PainelPatrimonio(BaseModel):
     fora_garantia: list[LinhaGarantia]
     vencendo_90_dias: list[LinhaGarantia]
     contabeis_pendentes: list[LinhaPendente]
+
+
+# --- Feed de acontecimentos ----------------------------------------------------------------
+
+class ItemFeed(BaseModel):
+    """Um evento no feed de acontecimentos do patrimônio."""
+    id: str
+    # Tipo canônico do evento
+    tipo: Literal[
+        "cadastrou", "atualizou", "moveu",
+        "mov_solicitada", "mov_autorizada", "mov_concluida", "mov_recusada",
+        "classificou", "lista_inservivel", "lista_extraviado",
+        "baixou", "baixa_concluida",
+    ]
+    icone: str
+    titulo: str
+    descricao: str
+    # Bem envolvido (nulo em eventos de processo, ex.: movimentação com vários bens)
+    bem_id: uuid.UUID | None = None
+    bem_chapa: str | None = None
+    bem_descricao: str | None = None
+    bem_grupo: str | None = None
+    # Link opcional para a entidade de processo (movimentação, classificação, baixa)
+    processo_id: uuid.UUID | None = None
+    autor_nome: str
+    ocorrido_em: datetime

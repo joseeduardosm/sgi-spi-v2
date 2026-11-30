@@ -104,6 +104,17 @@ export interface DadosBem {
   ram_tipo?: string | null; ram_qtd?: string | null; processador?: string | null; armazenamento_tipo?: string | null; armazenamento_qtd?: string | null;
 }
 
+export interface ChamadoBem {
+  numero: number;
+  titulo: string;
+  status_base: string;
+  prioridade: string;
+  servico_nome: string;
+  solicitante_nome: string;
+  aberto_em: string;
+  solucionado_em: string | null;
+}
+
 export interface Evento {
   id: string; tipo: string; campo: string | null; valor_anterior: string | null; valor_novo: string | null; autor_nome: string; origem: string | null; texto: string;
   dados: Record<string, unknown> | null; ocorrido_em: string;
@@ -149,6 +160,27 @@ export interface LinhaGarantia { id: string; chapa: string | null; rotulo: strin
 export interface PainelPatrimonio {
   indicadores: IndicadoresPatrimonio; agrupar_por: Agrupamento; grupos: { chave: string; rotulo: string; quantidade: number; valor: string }[];
   fora_garantia: LinhaGarantia[]; vencendo_90_dias: LinhaGarantia[]; contabeis_pendentes: { id: string; chapa: string | null; rotulo: string; descricao: string; sala: string }[];
+}
+
+export type TipoItemFeed =
+  | 'cadastrou' | 'atualizou' | 'moveu'
+  | 'mov_solicitada' | 'mov_autorizada' | 'mov_concluida' | 'mov_recusada'
+  | 'classificou' | 'lista_inservivel' | 'lista_extraviado'
+  | 'baixou' | 'baixa_concluida';
+
+export interface ItemFeed {
+  id: string;
+  tipo: TipoItemFeed;
+  icone: string;
+  titulo: string;
+  descricao: string;
+  bem_id: string | null;
+  bem_chapa: string | null;
+  bem_descricao: string | null;
+  bem_grupo: string | null;
+  processo_id: string | null;
+  autor_nome: string;
+  ocorrido_em: string;
 }
 
 /** Filtros da lista de bens (viram parâmetros da consulta e da URL). */

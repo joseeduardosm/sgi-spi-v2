@@ -9,7 +9,7 @@ import { ambiente } from '../../../environments/ambiente';
 import { OpcaoUsuario } from '../../core/modelos/usuario.model';
 import { baixarArquivo } from '../../shared/utilitarios/download';
 import {
-  AcessoPatrimonio, Agrupamento, Baixa, Bem, Classificacao, DadosBem, Evento, FiltrosBens, Grupo, ListaBens, PrefixoChapa, Localizacao, MotivoBaixa, Movimentacao, PainelPatrimonio,
+  AcessoPatrimonio, Agrupamento, Baixa, Bem, CategoriaTI, ChamadoBem, Classificacao, DadosBem, Evento, FiltrosBens, Grupo, ItemFeed, ListaBens, PrefixoChapa, Localizacao, MotivoBaixa, Movimentacao, PainelPatrimonio, PerifericoLeitura, PerifericoMovimentacao,
 } from './patrimonio.models';
 
 /** Converte um objeto em parâmetros de consulta, ignorando o que está vazio. */
@@ -61,6 +61,8 @@ export class PatrimonioApiService {
   bem(id: string): Observable<Bem> { return this.http.get<Bem>(`${this.base}/bens/${id}`); }
   /** Descrições já cadastradas que casam com o texto (autocompletar do cadastro). */
   sugestoesDescricao(texto: string): Observable<string[]> { return this.http.get<string[]>(`${this.base}/bens/sugestoes-descricao`, { params: parametros({ q: texto }) }); }
+  sugestoesMarca(texto: string, categoriaId?: string): Observable<string[]> { return this.http.get<string[]>(`${this.base}/bens/sugestoes-marca`, { params: parametros({ q: texto, ...(categoriaId ? { categoria_ti_id: categoriaId } : {}) }) }); }
+  sugestoesModelo(texto: string, marca?: string, categoriaId?: string): Observable<string[]> { return this.http.get<string[]>(`${this.base}/bens/sugestoes-modelo`, { params: parametros({ q: texto, ...(marca ? { marca } : {}), ...(categoriaId ? { categoria_ti_id: categoriaId } : {}) }) }); }
   /** Levantamento inicial: informa a sala de um bem que ainda está sem local (sem movimentação nem aprovação). */
   localizarBem(id: string, localizacaoId: string): Observable<Bem> { return this.http.post<Bem>(`${this.base}/bens/${id}/localizar`, { localizacao_id: localizacaoId }); }
   bemPorChapa(chapa: string): Observable<Bem> { return this.http.get<Bem>(`${this.base}/bens/chapa/${encodeURIComponent(chapa)}`); }
@@ -84,11 +86,31 @@ export class PatrimonioApiService {
   fotoBlob(id: string, fotoId: string): Observable<Blob> { return this.http.get(`${this.base}/bens/${id}/fotos/${fotoId}/arquivo`, { responseType: 'blob' }); }
   historico(id: string, campo?: string): Observable<Evento[]> { return this.http.get<Evento[]>(`${this.base}/bens/${id}/historico`, { params: parametros({ campo }) }); }
   trajeto(id: string): Observable<Evento[]> { return this.http.get<Evento[]>(`${this.base}/bens/${id}/trajeto`); }
+  chamadosDoBem(id: string): Observable<ChamadoBem[]> { return this.http.get<ChamadoBem[]>(`${this.base}/bens/${id}/chamados`); }
+
+  // Categorias TI e conexão entre equipamentos
+  categoriasTI(soAtivas = true): Observable<CategoriaTI[]> { return this.http.get<CategoriaTI[]>(`${this.base}/categorias-ti`, { params: parametros({ so_ativas: soAtivas }) }); }
+  criarCategoriaTI(dados: Partial<CategoriaTI>): Observable<CategoriaTI> { return this.http.post<CategoriaTI>(`${this.base}/categorias-ti`, dados); }
+  atualizarCategoriaTI(id: string, dados: Partial<CategoriaTI>): Observable<CategoriaTI> { return this.http.put<CategoriaTI>(`${this.base}/categorias-ti/${id}`, dados); }
+  excluirCategoriaTI(id: string, opcoes?: { migrar_para_id?: string; forcar?: boolean }): Observable<void> {
+    // Monta os query params opcionais: migrar_para_id ou forcar=true
+    const params: Record<string, string> = {};
+    if (opcoes?.migrar_para_id) params['migrar_para_id'] = opcoes.migrar_para_id;
+    if (opcoes?.forcar) params['forcar'] = 'true';
+    return this.http.delete<void>(`${this.base}/categorias-ti/${id}`, { params });
+  }
+  perifericos(bemId: string): Observable<PerifericoLeitura[]> { return this.http.get<PerifericoLeitura[]>(`${this.base}/bens/${bemId}/perifericos`); }
+  conectarPeriferico(bemId: string, bemPrincipalId: string, confirmarReconexao = false): Observable<Bem> {
+    return this.http.post<Bem>(`${this.base}/bens/${bemId}/conectar`, { bem_principal_id: bemPrincipalId, confirmar_reconexao: confirmarReconexao }, this.opcoes);
+  }
+  desconectarPeriferico(bemId: string): Observable<Bem> { return this.http.delete<Bem>(`${this.base}/bens/${bemId}/conectar`, this.opcoes); }
+  /** Exclui o bem permanentemente (ação irreversível; exige ACL `patrimonio-excluir-bem`). */
+  excluirBem(id: string): Observable<void> { return this.http.delete<void>(`${this.base}/bens/${id}`, this.opcoes); }
 
   // Movimentações
   movimentacoes(filtros: object = {}): Observable<Movimentacao[]> { return this.http.get<Movimentacao[]>(`${this.base}/movimentacoes`, { params: parametros(filtros) }); }
   movimentacao(id: string): Observable<Movimentacao> { return this.http.get<Movimentacao>(`${this.base}/movimentacoes/${id}`); }
-  solicitarMovimentacao(dados: { id_cliente?: string; bens_ids?: string[]; chapas?: string[]; destino_id: string; motivo: string }, canal?: string): Observable<Movimentacao> {
+  solicitarMovimentacao(dados: { id_cliente?: string; bens_ids?: string[]; chapas?: string[]; destino_id: string; motivo: string; perifericos?: PerifericoMovimentacao[] }, canal?: string): Observable<Movimentacao> {
     return this.http.post<Movimentacao>(`${this.base}/movimentacoes`, dados, canal ? { headers: this.cabecalhoCanal(canal) } : this.opcoes);
   }
   acaoMovimentacao(id: string, acao: 'autorizar' | 'recusar' | 'cancelar' | 'concluir', motivo?: string): Observable<Movimentacao> {
@@ -158,6 +180,9 @@ export class PatrimonioApiService {
   }
   bensDoGrupo(filtros: { agrupar_por: Agrupamento; chave: string; situacao?: string; conservacao?: number | ''; garantia?: string }): Observable<Bem[]> {
     return this.http.get<Bem[]>(`${this.base}/painel/grupo`, { params: parametros(filtros) });
+  }
+  feedPatrimonio(dias = 30): Observable<ItemFeed[]> {
+    return this.http.get<ItemFeed[]>(`${this.base}/feed`, { params: { dias } });
   }
   exportar(relatorio: 'bens' | 'fora-garantia' | 'painel' | 'movimentacoes', formato: 'xlsx' | 'pdf', filtros: object = {}): Observable<unknown> {
     return baixarArquivo(this.http, `${this.base}/exportar/${relatorio}?${parametros({ formato, ...filtros }).toString()}`, `patrimonio.${formato}`);

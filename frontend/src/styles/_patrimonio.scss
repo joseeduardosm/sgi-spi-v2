@@ -191,7 +191,12 @@
       button { flex: 1 1 0; min-width: 0; min-height: 42px; padding: 4px 6px; border: 1px solid var(--spi-borda-campo); border-radius: var(--spi-raio-m); color: var(--cor-3d454e); background: var(--cor-ffffff); font-size: 13px; font-weight: 600; cursor: pointer;
         display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         b { font-size: 15px; } small { font-size: 10px; font-weight: 600; opacity: .85; }
-        &.ativo { color: #fff; border-color: var(--spi-vermelho); background: var(--spi-vermelho); } &:focus-visible { outline: 2px solid var(--spi-vermelho-foco); outline-offset: 2px; } } }
+        /* Chip selecionado: borda+texto vermelho com fundo suave — menos saturado que preenchido, mas mantém identidade de cor */
+        &.ativo { color: var(--spi-vermelho); border-color: var(--spi-vermelho); border-width: 2px; background: var(--spi-vermelho-suave); font-weight: 700; } &:focus-visible { outline: 2px solid var(--spi-vermelho-foco); outline-offset: 2px; } } }
+    /* Variante para chips com muitas opções: quebra em mais de uma linha */
+    .pat-segmentado.envolve { flex-wrap: wrap; button { flex: 0 1 auto; min-width: 72px; } }
+    /* Chips de clock/tamanho: menores que os primários */
+    .pat-segmentado.secundario { margin-top: 4px; button { min-height: 34px; font-size: 12px; } }
     .pat-barra-inferior { margin-top: 10px; }
   }
 
@@ -236,7 +241,61 @@
 
     button { padding: 11px 16px; border: 0; border-bottom: 3px solid transparent; color: var(--spi-apagado); background: transparent; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
     button.ativa { border-bottom-color: var(--spi-vermelho); color: var(--spi-vermelho); }
+    .pat-aba-contador {
+      display: inline-grid; place-items: center;
+      min-width: 18px; height: 18px; padding: 0 4px; margin-left: 5px;
+      border-radius: var(--spi-raio-pilula);
+      background: var(--spi-fundo); color: var(--spi-apagado); font-size: 10px; font-weight: 700;
+    }
+    button.ativa .pat-aba-contador { background: var(--spi-vermelho-suave); color: var(--spi-vermelho); }
   }
+
+  .tabela-chamados-bem {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+
+    th {
+      padding: 8px 10px;
+      border-bottom: 2px solid var(--spi-borda);
+      color: var(--spi-apagado);
+      font-size: 11px;
+      font-weight: 700;
+      text-align: left;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+    }
+
+    td {
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--spi-borda);
+      vertical-align: middle;
+
+      a { color: var(--spi-vermelho); font-weight: 700; text-decoration: none; }
+      a:hover { text-decoration: underline; }
+    }
+
+    tr:last-child td { border-bottom: 0; }
+    tr.chamado-resolvido td { color: var(--spi-apagado); }
+
+    .pat-badge-status {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: var(--spi-raio-pilula);
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--spi-fundo);
+      color: var(--spi-apagado);
+
+      &[data-status="novo"] { background: var(--spi-info-suave); color: var(--spi-info); }
+      &[data-status="em_atendimento"] { background: var(--spi-alerta-suave); color: var(--spi-alerta-escuro, var(--spi-alerta)); }
+      &[data-status="pendente"] { background: var(--spi-atencao-suave); color: var(--spi-texto); }
+      &[data-status="resolvido"] { background: var(--spi-sucesso-suave); color: var(--spi-sucesso); }
+      &[data-status="fechado"] { background: var(--spi-fundo); color: var(--spi-apagado); }
+    }
+  }
+
+  .estado-vazio { margin: 32px 0; color: var(--spi-apagado); font-size: 13px; text-align: center; }
 
   .pat-dados {
     display: grid;
@@ -480,6 +539,44 @@
   @media (max-width: 700px) { .pat-categorias { grid-template-columns: 1fr; } }
 }
 
+/* Modal para categorizar ou registrar periférico a partir do formulário de bem (cadastro e edição) */
+.modal-portal.modal-periferico {
+  width: min(480px, calc(100vw - 28px));
+  > header { padding: 22px 24px 14px; }
+  > header h2 { margin: 0 0 4px; font-size: 1.1rem; font-weight: 700; }
+  > header p { margin: 0; color: var(--spi-texto-suave); font-size: .875rem; }
+  > .grade-formulario { padding: 0 24px; }
+  > footer.acoes-formulario { padding: 16px 24px 22px; }
+}
+/* Lista de periféricos na fila (cadastro) ou adicionados durante a edição */
+.pat-fila-perifericos {
+  margin: 8px 0 0;
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border: 1px solid var(--spi-borda);
+    border-radius: var(--spi-raio-p);
+    font-size: .875rem;
+    > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
+}
+/* Seção "Incluir periféricos" dentro dos formulários de bem (cadastro e edição) */
+.pat-secao-perifericos {
+  margin: 14px 0 0;
+  padding: 14px 16px;
+  border: 1px solid var(--spi-borda);
+  border-radius: var(--spi-raio-g);
+  > h4 { margin: 0 0 10px; font-size: .875rem; font-weight: 700; }
+  .pat-busca-periferico { display: flex; align-items: flex-start; app-busca-bem { flex: 1; min-width: 0; } }
+}
+
 /* Combobox de sala (app-seletor-sala): fica fora de `.patrimonio` porque também é usado na abertura de chamado e no cadastro de rack.
  * Um só campo e a lista de opções logo abaixo, sobre o conteúdo. */
 .pat-seletor-sala {
@@ -518,6 +615,100 @@
   li.escolhida { font-weight: 700; }
   .pat-sem-sala { color: var(--spi-apagado); cursor: default; }
 }
+
+// ── Abas do painel (Painel / Feed) ────────────────────────────────────────────
+.pat-abas {
+  display: flex;
+  gap: .25rem;
+  padding: .5rem 1rem 0;
+  border-bottom: 2px solid var(--spi-borda);
+  margin-bottom: 1rem;
+}
+
+.pat-aba {
+  padding: .5rem 1.1rem;
+  border: none;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+  background: transparent;
+  font-size: .9rem;
+  font-weight: 500;
+  color: var(--spi-apagado);
+  cursor: pointer;
+  transition: color .15s, border-color .15s;
+
+  &:hover { color: var(--spi-texto); }
+  &.ativa { color: var(--spi-primaria); border-bottom-color: var(--spi-primaria); font-weight: 700; }
+}
+
+// ── Feed de acontecimentos ─────────────────────────────────────────────────────
+.pat-feed-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pat-feed-item {
+  display: flex;
+  align-items: flex-start;
+  gap: .9rem;
+  padding: .85rem 0;
+  border-bottom: 1px solid var(--spi-borda);
+
+  &:last-child { border-bottom: none; }
+}
+
+.pat-feed-icone {
+  font-size: 1.3rem;
+  width: 2rem;
+  flex-shrink: 0;
+  text-align: center;
+  margin-top: .1rem;
+}
+
+.pat-feed-corpo {
+  flex: 1;
+  min-width: 0;
+}
+
+.pat-feed-topo {
+  display: flex;
+  align-items: baseline;
+  gap: .5rem;
+  flex-wrap: wrap;
+  margin-bottom: .2rem;
+}
+
+.pat-feed-titulo {
+  font-weight: 600;
+  font-size: .9rem;
+  color: var(--spi-texto);
+}
+
+.pat-feed-bem {
+  font-size: .85rem;
+  color: var(--spi-primaria);
+
+  a { color: var(--spi-primaria); text-decoration: none; &:hover { text-decoration: underline; } }
+}
+
+.pat-feed-descricao {
+  margin: 0 0 .25rem;
+  font-size: .82rem;
+  color: var(--spi-apagado);
+}
+
+.pat-feed-meta {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  font-size: .78rem;
+  color: var(--spi-apagado);
+  flex-wrap: wrap;
+}
+
+.pat-feed-autor { font-weight: 500; color: var(--spi-texto); }
+.pat-feed-grupo { padding: .1rem .45rem; border-radius: 999px; background: var(--cor-eef0f3); font-size: .72rem; }
 
 /* Lista de bens do combobox (chapa, descrição e sala em duas linhas): global porque a Rede (ligar um bem na porta) usa o mesmo campo */
 .pat-opcoes-bem { top: 100%; margin-top: 4px;

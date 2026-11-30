@@ -10,7 +10,7 @@ import { DialogosService } from '../../shared/servicos/dialogos.service';
 import { PIPES_FORMATACAO } from '../../shared/utilitarios/formatadores.pipes';
 import { CabecalhoPatrimonioComponent } from './cabecalho-patrimonio.component';
 import { PatrimonioApiService } from './patrimonio-api.service';
-import { Agrupamento, Bem, PainelPatrimonio, ROTULOS_CONSERVACAO, ROTULOS_GARANTIA, ROTULOS_SITUACAO } from './patrimonio.models';
+import { Agrupamento, Bem, ItemFeed, PainelPatrimonio, ROTULOS_CONSERVACAO, ROTULOS_GARANTIA, ROTULOS_SITUACAO } from './patrimonio.models';
 
 import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto.component';
 type ColunaBem = 'chapa' | 'serie' | 'descricao' | 'sala' | 'situacao' | 'conservacao' | 'valor';
@@ -21,6 +21,57 @@ const ROTULOS_AGRUPAMENTO: Record<Agrupamento, string> = { andar: 'Andar', sala:
   imports: [EsqueletoComponent, FormsModule, RouterLink, DatePipe, ...PIPES_FORMATACAO, GraficoComponent, CabecalhoPatrimonioComponent],
   template: `
     <app-cabecalho-patrimonio titulo="Painel do Patrimônio" descricao="Quantidade e valor por andar, sala, setor ou grupo, e os bens fora de garantia." />
+
+    <!-- Seletor de abas: Painel / Feed -->
+    <nav class="pat-abas" role="tablist" aria-label="Visualizações do painel">
+      <button role="tab" [attr.aria-selected]="aba() === 'painel'" class="pat-aba" [class.ativa]="aba() === 'painel'" (click)="mudarAba('painel')">Painel</button>
+      <button role="tab" [attr.aria-selected]="aba() === 'feed'" class="pat-aba" [class.ativa]="aba() === 'feed'" (click)="mudarAba('feed')">Feed de acontecimentos</button>
+    </nav>
+
+    @if (aba() === 'feed') {
+      <!-- ── FEED ─────────────────────────────────────────────────────────── -->
+      <section class="painel-gestao patrimonio">
+        <div class="pat-barra">
+          <div class="campo"><label for="pf-dias">Período</label>
+            <select id="pf-dias" [(ngModel)]="diasFeed" (ngModelChange)="carregarFeed()">
+              <option [value]="7">Últimos 7 dias</option>
+              <option [value]="30">Últimos 30 dias</option>
+              <option [value]="60">Últimos 60 dias</option>
+              <option [value]="90">Últimos 90 dias</option>
+            </select></div>
+        </div>
+
+        @if (carregandoFeed()) { <app-esqueleto tipo="lista" [linhas]="8" /> }
+        @else if (feed().length === 0) { <p class="estado-vazio">Nenhum acontecimento nos últimos {{ diasFeed }} dias.</p> }
+        @else {
+          <ul class="pat-feed-lista">
+            @for (item of feed(); track item.id) {
+              <li class="pat-feed-item">
+                <span class="pat-feed-icone" [title]="item.tipo">{{ item.icone }}</span>
+                <div class="pat-feed-corpo">
+                  <div class="pat-feed-topo">
+                    <span class="pat-feed-titulo">{{ item.titulo }}</span>
+                    @if (item.bem_chapa || item.bem_descricao) {
+                      <span class="pat-feed-bem">
+                        @if (item.bem_id) { <a [routerLink]="['/patrimonio/bens', item.bem_id]">{{ item.bem_chapa ?? item.bem_descricao }}</a> }
+                        @else { {{ item.bem_chapa ?? item.bem_descricao }} }
+                      </span>
+                    }
+                  </div>
+                  @if (item.descricao) { <p class="pat-feed-descricao">{{ item.descricao }}</p> }
+                  <div class="pat-feed-meta">
+                    <span class="pat-feed-autor">{{ item.autor_nome }}</span>
+                    <span class="pat-feed-data">{{ item.ocorrido_em | date: 'dd/MM/yyyy HH:mm' }}</span>
+                    @if (item.bem_grupo) { <span class="pat-feed-grupo">{{ item.bem_grupo }}</span> }
+                  </div>
+                </div>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    } @else {
+    <!-- ── PAINEL (existente) ────────────────────────────────────────────── -->
     <section class="painel-gestao patrimonio">
       <div class="pat-barra">
         <div class="campo"><label for="pn-agrupar">Agrupar por</label>
@@ -95,11 +146,19 @@ const ROTULOS_AGRUPAMENTO: Record<Agrupamento, string> = { andar: 'Andar', sala:
         }
       } @else { <app-esqueleto tipo="painel" [linhas]="4" /> }
     </section>
+    } <!-- fim @else painel -->
   `,
 })
 export class PainelPatrimonioComponent implements OnInit {
   private readonly api = inject(PatrimonioApiService);
   private readonly dialogos = inject(DialogosService);
+
+  // Controle de abas
+  protected readonly aba = signal<'painel' | 'feed'>('painel');
+  protected readonly feed = signal<ItemFeed[]>([]);
+  protected readonly carregandoFeed = signal(false);
+  protected diasFeed = 30;
+
   protected readonly painel = signal<PainelPatrimonio | null>(null);
   protected readonly metrica = signal<'quantidade' | 'valor'>('quantidade');
   protected readonly grupoAberto = signal<{ chave: string; rotulo: string } | null>(null);
@@ -142,6 +201,21 @@ export class PainelPatrimonioComponent implements OnInit {
 
   ngOnInit(): void {
     this.carregar();
+  }
+
+  protected mudarAba(aba: 'painel' | 'feed'): void {
+    this.aba.set(aba);
+    if (aba === 'feed' && this.feed().length === 0 && !this.carregandoFeed()) {
+      this.carregarFeed();
+    }
+  }
+
+  protected carregarFeed(): void {
+    this.carregandoFeed.set(true);
+    this.api.feedPatrimonio(this.diasFeed).subscribe({
+      next: (itens) => { this.feed.set(itens); this.carregandoFeed.set(false); },
+      error: (e) => { this.carregandoFeed.set(false); this.dialogos.mostrarErro(e, 'Não foi possível carregar o feed'); },
+    });
   }
 
   protected carregar(): void {

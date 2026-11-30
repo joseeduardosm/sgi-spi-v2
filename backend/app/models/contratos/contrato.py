@@ -215,6 +215,8 @@ class ItemContrato(Base):
     quantidade_executada: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal(0))
     # Preço unitário com até 4 casas (ex.: 0,075 por página)
     valor_unitario: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    # Contador de versões do item (incrementado a cada correção aplicada via CorrecaoItens); 1 = original
+    versao: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc, onupdate=agora_utc)
 

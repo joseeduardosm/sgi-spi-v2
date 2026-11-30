@@ -14,6 +14,7 @@ import { LinkificarPipe } from '../../../shared/utilitarios/linkificar.pipe';
 const ROTULOS_CAMPO: Record<string, string> = {
   valor_unitario: 'Valor unitário', quantidade_mensal: 'Quantidade mensal', quantidade_total: 'Quantidade total (teto)', unidade_fornecimento: 'Unidade',
   codigo_classe: 'Classe', codigo_natureza_despesa: 'Natureza da despesa', codigo_siafisico: 'Siafísico', codigo_catmat_catser: 'CATMAT/CATSER',
+  calcula_pro_rata: 'Regra de pró-rata',
 };
 const ROTULOS_SITUACAO = { pendente: 'Aguardando confirmação', aplicada: 'Aplicada', recusada: 'Recusada', cancelada: 'Cancelada' };
 
@@ -22,6 +23,8 @@ interface LinhaEdicao {
   valor_unitario: string;
   quantidade_mensal: string;
   quantidade_total: string;
+  /** Novo valor de calcula_pro_rata; null significa "não alterar". */
+  calcula_pro_rata: boolean | null;
 }
 
 /**
@@ -98,13 +101,26 @@ interface LinhaEdicao {
           <p class="dica-formulario" style="margin: 0 0 8px">Altere só o que está errado. Preço de item já reajustado e quantidade de item já aditado ou suprimido não podem ser corrigidos aqui.</p>
           <div class="tabela-gestao-envoltorio lista-documentos-checklist">
             <table class="tabela-gestao">
-              <thead><tr><th>Item</th><th>Valor unitário</th><th>Qtd. mensal</th><th>Qtd. total (sob demanda)</th></tr></thead>
+              <thead><tr><th>Item</th><th>Valor unitário</th><th>Qtd. mensal</th><th>Qtd. total (sob demanda)</th><th>Pró-rata</th></tr></thead>
               <tbody>
                 @for (l of linhas; track l.item.id; let i = $index) {
-                  <tr><td><strong>{{ l.item.descricao }}</strong><small style="display:block">{{ l.item.tipo === 'continuo' ? 'Contínuo' : 'Sob demanda' }}</small></td>
+                  <tr>
+                    <td>
+                      <strong>{{ l.item.descricao }}{{ (l.item.versao ?? 1) > 1 ? ' _v' + l.item.versao : '' }}</strong>
+                      <small style="display:block">{{ l.item.tipo === 'continuo' ? 'Contínuo' : 'Sob demanda' }}</small>
+                    </td>
                     <td><input class="campo-correcao" [name]="'v' + i" inputmode="decimal" [(ngModel)]="l.valor_unitario" /></td>
                     <td><input class="campo-correcao" [name]="'m' + i" inputmode="decimal" [(ngModel)]="l.quantidade_mensal" /></td>
-                    <td><input class="campo-correcao" [name]="'t' + i" inputmode="decimal" [(ngModel)]="l.quantidade_total" [disabled]="l.item.tipo !== 'sob_demanda'" /></td></tr>
+                    <td><input class="campo-correcao" [name]="'t' + i" inputmode="decimal" [(ngModel)]="l.quantidade_total" [disabled]="l.item.tipo !== 'sob_demanda'" /></td>
+                    <td style="text-align:center">
+                      <label style="font-size:12px;white-space:nowrap">
+                        <input type="checkbox" [name]="'pr' + i"
+                               [checked]="(l.calcula_pro_rata ?? l.item.calcula_pro_rata)"
+                               (change)="l.calcula_pro_rata = $any($event.target).checked" />
+                        proporcional
+                      </label>
+                    </td>
+                  </tr>
                 }
               </tbody>
             </table>
@@ -183,19 +199,23 @@ export class AbaCorrecoesComponent implements OnInit {
   }
 
   protected abrir(): void {
-    this.linhas = this.itens().map((item) => ({ item, valor_unitario: item.valor_unitario, quantidade_mensal: item.quantidade_mensal, quantidade_total: item.quantidade_total }));
+    this.linhas = this.itens().map((item) => ({ item, valor_unitario: item.valor_unitario, quantidade_mensal: item.quantidade_mensal, quantidade_total: item.quantidade_total, calcula_pro_rata: null }));
     this.justificativa = '';
     this.previa.set(null);
     this.aberto.set(true);
   }
 
   /** Só os campos que mudaram em relação ao cadastro vão para a API. */
-  private corpo(): { justificativa: string; itens: Record<string, string>[] } {
+  private corpo(): { justificativa: string; itens: Record<string, string | boolean>[] } {
     const itens = this.linhas.flatMap((l) => {
-      const mudou: Record<string, string> = {};
+      const mudou: Record<string, string | boolean> = {};
       for (const c of ['valor_unitario', 'quantidade_mensal', 'quantidade_total'] as const) {
         const novo = String(l[c]).trim().replace(',', '.');
         if (novo !== '' && Number(novo) !== Number(l.item[c])) mudou[c] = novo;
+      }
+      // Inclui calcula_pro_rata só se o usuário explicitamente alterou (l.calcula_pro_rata !== null)
+      if (l.calcula_pro_rata !== null && l.calcula_pro_rata !== l.item.calcula_pro_rata) {
+        mudou['calcula_pro_rata'] = l.calcula_pro_rata;
       }
       return Object.keys(mudou).length ? [{ id: l.item.id, ...mudou }] : [];
     });

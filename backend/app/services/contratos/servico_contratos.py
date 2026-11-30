@@ -75,7 +75,9 @@ CAMPOS_AUDITADOS = (
     "modalidade_contratacao", "exige_garantia", "garantia_modalidade", "garantia_percentual", "garantia_valor", "garantia_emissor", "garantia_cnpj_emissor", "garantia_apolice",
 )
 # Campos do item que não mudam depois de salvo (mudar exigiria excluir e criar outro item)
-CAMPOS_ITEM_IMUTAVEIS = ("descricao", "tipo", "calcula_pro_rata")
+CAMPOS_ITEM_IMUTAVEIS = ("descricao", "tipo")
+# calcula_pro_rata pode ser corrigido, mas só via versionar_item() (não pelo PUT normal do contrato)
+CAMPOS_ITEM_SO_VIA_VERSAO = ("calcula_pro_rata",)
 # Campos do item que podem ser editados a qualquer momento (até a geração das competências)
 CAMPOS_ITEM_EDITAVEIS = (
     "unidade_fornecimento", "codigo_classe", "codigo_natureza_despesa", "codigo_siafisico", "codigo_catmat_catser",
@@ -518,6 +520,7 @@ def leitura_itens(contrato: Contrato) -> list[LeituraItem]:
                 descricao=item.descricao,
                 tipo=item.tipo,
                 calcula_pro_rata=item.calcula_pro_rata,
+                versao=item.versao,
                 unidade_fornecimento=item.unidade_fornecimento,
                 codigo_classe=item.codigo_classe,
                 codigo_natureza_despesa=item.codigo_natureza_despesa,
@@ -741,9 +744,12 @@ def _aplicar_itens(contrato: Contrato, itens: list[GravacaoItem], usuario: Usuar
             continue
         item = atuais[dados.id]
         if any(getattr(item, c) != getattr(dados, c) for c in CAMPOS_ITEM_IMUTAVEIS):
-            # Item existente: nome, tipo e faturamento não podem mudar
             raise ErroRegraContrato(
-                f"O item \"{item.descricao}\" não pode mudar nome, tipo nem faturamento. Exclua-o e crie outro."
+                f"O item \"{item.descricao}\" não pode mudar nome nem tipo. Exclua-o e crie outro."
+            )
+        if any(getattr(item, c) != getattr(dados, c) for c in CAMPOS_ITEM_SO_VIA_VERSAO):
+            raise ErroRegraContrato(
+                f"A regra de pró-rata de \"{item.descricao}\" só pode ser corrigida via versionamento (aba Histórico do item)."
             )
         alterados = {
             # Registra, campo a campo, o que mudou (para a auditoria)

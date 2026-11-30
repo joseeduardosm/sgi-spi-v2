@@ -135,6 +135,8 @@ export interface ResumoContrato {
   competencias_em_andamento?: CompetenciaAtualCarteira[];
   /** A execução do contrato ainda não foi gerada. */
   sem_competencias: boolean;
+  /** Competências com OB do SIGEO esperando a conferência da equipe: marcador "OB para conferir" na carteira. */
+  obs_para_conferir?: { identificador: string; rotulo: string }[];
   data_inicio: string;
   data_fim: string;
   situacao: Situacao;
@@ -149,6 +151,8 @@ export interface ItemContrato {
   descricao: string;
   tipo: TipoItem;
   calcula_pro_rata: boolean;
+  /** Número de versão do item (1 = original; > 1 indica correções via CorrecaoItens). */
+  versao: number;
   /** Unidade de Fornecimento (UF), ex.: posto, hora, unidade. */
   unidade_fornecimento: string;
   codigo_classe: string;
@@ -588,6 +592,8 @@ export interface ItemMedicao {
   glosas: Decimal;
   /** Saldo − glosas: o máximo que pode ser medido. */
   saldo_liquido: Decimal;
+  /** Soma do não medido em meses anteriores concluídos da mesma vigência (só para itens contínuos). */
+  saldo_acumulado_anterior: Decimal;
   /** Item marcado como despesa variável na medição. */
   despesa_variavel?: boolean;
 }
@@ -873,6 +879,10 @@ export interface DetalheCompetencia extends ResumoCompetencia {
   /** Etapas que aceitam gravação agora (depois da NF: retenção, CADIN e checklist em paralelo). */
   etapas_abertas: Etapa[];
   etapas_concluidas: Etapa[];
+  /** Justificativa para usar saldo acumulado de meses anteriores; vazia quando não usou. */
+  excedente_justificativa: string;
+  /** Nome de quem gravou a justificativa do saldo acumulado; vazio quando não usou. */
+  excedente_por_nome: string;
   /** Lançada depois de paga (carga histórica): origem dos dados e itens medidos acima do limite mensal. */
   carga_historica: { em: string; observacao: string; excedentes: string[] } | null;
   /** Competência anterior ao corte de alertas: caminho curto (medição, avaliação se houver, nota fiscal e OB), sem e-mails nem avisos. */
@@ -898,6 +908,8 @@ export interface DetalheCompetencia extends ResumoCompetencia {
   /** Por que a conferência do SIGEO ainda não concluiu (ex.: pagamento parcial). */
   ob_sigeo_pendencia: string | null;
   ob_sigeo_verificado_em: string | null;
+  /** OBs que a conferência do SIGEO achou mas não pôde juntar sozinha: a tela oferece "Juntar esta OB" (vazia fora da etapa da OB). */
+  ob_sigeo_sugestoes: ObSigeoSugerida[];
   concluida_em: string | null;
 }
 
@@ -1399,6 +1411,80 @@ export interface PainelContratos {
   // Opções dos filtros do topo do painel
   empresas: { id: string; rotulo: string }[];
   contratos: { id: string; rotulo: string }[];
+  /** Momento do cálculo (selo "Atualizado às"). */
+  atualizado_em: string;
+  indicadores: IndicadoresPainel;
+  /** Competências em andamento por etapa, na ordem do fluxo. */
+  etapas: EtapaPainel[];
+  /** Tempo médio de cada etapa no exercício × prazo de referência (Parâmetros). */
+  gargalos: GargaloEtapa[];
+  /** Competências atrasadas, das mais além do prazo para as menos. */
+  atencao: CompetenciaAtencao[];
+}
+
+/** Linha de indicadores do topo do painel. */
+export interface IndicadoresPainel {
+  contratos_ativos: number;
+  valor_global_ativos: Decimal;
+  percentual_pago: Decimal;
+  percentual_previsto_ate_hoje: Decimal;
+  competencias_em_andamento: number;
+  valor_em_andamento: Decimal;
+  competencias_atrasadas: number;
+  atrasadas_criticas: number;
+  contratos_a_vencer: number;
+  obs_para_conferir: number;
+}
+
+export interface EtapaPainel { etapa: string; rotulo: string; no_prazo: number; atrasadas: number; valor: Decimal }
+export interface GargaloEtapa { etapa: string; rotulo: string; dias_medios: Decimal | null; referencia: number; quantidade: number }
+
+/** Linha da tabela "Competências que exigem atenção". */
+export interface CompetenciaAtencao {
+  contrato_id: string;
+  contrato_numero: string;
+  contrato_apelido: string;
+  empresa: string;
+  competencia: string;
+  etapa: string;
+  etapa_rotulo: string;
+  valor: Decimal;
+  dias_na_etapa: number;
+  referencia: number;
+  excesso: number;
+  gravidade: 'alta' | 'media' | 'no_prazo';
+  pendencia: string;
+  rota: string;
+}
+
+/** Linha de contrato nas tabelas do painel (execução por contrato e contratos a vencer). */
+export interface ContratoPainelLinha {
+  contrato_id: string;
+  numero: string;
+  apelido: string;
+  empresa: string;
+  situacao: string;
+  data_fim: string;
+  dias_restantes: number;
+  valor_global: Decimal;
+  previsto: Decimal;
+  medido: Decimal;
+  pago: Decimal;
+  percentual_pago: Decimal;
+  rota: string;
+}
+
+/** Recortes do painel que têm tabela própria. */
+export type RecortePainel = 'andamento' | 'atrasadas' | 'etapa' | 'gargalo' | 'execucao' | 'a_vencer';
+
+/** Resposta de GET /contratos/painel/lista. */
+export interface ListaPainel {
+  recorte: RecortePainel;
+  titulo: string;
+  descricao: string;
+  tipo: 'competencias' | 'contratos';
+  competencias: CompetenciaAtencao[];
+  contratos: ContratoPainelLinha[];
 }
 
 /** Linha do painel de vigências: a vigência de um contrato vigente (escala própria, de `data_inicio` a `data_fim`). */
@@ -1895,6 +1981,12 @@ export interface ValoresParametrosContratos {
   aviso_pncp_dias_uteis: number;
   parecer_referencial_validade_dias: number;
   parecer_referencial_vigencia_ate: string;
+  prazo_etapa_avaliacao_dias: number;
+  prazo_etapa_nota_fiscal_dias: number;
+  prazo_etapa_retencao_dias: number;
+  prazo_etapa_checklist_cadin_dias: number;
+  prazo_etapa_consolidado_dias: number;
+  prazo_etapa_ob_dias: number;
 }
 
 /** Leitura dos parâmetros: os valores, quem alterou por último e os valores de fábrica ("Restaurar padrão"). */
@@ -1905,6 +1997,15 @@ export interface ParametrosContratos extends ValoresParametrosContratos {
 }
 
 /** Resultado da busca da OB de uma competência no SIGEO. */
+/** OB do SIGEO sugerida para a competência (`codigo` é o que se envia para juntar). */
+export interface ObSigeoSugerida {
+  codigo: string;
+  numero: string;
+  lancamento: string;
+  valor: Decimal;
+  descricao: string;
+}
+
 export interface ResultadoBuscaObSigeo {
   concluida: boolean;
   mensagem: string;

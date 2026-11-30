@@ -165,12 +165,12 @@ export class ExecucaoApiService {
   }
 
   /** Simula a correção sem gravar, para o usuário conferir o efeito antes de propor. */
-  previaCorrecao(id: string, dados: { justificativa: string; itens: Record<string, string>[] }): Observable<PreviaCorrecao> {
+  previaCorrecao(id: string, dados: { justificativa: string; itens: Record<string, string | boolean>[] }): Observable<PreviaCorrecao> {
     return this.http.post<PreviaCorrecao>(this.url(id, '/itens/correcoes/previa'), dados);
   }
 
   /** Registra a proposta de correção, que fica aguardando a decisão de outra pessoa. */
-  proporCorrecao(id: string, dados: { justificativa: string; itens: Record<string, string>[] }): Observable<CorrecaoItens> {
+  proporCorrecao(id: string, dados: { justificativa: string; itens: Record<string, string | boolean>[] }): Observable<CorrecaoItens> {
     return this.http.post<CorrecaoItens>(this.url(id, '/itens/correcoes'), dados);
   }
 
@@ -251,8 +251,8 @@ export class ExecucaoApiService {
   }
 
   /** Etapa 1: grava as quantidades medidas e as NEs escolhidas, em ordem. */
-  salvarMedicao(id: string, c: string, itens: { id: string; quantidade_medida: string; acerto?: string; despesa_variavel?: boolean }[], notas: string[]): Observable<DetalheCompetencia> {
-    return this.http.put<DetalheCompetencia>(this.competencia(id, c, '/medicao'), { itens, notas_empenho_ids: notas });
+  salvarMedicao(id: string, c: string, itens: { id: string; quantidade_medida: string; acerto?: string; despesa_variavel?: boolean }[], notas: string[], justificativa_excedente?: string): Observable<DetalheCompetencia> {
+    return this.http.put<DetalheCompetencia>(this.competencia(id, c, '/medicao'), { itens, notas_empenho_ids: notas, justificativa_excedente: justificativa_excedente ?? '' });
   }
 
   /** Etapa 1: registra a ciência do usuário logado. */
@@ -402,6 +402,11 @@ export class ExecucaoApiService {
   }
 
   /** Etapa 7: anexa a ordem bancária e conclui a competência. */
+  /** Junta a OB sugerida pela conferência do SIGEO (botão "Juntar esta OB") e conclui a competência. */
+  juntarObSigeo(id: string, c: string, codigo: string): Observable<DetalheCompetencia> {
+    return this.http.post<DetalheCompetencia>(this.competencia(id, c, '/ordem-bancaria/sigeo/juntar'), { codigo });
+  }
+
   ordemBancaria(id: string, c: string, arquivo: File): Observable<DetalheCompetencia> {
     return this.http.post<DetalheCompetencia>(this.competencia(id, c, '/ordem-bancaria'), this.formulario({ arquivo }));
   }

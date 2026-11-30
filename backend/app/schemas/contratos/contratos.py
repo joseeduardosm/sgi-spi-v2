@@ -138,6 +138,7 @@ class LeituraItem(BaseModel):
     descricao: str
     tipo: TipoItem
     calcula_pro_rata: bool
+    versao: int = 1
     unidade_fornecimento: str = Field("", description="Unidade de Fornecimento (UF).")
     codigo_classe: str
     codigo_natureza_despesa: str
@@ -196,6 +197,12 @@ class CompetenciaAtualCarteira(BaseModel):
     atrasada: bool = Field(..., description="Medição não concluída há mais de 30 dias do fim do período (mesmo critério dos alertas).")
 
 
+class ObParaConferirCarteira(BaseModel):
+    """Competência com OB do SIGEO esperando a conferência da equipe (marcador "OB para conferir" na carteira)."""
+    identificador: str = Field(..., description="Identificador da competência na URL da execução (`AAAA-MM`, `-1`/`-2`, `-dif`).")
+    rotulo: str = Field(..., description="Rótulo da competência, ex.: `09/2026`.")
+
+
 class ResumoContrato(BaseModel):
     """Contrato como aparece na carteira."""
     id: uuid.UUID
@@ -212,6 +219,7 @@ class ResumoContrato(BaseModel):
     competencia_atual: CompetenciaAtualCarteira | None = Field(None, description="Competência mais antiga ainda não concluída (regular ou diferença de reajuste, de agosto/2026 em diante); `null` se não há.")
     competencias_em_andamento: list[CompetenciaAtualCarteira] = Field(default_factory=list, description="Todas as competências já iniciadas (medição iniciada ou etapa além da medição; de agosto/2026 em diante), da mais antiga à mais nova: cada uma é uma linha de marcador `(MM/AAAA - etapa)` na carteira.")
     sem_competencias: bool = Field(False, description="A execução do contrato ainda não foi gerada (nenhuma competência).")
+    obs_para_conferir: list[ObParaConferirCarteira] = Field(default_factory=list, description="Competências esperando a OB em que a conferência do SIGEO achou uma OB mas não pôde juntá-la sozinha (sem mês no texto, valor parcial...): a equipe confere e junta com um clique. Cada uma vira o marcador \"OB para conferir\" na carteira.")
 
 
 class VizinhosContrato(BaseModel):

@@ -21,6 +21,7 @@ class ItemCorrecao(BaseModel):
     codigo_natureza_despesa: str | None = Field(None, max_length=80)
     codigo_siafisico: str | None = Field(None, max_length=80)
     codigo_catmat_catser: str | None = Field(None, max_length=80)
+    calcula_pro_rata: bool | None = Field(None, description="Corrige a regra de pró-rata (proporcional ou sempre integral). Exige confirmação por outra pessoa.")
 
 
 class GravacaoCorrecao(BaseModel):

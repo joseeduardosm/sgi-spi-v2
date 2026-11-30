@@ -26,8 +26,9 @@ from app.services.contratos.servico_contratos import designacoes_vigentes, eh_ad
 from app.services.servico_auditoria import auditar
 
 CAMPOS = ("valor_unitario", "quantidade_mensal", "quantidade_total", "unidade_fornecimento", "codigo_classe", "codigo_natureza_despesa", "codigo_siafisico",
-          "codigo_catmat_catser")
+          "codigo_catmat_catser", "calcula_pro_rata")
 DECIMAIS = ("valor_unitario", "quantidade_mensal", "quantidade_total")
+BOOLEANOS = ("calcula_pro_rata",)
 ZERO = Decimal(0)
 
 
@@ -80,7 +81,13 @@ def montar_mudancas(contrato: Contrato, dados: GravacaoCorrecao) -> list[dict]:
             if novo is None:
                 continue
             atual = getattr(item, campo)
-            if (Decimal(novo) != Decimal(atual)) if campo in DECIMAIS else (str(novo).strip() != str(atual)):
+            if campo in DECIMAIS:
+                mudou = Decimal(novo) != Decimal(atual)
+            elif campo in BOOLEANOS:
+                mudou = bool(novo) != bool(atual)
+            else:
+                mudou = str(novo).strip() != str(atual)
+            if mudou:
                 campos[campo] = {"de": _texto(atual), "para": _texto(novo).strip()}
         if not campos:
             continue
@@ -109,7 +116,12 @@ def _copias(contrato: Contrato, mudancas: list[dict]) -> list[ItemContrato]:
     for item in contrato.itens:
         copia = ItemContrato(**{c.key: getattr(item, c.key) for c in ItemContrato.__mapper__.column_attrs})
         for campo, par in por_item.get(str(item.id), {}).items():
-            setattr(copia, campo, Decimal(par["para"]) if campo in DECIMAIS else par["para"])
+            if campo in DECIMAIS:
+                setattr(copia, campo, Decimal(par["para"]))
+            elif campo in BOOLEANOS:
+                setattr(copia, campo, par["para"].lower() == "true")
+            else:
+                setattr(copia, campo, par["para"])
         saida.append(copia)
     return saida
 
@@ -214,7 +226,14 @@ def confirmar(sessao: Session, contrato_id: uuid.UUID, correcao_id: uuid.UUID, a
     for m in correcao.mudancas:
         item = _item_ou_erro(contrato, uuid.UUID(m["item_id"]))
         for campo, par in m["campos"].items():
-            setattr(item, campo, Decimal(par["para"]) if campo in DECIMAIS else par["para"])
+            if campo in DECIMAIS:
+                setattr(item, campo, Decimal(par["para"]))
+            elif campo in BOOLEANOS:
+                setattr(item, campo, par["para"].lower() == "true")
+            else:
+                setattr(item, campo, par["para"])
+        # Incrementa a versão do item para habilitar o sufixo _v{n} na interface
+        item.versao = (item.versao or 1) + 1
         sessao.add(HistoricoItemContrato(contrato_id=contrato.id, item_id=item.id, descricao_item=item.descricao, versao_cadastro=contrato.versao_cadastro,
                                          correcao_id=correcao.id, autor_id=correcao.autor_id, autor_nome=correcao.autor_nome, motivo=correcao.justificativa,
                                          campos=m["campos"]))

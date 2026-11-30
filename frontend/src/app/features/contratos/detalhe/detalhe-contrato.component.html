@@ -192,7 +192,7 @@
             <tbody>
               @for (i of c.itens; track i.id) {
                 <tr>
-                  <td>{{ i.ordem }}</td><td><strong>{{ i.descricao }}</strong></td><td>{{ i.unidade_fornecimento || '—' }}</td><td>{{ rotulosTipo[i.tipo] }}</td>
+                  <td>{{ i.ordem }}</td><td><strong>{{ i.descricao }}{{ (i.versao ?? 1) > 1 ? ' _v' + i.versao : '' }}</strong></td><td>{{ i.unidade_fornecimento || '—' }}</td><td>{{ rotulosTipo[i.tipo] }}</td>
                   <td>{{ i.calcula_pro_rata ? 'Com pró-rata' : 'Sempre integral' }}</td>
                   <td>{{ i.codigo_classe }}</td><td>{{ i.codigo_natureza_despesa }}</td><td>{{ i.codigo_siafisico }}</td><td>{{ i.codigo_catmat_catser }}</td>
                   <td class="num">{{ i.quantidade_total | quantidade }}</td>

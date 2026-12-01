@@ -818,9 +818,19 @@
 }
 
 // Tabela de chamados: linha inteira clicável com hover e cor alternada
+// A âncora fantasma (.link-linha-fantasma) cobre a tr inteira via position:absolute,
+// permitindo clique normal, Ctrl+clique e clique-direito → abrir em nova aba.
 .linha-tabela-clicavel {
+  position: relative; // âncora de .link-linha-fantasma
+  cursor: pointer;
   &:hover td { background: var(--spi-fundo-hover, rgba(0,0,0,.03)); }
   transition: background .1s;
+}
+
+.link-linha-fantasma {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
 }
 .linha-par td { background: var(--spi-superficie-alt, #f9fafb); }
 

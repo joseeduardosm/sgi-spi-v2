@@ -78,8 +78,10 @@ const TAMANHO = 50;
               </tr></thead>
               <tbody>
                 @for (c of itens(); track c.id; let par = $even) {
-                  <tr class="linha-tabela-clicavel" [class.linha-par]="par" [routerLink]="['/chamados', c.numero]" style="cursor:pointer">
-                    <td data-rotulo="Nº"><strong>#{{ c.numero }}</strong></td>
+                  <tr class="linha-tabela-clicavel" [class.linha-par]="par">
+                    <td data-rotulo="Nº">
+                      <a [routerLink]="['/chamados', c.numero]" class="link-linha-fantasma" [attr.aria-label]="'Abrir chamado #' + c.numero + ': ' + c.titulo"></a>
+                      <strong>#{{ c.numero }}</strong></td>
                     <td data-rotulo="Chamado"><span><strong>{{ c.titulo }}</strong><br /><small>{{ c.servico_caminho }}</small></span></td>
                     <td [attr.data-rotulo]="fila ? 'Solicitante' : 'Setor'"><span>{{ fila ? c.solicitante_nome : c.setor_nome }}@if (fila && c.responsavel_nome) { <br /><small>Com {{ c.responsavel_nome }}</small> }</span></td>
                     <td data-rotulo="Situação"><span><span class="selo-status" [attr.data-chamado]="cor(c)">{{ status(c) }}</span>

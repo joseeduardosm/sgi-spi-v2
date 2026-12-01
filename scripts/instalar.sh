@@ -126,34 +126,19 @@ if (( WIZARD )); then
   apt-get update -q
   apt-get install -y -q python3 python3-venv python3-pip
 
-  # pydantic-core (dependência do Setup Agent) exige Python ≤ 3.13.
-  # Se o python3 padrão for 3.14+, instala e usa o 3.12.
-  PY_CMD=python3
-  PY_VER=$(python3 -c "import sys; print(sys.version_info[:2])" 2>/dev/null)
-  if python3 -c "import sys; sys.exit(0 if sys.version_info < (3,14) else 1)" 2>/dev/null; then
-    : # versão ok
-  else
-    echo "==> Python $(python3 --version) não suportado por pydantic-core; instalando python3.12..."
-    # python3.12 pode não estar nos repos padrão de Ubuntu ≥ 25 — usa PPA deadsnakes
-    if ! apt-cache show python3.12 &>/dev/null; then
-      apt-get install -y -q software-properties-common
-      add-apt-repository -y ppa:deadsnakes/ppa
-      apt-get update -q
-    fi
-    apt-get install -y -q python3.12 python3.12-venv
-    PY_CMD=python3.12
-  fi
-
   # Setup Agent: instala dependências no venv do backend (cria se necessário)
-  # Se o venv existente usa Python 3.14+, recria com a versão correta
   VENV="$PROJETO/backend/.venv"
-  if [[ -d "$VENV" ]] && ! "$VENV/bin/python" -c "import sys; sys.exit(0 if sys.version_info < (3,14) else 1)" 2>/dev/null; then
-    echo "==> venv existente usa Python 3.14+ — recriando com $PY_CMD"
-    rm -rf "$VENV"
-  fi
-  [[ -d "$VENV" ]] || como_usuario "$PY_CMD" -m venv "$VENV"
+  [[ -d "$VENV" ]] || como_usuario python3 -m venv "$VENV"
   como_usuario "$VENV/bin/pip" install -q --upgrade pip
-  como_usuario "$VENV/bin/pip" install -q -r "$PROJETO/setup_agent/requirements.txt"
+  # pydantic-core com Python 3.14+: flag para compilar com ABI estável
+  # (PyO3 0.22.x barra 3.14 por padrão; PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 suprime a trava)
+  if ! python3 -c "import sys; sys.exit(0 if sys.version_info < (3,14) else 1)" 2>/dev/null; then
+    echo "==> Python $(python3 --version): compilando pydantic-core com ABI estável (pode levar ~10 min)"
+    sudo -u "$USUARIO" -H env PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 \
+      "$VENV/bin/pip" install -r "$PROJETO/setup_agent/requirements.txt"
+  else
+    como_usuario "$VENV/bin/pip" install -q -r "$PROJETO/setup_agent/requirements.txt"
+  fi
 
   # Sudoers estendidos para o wizard (apt-get, pg, nginx -t, systemctl, openssl)
   SYSTEMCTL="$(command -v systemctl)"
@@ -261,7 +246,13 @@ if [[ -d "$PROJETO/backend/.venv" ]] && ! "$PROJETO/backend/.venv/bin/python" -c
 fi
 [[ -d "$PROJETO/backend/.venv" ]] || como_usuario "$_PY" -m venv "$PROJETO/backend/.venv"
 como_usuario "$PROJETO/backend/.venv/bin/pip" install -q --upgrade pip
-como_usuario "$PROJETO/backend/.venv/bin/pip" install -q -r "$PROJETO/backend/requirements-dev.txt"
+if ! python3 -c "import sys; sys.exit(0 if sys.version_info < (3,14) else 1)" 2>/dev/null; then
+  echo "==> Python $(python3 --version): compilando dependências com ABI estável"
+  sudo -u "$USUARIO" -H env PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 \
+    "$PROJETO/backend/.venv/bin/pip" install -r "$PROJETO/backend/requirements-dev.txt"
+else
+  como_usuario "$PROJETO/backend/.venv/bin/pip" install -q -r "$PROJETO/backend/requirements-dev.txt"
+fi
 
 # ---------------------------------------------------------------------------------------------
 # 3. PostgreSQL e backend/.env (o .env existente nunca é sobrescrito)

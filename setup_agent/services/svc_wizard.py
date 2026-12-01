@@ -622,6 +622,22 @@ def _passo_7_systemd(numero: int):
         log = lambda msg: _atualizar_log(db, numero, msg)
 
         log(f"Instalando serviços systemd (usuário: {usuario})...")
+
+        # Diretório permanente para os arquivos gerados (sem sudo, dentro do projeto)
+        # sudo systemctl link <caminho-absoluto> cria o symlink em /etc/systemd/system/
+        # e está coberto por NOPASSWD: /usr/bin/systemctl *
+        gerados = projeto / "systemd" / "gerados"
+        gerados.mkdir(exist_ok=True)
+
+        def _instalar_unidade(nome: str, conteudo: str) -> None:
+            dest = gerados / nome
+            dest.write_text(conteudo)
+            # Limpa link antigo para evitar conflito (ignora erro se não existia)
+            _run(["sudo", "systemctl", "disable", nome.replace(".service", "").replace(".timer", "")])
+            cod, saida = _run(["sudo", "systemctl", "link", str(dest.resolve())])
+            if cod != 0:
+                log(f"  AVISO ao linkar {nome}: {saida.strip()[:200]}")
+
         servicos = ["sgi-spi-api"]
         for unidade in servicos:
             src = projeto / "systemd" / f"{unidade}.service"
@@ -630,9 +646,7 @@ def _passo_7_systemd(numero: int):
                 conteudo = conteudo.replace("__USUARIO__", usuario)
                 conteudo = conteudo.replace("__PROJETO__", str(projeto))
                 conteudo = conteudo.replace("__HOME__", str(home))
-                tmp = Path(f"/tmp/{unidade}.service")
-                tmp.write_text(conteudo)
-                _run(["sudo", "cp", str(tmp), f"/etc/systemd/system/{unidade}.service"])
+                _instalar_unidade(f"{unidade}.service", conteudo)
                 log(f"  {unidade}.service instalado ✓")
             else:
                 log(f"  AVISO: {src} não encontrado")
@@ -640,7 +654,9 @@ def _passo_7_systemd(numero: int):
         # Instala o Setup Agent como serviço permanente
         setup_src = projeto / "setup_agent" / "systemd" / "sgi-setup-agent.service"
         if setup_src.exists():
-            _run(["sudo", "cp", str(setup_src), "/etc/systemd/system/sgi-setup-agent.service"])
+            conteudo = setup_src.read_text()
+            conteudo = conteudo.replace("__USUARIO__", usuario).replace("__PROJETO__", str(projeto)).replace("__HOME__", str(home))
+            _instalar_unidade("sgi-setup-agent.service", conteudo)
             log("  sgi-setup-agent.service instalado ✓")
 
         # Instala serviços de atualização e timers
@@ -651,9 +667,7 @@ def _passo_7_systemd(numero: int):
                 conteudo = conteudo.replace("__USUARIO__", usuario)
                 conteudo = conteudo.replace("__PROJETO__", str(projeto))
                 conteudo = conteudo.replace("__HOME__", str(home))
-                tmp = Path(f"/tmp/{unidade}.service")
-                tmp.write_text(conteudo)
-                _run(["sudo", "cp", str(tmp), f"/etc/systemd/system/{unidade}.service"])
+                _instalar_unidade(f"{unidade}.service", conteudo)
                 log(f"  {unidade}.service instalado ✓")
 
         timers = [
@@ -670,9 +684,7 @@ def _passo_7_systemd(numero: int):
                 if src.exists():
                     conteudo = src.read_text()
                     conteudo = conteudo.replace("__USUARIO__", usuario).replace("__PROJETO__", str(projeto)).replace("__HOME__", str(home))
-                    tmp = Path(f"/tmp/{unidade}.{tipo}")
-                    tmp.write_text(conteudo)
-                    _run(["sudo", "cp", str(tmp), f"/etc/systemd/system/{unidade}.{tipo}"])
+                    _instalar_unidade(f"{unidade}.{tipo}", conteudo)
 
         _run(["sudo", "systemctl", "daemon-reload"])
         log("daemon-reload ✓")

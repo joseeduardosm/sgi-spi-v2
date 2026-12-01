@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SGI Setup Agent</title>
+<style>
+/* Paleta e tokens */
+:root {
+  --bg: #0f172a;
+  --surface: #1e293b;
+  --border: #334155;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --ok: #22c55e;
+  --warn: #f59e0b;
+  --err: #ef4444;
+  --radius: 8px;
+  --font: 'Segoe UI', system-ui, sans-serif;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f1f5f9; --surface: #ffffff; --border: #e2e8f0;
+    --text: #1e293b; --muted: #64748b;
+  }
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: var(--font); background: var(--bg); color: var(--text); min-height: 100vh; }
+
+/* Layout */
+.shell { max-width: 900px; margin: 0 auto; padding: 24px 16px; }
+.header { display: flex; align-items: center; gap: 12px; margin-bottom: 32px; border-bottom: 1px solid var(--border); padding-bottom: 16px; }
+.header h1 { font-size: 1.25rem; font-weight: 600; }
+.header .badge { font-size: 0.7rem; background: var(--accent); color: white; padding: 2px 8px; border-radius: 999px; }
+.logout-btn { margin-left: auto; }
+
+/* Cards */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; margin-bottom: 16px; }
+.card h2 { font-size: 0.95rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 16px; }
+
+/* Formulário */
+.form-group { margin-bottom: 14px; }
+label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 4px; }
+input[type=text], input[type=password] {
+  width: 100%; padding: 8px 12px; background: var(--bg); border: 1px solid var(--border);
+  border-radius: var(--radius); color: var(--text); font-size: 0.95rem;
+}
+input:focus { outline: 2px solid var(--accent); border-color: var(--accent); }
+
+/* Botões */
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: var(--radius);
+       font-size: 0.9rem; font-weight: 500; cursor: pointer; border: none; transition: background .15s; }
+.btn-primary { background: var(--accent); color: white; }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-sm { padding: 4px 10px; font-size: 0.8rem; }
+.btn-danger { background: #7f1d1d; color: white; }
+.btn-danger:hover { background: var(--err); }
+.btn-muted { background: var(--border); color: var(--text); }
+.btn-muted:hover { background: #475569; }
+
+/* Serviços */
+.servicos { display: grid; gap: 10px; }
+.servico-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px;
+               background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }
+.servico-nome { flex: 1; font-size: 0.9rem; font-family: monospace; }
+.dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.dot-ok { background: var(--ok); }
+.dot-warn { background: var(--warn); }
+.dot-err { background: var(--err); }
+.acoes { display: flex; gap: 6px; }
+
+/* Alerta */
+.alerta { padding: 10px 14px; border-radius: var(--radius); font-size: 0.85rem; margin-bottom: 14px; }
+.alerta-err { background: #450a0a; border: 1px solid var(--err); color: #fca5a5; }
+.alerta-ok  { background: #052e16; border: 1px solid var(--ok);  color: #86efac; }
+.alerta-warn { background: #451a03; border: 1px solid var(--warn); color: #fcd34d; }
+.hidden { display: none; }
+
+/* Tabs */
+.tabs { display: flex; gap: 2px; margin-bottom: 20px; border-bottom: 1px solid var(--border); }
+.tab { padding: 8px 16px; cursor: pointer; font-size: 0.9rem; color: var(--muted); border-bottom: 2px solid transparent; }
+.tab.ativa { color: var(--text); border-bottom-color: var(--accent); }
+.tab-painel { display: none; }
+.tab-painel.ativo { display: block; }
+
+/* Git status */
+.git-info { font-family: monospace; font-size: 0.85rem; white-space: pre-wrap; word-break: break-all;
+            background: var(--bg); padding: 12px; border-radius: var(--radius); border: 1px solid var(--border); }
+</style>
+</head>
+<body>
+<div class="shell" id="app">
+
+  <!-- TELA DE LOGIN -->
+  <div id="tela-login">
+    <div style="max-width:360px; margin:80px auto 0;">
+      <div class="card">
+        <h2 style="text-align:center; margin-bottom:20px;">SGI Setup Agent</h2>
+        <div id="alerta-login" class="alerta alerta-err hidden"></div>
+        <div class="form-group">
+          <label>Usuário</label>
+          <input type="text" id="inp-usuario" value="admin" readonly>
+        </div>
+        <div class="form-group">
+          <label>Senha</label>
+          <input type="password" id="inp-senha" placeholder="senha do admin local" autocomplete="current-password">
+        </div>
+        <button class="btn btn-primary" style="width:100%" onclick="fazerLogin()">Entrar</button>
+      </div>
+      <p style="text-align:center; color:var(--muted); font-size:0.8rem; margin-top:12px;">
+        SGI Setup Agent · Interface de Recuperação · Porta 8080
+      </p>
+    </div>
+  </div>
+
+  <!-- TELA PRINCIPAL (após login) -->
+  <div id="tela-principal" class="hidden">
+    <div class="header">
+      <div>
+        <h1>SGI Setup Agent</h1>
+        <div style="font-size:.8rem; color:var(--muted)" id="versao-agente">carregando...</div>
+      </div>
+      <span class="badge">Recovery Console</span>
+      <button class="btn btn-muted btn-sm logout-btn" onclick="fazerLogout()">Sair</button>
+    </div>
+
+    <div id="alerta-global" class="alerta alerta-warn hidden"></div>
+
+    <div class="tabs">
+      <div class="tab ativa" onclick="mudarTab('servicos', this)">Serviços</div>
+      <div class="tab" onclick="mudarTab('git', this)">Git</div>
+      <div class="tab" onclick="mudarTab('nginx', this)">Nginx</div>
+    </div>
+
+    <!-- ABA SERVIÇOS -->
+    <div id="tab-servicos" class="tab-painel ativo">
+      <div class="card">
+        <h2>Serviços systemd do SGI</h2>
+        <div class="servicos" id="lista-servicos">
+          <div style="color:var(--muted)">Carregando...</div>
+        </div>
+        <div style="margin-top:14px">
+          <button class="btn btn-muted btn-sm" onclick="carregarServicos()">↻ Atualizar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ABA GIT -->
+    <div id="tab-git" class="tab-painel">
+      <div class="card">
+        <h2>Status dos repositórios</h2>
+        <div id="git-status-conteudo" class="git-info">Carregando...</div>
+        <div style="margin-top:14px">
+          <button class="btn btn-muted btn-sm" onclick="carregarGit()">↻ Atualizar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ABA NGINX -->
+    <div id="tab-nginx" class="tab-painel">
+      <div class="card">
+        <h2>Nginx</h2>
+        <div style="display:flex; gap:10px; flex-wrap:wrap">
+          <button class="btn btn-muted" onclick="validarNginx()">Validar configuração (nginx -t)</button>
+          <button class="btn btn-primary" onclick="recarregarNginx()">Recarregar</button>
+        </div>
+        <div id="nginx-resultado" style="margin-top:14px; display:none" class="git-info"></div>
+      </div>
+    </div>
+
+  </div><!-- fim tela-principal -->
+
+</div>
+
+<script>
+// Estado local
+let _token = '';
+try { _token = sessionStorage.getItem('setup_token') || ''; } catch(e) {}
+
+const API = '';  // mesmo host, porta 8080
+
+// Utilitário de requisição autenticada
+async function req(metodo, path, corpo) {
+  const opts = {
+    method: metodo,
+    headers: { 'Content-Type': 'application/json', ..._token ? {'Authorization': 'Bearer ' + _token} : {} },
+  };
+  if (corpo) opts.body = JSON.stringify(corpo);
+  try {
+    const r = await fetch(API + path, opts);
+    const json = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, dados: json };
+  } catch(e) {
+    return { ok: false, status: 0, dados: { detail: 'Erro de conexão com o agente' } };
+  }
+}
+
+// Login
+async function fazerLogin() {
+  const usuario = document.getElementById('inp-usuario').value;
+  const senha = document.getElementById('inp-senha').value;
+  const alerta = document.getElementById('alerta-login');
+
+  alerta.classList.add('hidden');
+  const r = await req('POST', '/auth/login', { usuario, senha });
+  if (r.ok) {
+    _token = r.dados.token_acesso;
+    try { sessionStorage.setItem('setup_token', _token); } catch(e) {}
+    mostrarPrincipal();
+  } else {
+    alerta.textContent = r.dados.detail || 'Credenciais inválidas';
+    alerta.classList.remove('hidden');
+  }
+}
+document.getElementById('inp-senha').addEventListener('keydown', e => { if(e.key === 'Enter') fazerLogin(); });
+
+function fazerLogout() {
+  _token = '';
+  try { sessionStorage.removeItem('setup_token'); } catch(e) {}
+  document.getElementById('tela-principal').classList.add('hidden');
+  document.getElementById('tela-login').classList.remove('hidden');
+}
+
+// Exibe a tela principal e carrega dados
+async function mostrarPrincipal() {
+  document.getElementById('tela-login').classList.add('hidden');
+  document.getElementById('tela-principal').classList.remove('hidden');
+  await carregarVersao();
+  await carregarServicos();
+}
+
+// Versão do agente
+async function carregarVersao() {
+  // Sem endpoint de versão por agora — mostra info estática
+  document.getElementById('versao-agente').textContent = 'SGI Setup Agent · Fase 0';
+}
+
+// Tabs
+function mudarTab(nome, el) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('ativa'));
+  document.querySelectorAll('.tab-painel').forEach(p => p.classList.remove('ativo'));
+  el.classList.add('ativa');
+  document.getElementById('tab-' + nome).classList.add('ativo');
+  if (nome === 'git') carregarGit();
+}
+
+// Serviços
+async function carregarServicos() {
+  const lista = document.getElementById('lista-servicos');
+  const r = await req('GET', '/infra/servicos');
+  if (!r.ok) {
+    lista.innerHTML = '<div style="color:var(--err)">Erro ao carregar: ' + (r.dados.detail || '') + '</div>';
+    return;
+  }
+  const servicos = r.dados.servicos || {};
+  lista.innerHTML = Object.entries(servicos).map(([nome, estado]) => {
+    const cls = estado === 'active' ? 'dot-ok' : estado === 'inactive' ? 'dot-warn' : 'dot-err';
+    return `<div class="servico-row">
+      <span class="dot ${cls}"></span>
+      <span class="servico-nome">${nome}</span>
+      <span style="color:var(--muted); font-size:.8rem">${estado}</span>
+      <div class="acoes">
+        <button class="btn btn-muted btn-sm" onclick="acao('${nome}','reiniciar')">Reiniciar</button>
+        <button class="btn btn-muted btn-sm" onclick="acao('${nome}','iniciar')">Iniciar</button>
+        <button class="btn btn-danger btn-sm" onclick="acao('${nome}','parar')">Parar</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function acao(servico, tipo) {
+  const alerta = document.getElementById('alerta-global');
+  alerta.classList.add('hidden');
+  const r = await req('POST', `/infra/servicos/${servico}/${tipo}`);
+  if (r.ok) {
+    alerta.textContent = r.dados.mensagem;
+    alerta.className = 'alerta alerta-ok';
+    alerta.classList.remove('hidden');
+    setTimeout(() => carregarServicos(), 1500);
+  } else {
+    alerta.textContent = r.dados.detail || 'Erro desconhecido';
+    alerta.className = 'alerta alerta-err';
+    alerta.classList.remove('hidden');
+  }
+}
+
+// Git
+async function carregarGit() {
+  const el = document.getElementById('git-status-conteudo');
+  const r = await req('GET', '/infra/git/status');
+  if (!r.ok) { el.textContent = 'Erro ao carregar'; return; }
+  const d = r.dados || {};
+  let txt = '';
+  for (const [repo, info] of Object.entries(d)) {
+    txt += `=== ${repo} ===\n`;
+    if (info.erro) { txt += `  ERRO: ${info.erro}\n`; continue; }
+    txt += `  commit: ${info.commit}\n  status: ${info.modificacoes}\n`;
+  }
+  el.textContent = txt || '(sem dados)';
+}
+
+// Nginx
+async function validarNginx() {
+  const el = document.getElementById('nginx-resultado');
+  el.style.display = 'block';
+  el.textContent = 'Executando nginx -t...';
+  const r = await req('POST', '/infra/nginx/validar');
+  el.textContent = r.dados.saida || (r.ok ? 'Configuração válida' : 'Erro');
+  el.style.borderColor = r.dados.valido ? 'var(--ok)' : 'var(--err)';
+}
+
+async function recarregarNginx() {
+  const el = document.getElementById('nginx-resultado');
+  el.style.display = 'block';
+  el.textContent = 'Recarregando...';
+  const r = await req('POST', '/infra/nginx/recarregar');
+  el.textContent = r.ok ? (r.dados.mensagem || 'Recarregado') : (r.dados.detail || 'Erro');
+  el.style.borderColor = r.ok ? 'var(--ok)' : 'var(--err)';
+}
+
+// Auto-login se já tiver token
+if (_token) {
+  req('GET', '/auth/eu').then(r => {
+    if (r.ok) mostrarPrincipal();
+    else { _token = ''; try { sessionStorage.removeItem('setup_token'); } catch(e) {} }
+  });
+}
+</script>
+</body>
+</html>

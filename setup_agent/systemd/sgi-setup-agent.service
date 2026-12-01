@@ -1,0 +1,51 @@
+# Serviço systemd do SGI Setup Agent
+# Camada administrativa independente do SGI SPI
+#
+# Instalação:
+#   sudo cp setup_agent/systemd/sgi-setup-agent.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now sgi-setup-agent
+#
+# O agente fica disponível em http://IP:8080 mesmo com o SGI down.
+# Pré-requisito: SETUP_ADMIN_HASH no arquivo /home/administrador/projeto/setup_agent/.env
+
+[Unit]
+Description=SGI SPI Setup Agent — camada administrativa independente
+Documentation=https://github.com/administrador/sgi-spi
+# Sobe depois da rede (não depende do PostgreSQL nem do SGI)
+After=network.target
+# Se o banco de dados subir, reinicia para tentar validar tokens do SGI
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=administrador
+Group=administrador
+WorkingDirectory=/home/administrador/projeto
+
+# O Setup Agent precisa de pelo menos SETUP_ADMIN_HASH configurado
+# Coloque no arquivo setup_agent/.env:
+#   SETUP_ADMIN_HASH=<hash bcrypt gerado por: python3 -c "import bcrypt; print(bcrypt.hashpw(b'sua_senha', bcrypt.gensalt()).decode())">
+EnvironmentFile=-/home/administrador/projeto/setup_agent/.env
+
+# Usa o mesmo virtualenv do SGI SPI para evitar duplicação de dependências
+ExecStart=/home/administrador/projeto/.venv/bin/uvicorn \
+    setup_agent.main:app \
+    --host 0.0.0.0 \
+    --port 8080 \
+    --log-level info
+
+# Reinicia automaticamente em qualquer falha (exceto saída limpa com código 0)
+Restart=on-failure
+RestartSec=5s
+# Espera até 30s para parar graciosamente antes de SIGKILL
+TimeoutStopSec=30
+
+# Segurança: limita o que o processo pode fazer
+# Sem PrivateTmp para permitir acesso a /tmp nos scripts de deploy
+NoNewPrivileges=yes
+# Permite systemctl (necessário para gerenciar os serviços do SGI)
+# Portanto não usamos ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

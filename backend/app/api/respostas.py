@@ -48,7 +48,7 @@ def nao_encontrado(o_que: str) -> ErroApi:
 # {código HTTP: {"model": schema do corpo, "description": texto do Swagger}}.
 # Eles só documentam; quem gera o erro de fato é o `ErroApi` levantado na rota.
 # Erro 422 (dados fora do formato), presente em toda rota que recebe dados
-VALIDACAO = {status.HTTP_422_UNPROCESSABLE_CONTENT: {"model": RespostaErroValidacao, "description": "Dados inválidos (`codigo = validacao`)."}}
+VALIDACAO = {status.HTTP_422_UNPROCESSABLE_ENTITY: {"model": RespostaErroValidacao, "description": "Dados inválidos (`codigo = validacao`)."}}
 
 # Erros comuns a toda rota que exige login: 422, 401 e 403
 RESPOSTAS_AUTENTICADAS = {

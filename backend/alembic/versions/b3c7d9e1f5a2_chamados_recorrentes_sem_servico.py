@@ -83,7 +83,7 @@ def upgrade() -> None:
     op.alter_column("chamados", "servico_id", existing_type=sa.Uuid(), nullable=True)
 
     # Remove servico_id de chamados_recorrentes
-    op.drop_constraint("chamados_recorrentes_servico_id_fkey", "chamados_recorrentes", type_="foreignkey")
+    op.drop_constraint("chamados_recorrentes_categoria_id_fkey", "chamados_recorrentes", type_="foreignkey")
     op.drop_column("chamados_recorrentes", "servico_id")
 
 

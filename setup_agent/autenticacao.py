@@ -137,13 +137,17 @@ async def autenticar_via_token_sgi(token: str) -> bool:
 
     Dois passos:
     1. Valida assinatura JWT (sem chamar a API do SGI)
-    2. Confirma SuperRoot chamando o SGI (requer SGI up)
+    2. Confirma SuperRoot nos claims do próprio payload (o SGI inclui `papeis` no JWT)
 
-    Se qualquer etapa falhar, retorna False.
+    Fallback: se `papeis` não estiver no payload (token antigo), confirma via API do SGI.
     """
     payload = _validar_assinatura_jwt_sgi(token)
     if payload is None:
         return False
+    # Caminho rápido: o SGI inclui papeis=['SuperRoot'] no JWT — sem chamada de volta
+    if "papeis" in payload:
+        return "SuperRoot" in payload["papeis"]
+    # Fallback para tokens que não carregam papeis no payload
     return await _verificar_superroot_no_sgi(token)
 
 

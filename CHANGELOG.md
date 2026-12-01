@@ -8,6 +8,14 @@ Informe também migrações do banco e endpoints novos ou alterados.
 
 ## 2026-12-01
 
+### Corrigido
+- **Setup Agent — Autenticação via token SGI**: a validação de token SuperRoot chamava `GET /api/autenticacao/eu`, endpoint inexistente (retornava 404). Resultado: todas as requisições Angular ao Setup Agent retornavam 401, que o interceptor HTTP transformava em redirecionamento para o login. Corrigido para validar os `papeis` diretamente no payload do JWT (após verificação de assinatura), sem chamada de volta ao SGI. Fallback via API mantido para tokens antigos sem o campo `papeis`.
+  - Arquivo: `setup_agent/autenticacao.py`
+- **Setup Agent — Estilização das abas** (`/admin/setup`): botões das abas (Infraestrutura, Git, Nginx, Ambiente, Banco, Releases) apareciam sem estilo porque o template usava `class="abas-secundarias"/"aba-secundaria"` inexistentes. Corrigido para usar o padrão global `.abas > button[.ativa]`.
+  - Arquivo: `frontend/src/app/features/setup/setup-admin.component.ts`
+- **Setup Agent — Padding interno das seções** (`/admin/setup`): conteúdo não-tabela após a `barra-ferramentas` em várias abas (Nginx, Manutenção, Servidores parceiros, Banco, Releases) ficava sem recuo horizontal, colado na borda do painel. Corrigido adicionando `formulario-perfil` ou `padding: 0 24px 24px` nos wrappers de conteúdo.
+  - Arquivo: `frontend/src/app/features/setup/setup-admin.component.ts`
+
 ### Alterado
 - **Contratos — Competência de diferença de reajuste/repactuação**: fluxo simplificado para os tipos `diferenca_reajuste` e `diferenca_repactuacao`. As etapas de retenção, checklist, CADIN e consolidado são dispensadas; o caminho passa a ser `medição → nota fiscal → OB → concluída`. Avaliação já era dispensada nesses tipos.
   - Migration: avança para `ordem_bancaria` competências de diferença presas nas etapas dispensadas (`f1a2b3c4d5e6`)

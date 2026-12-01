@@ -48,10 +48,15 @@ interface Pipeline {
 }
 interface Backup { nome: string; tamanho_mb: number }
 interface StatusManutencao { em_manutencao: boolean; progresso: number; mensagem: string }
+interface EstadoManutencao { ativo: boolean; motivo: string }
+interface SincronizacaoBanco { id: number; parceiro_nome: string; estado: string; iniciada_em: string; concluida_em: string | null; iniciada_por: string }
+interface SincronizacaoDetalhe extends SincronizacaoBanco { log: string }
+interface Implantacao { id: number; release_id: number; modalidade: string; estado: string; iniciada_em: string; concluida_em: string | null }
+interface ImplantacaoDetalhe extends Implantacao { log_texto: string; logs: { etapa: string; mensagem: string; nivel: string; em: string }[] }
 interface ConfiguracaoSgi { campos: Record<string, string> }
 interface ServidorParceiro {
   id: number; nome: string; ip: string; usuario_ssh: string;
-  path_projeto: string; path_vault: string; modo: string;
+  path_projeto: string; path_vault: string; modo: string; ativo: boolean;
   estado_ssh: 'ok' | 'erro' | 'pendente' | 'desconhecido'; mensagem_ssh: string; verificado_em: string | null;
 }
 
@@ -81,9 +86,9 @@ const API = `${ambiente.urlApi}/setup`;
     }
 
     <!-- Abas -->
-    <div class="abas-secundarias">
+    <div class="abas">
       @for (a of abas; track a.id) {
-        <button type="button" class="aba-secundaria" [class.ativa]="abaAtiva() === a.id" (click)="trocarAba(a.id)">
+        <button type="button" [class.ativa]="abaAtiva() === a.id" (click)="trocarAba(a.id)">
           {{ a.rotulo }}
         </button>
       }
@@ -128,22 +133,39 @@ const API = `${ambiente.urlApi}/setup`;
       }
 
       <!-- Status de manutenção -->
-      @if (manutencao(); as m) {
-        <section class="painel-gestao" style="margin-top: 16px">
-          <div class="barra-ferramentas">
-            <div><h2>Modo de manutenção</h2></div>
+      <section class="painel-gestao" style="margin-top: 16px" aria-labelledby="titulo-manutencao">
+        <div class="barra-ferramentas">
+          <div><h2 id="titulo-manutencao">Modo de manutenção</h2>
+            <p>Ativa o lock file que faz o nginx servir a página de manutenção.</p>
           </div>
-          <p class="dica-formulario">
-            @if (m.em_manutencao) {
-              <span class="selo-status" data-chamado="cancelado">Em manutenção</span>
-              {{ m.mensagem }} — {{ m.progresso }}% concluído
+          <div style="display:flex; gap:8px">
+            @if (estadoManutencaoSetup()?.ativo) {
+              <button type="button" class="acao-primaria" (click)="desativarManutencao()">Desativar</button>
             } @else {
-              <span class="selo-status" data-chamado="resolvido">Sistema operacional</span>
-              Nenhuma manutenção em andamento.
+              <button type="button" class="acao-terciaria acao-perigo" (click)="ativarManutencao()">Ativar manual</button>
             }
-          </p>
-        </section>
-      }
+            <button type="button" class="acao-terciaria" (click)="carregarEstadoManutencao()">↻</button>
+          </div>
+        </div>
+        <div class="formulario-perfil">
+          @if (estadoManutencaoSetup(); as m) {
+            <p class="dica-formulario" style="margin-top: 0">
+              @if (m.ativo) {
+                <span class="selo-status" data-chamado="cancelado">Em manutenção</span>
+                Motivo: {{ m.motivo || 'ativado manualmente' }}
+              } @else {
+                <span class="selo-status" data-chamado="resolvido">Sistema operacional</span>
+                Nenhuma manutenção ativa.
+              }
+            </p>
+          }
+          @if (manutencao(); as m) {
+            @if (m.em_manutencao) {
+              <p style="font-size:.82rem; color:var(--spi-texto-secundario); margin: 0">{{ m.mensagem }} — {{ m.progresso }}%</p>
+            }
+          }
+        </div>
+      </section>
     }
 
     <!-- ABA: GIT -->
@@ -291,17 +313,19 @@ const API = `${ambiente.urlApi}/setup`;
             <p>Validar a configuração atual ou recarregar o nginx sem interrupção do serviço.</p>
           </div>
         </div>
-        <div style="display: flex; gap: 10px; flex-wrap: wrap">
-          <button type="button" class="acao-secundaria" [class.carregando]="acaoEmAndamento() === 'nginx:validar'" (click)="validarNginx()">
-            Validar (nginx -t)
-          </button>
-          <button type="button" class="acao-primaria" [class.carregando]="acaoEmAndamento() === 'nginx:recarregar'" (click)="recarregarNginx()">
-            Recarregar
-          </button>
+        <div class="formulario-perfil">
+          <div style="display: flex; gap: 10px; flex-wrap: wrap">
+            <button type="button" class="acao-secundaria" [class.carregando]="acaoEmAndamento() === 'nginx:validar'" (click)="validarNginx()">
+              Validar (nginx -t)
+            </button>
+            <button type="button" class="acao-primaria" [class.carregando]="acaoEmAndamento() === 'nginx:recarregar'" (click)="recarregarNginx()">
+              Recarregar
+            </button>
+          </div>
+          @if (resultadoNginx()) {
+            <pre class="texto-codigo" style="margin-top: 14px; white-space: pre-wrap; padding: 12px; background: var(--fundo-codigo, #1a1a2e); border-radius: 6px; font-size: 0.85rem">{{ resultadoNginx() }}</pre>
+          }
         </div>
-        @if (resultadoNginx()) {
-          <pre class="texto-codigo" style="margin-top: 14px; white-space: pre-wrap; padding: 12px; background: var(--fundo-codigo, #1a1a2e); border-radius: 6px; font-size: 0.85rem">{{ resultadoNginx() }}</pre>
-        }
       </section>
     }
 
@@ -355,7 +379,7 @@ const API = `${ambiente.urlApi}/setup`;
 
           <!-- Formulário de novo servidor -->
           @if (mostrarFormServidor()) {
-            <div class="formulario-secao" style="margin-bottom: 14px; padding: 14px; background: var(--fundo-painel, #f5f5f5); border-radius: 8px; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr))">
+            <div class="formulario-secao" style="margin: 0 24px 14px; padding: 14px; background: var(--fundo-painel, #f5f5f5); border-radius: 8px; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr))">
               <div><label class="rotulo-formulario">Nome *</label>
                 <input type="text" class="campo-texto" [(ngModel)]="novoServidorForm.nome" placeholder="ex.: Homologação"></div>
               <div><label class="rotulo-formulario">IP ou hostname *</label>
@@ -403,7 +427,7 @@ const API = `${ambiente.urlApi}/setup`;
                 </table>
               </div>
             } @else {
-              <p class="dica-formulario">Nenhum servidor parceiro registrado. Registre a homologação aqui para habilitar o Release Engine.</p>
+              <p class="dica-formulario" style="padding: 0 24px; margin-top: 0">Nenhum servidor parceiro registrado. Registre a homologação aqui para habilitar o Release Engine.</p>
             }
           } @else {
             <app-esqueleto [linhas]="2" />
@@ -439,12 +463,64 @@ const API = `${ambiente.urlApi}/setup`;
               </table>
             </div>
           } @else {
-            <p class="dica-formulario">Nenhum backup disponível ainda. Os backups são gerados automaticamente antes de cada implantação.</p>
+            <p class="dica-formulario" style="padding: 0 24px; margin-top: 0">Nenhum backup disponível ainda. Os backups são gerados automaticamente antes de cada implantação.</p>
           }
         } @else {
           <app-esqueleto [linhas]="3" />
         }
       </section>
+
+      <!-- Sincronização DB (somente homologação) -->
+      @if (eHomologacao()) {
+        <section class="painel-gestao" style="margin-top:16px" aria-labelledby="titulo-sync">
+          <div class="barra-ferramentas">
+            <div>
+              <h2 id="titulo-sync">Sincronizar com produção</h2>
+              <p>Sobrescreve o banco desta homologação com um dump de produção.</p>
+            </div>
+            <div style="display:flex; gap:8px">
+              <button type="button" class="acao-terciaria acao-perigo" (click)="iniciarSync()">⬇ Sincronizar agora</button>
+              <button type="button" class="acao-terciaria" (click)="carregarSyncInfo()">↻</button>
+            </div>
+          </div>
+
+          <!-- Log da sync em andamento -->
+          @if (syncAtiva(); as sa) {
+            <div style="margin-bottom:12px; padding:10px 12px; background:var(--fundo-painel,#f5f5f5); border-radius:6px">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px">
+                <strong style="font-size:.875rem">Sincronização #{{ sa.id }} — {{ sa.parceiro_nome }}</strong>
+                <span class="selo-status" [attr.data-chamado]="sa.estado === 'concluida' ? 'resolvido' : sa.estado === 'falhou' ? 'cancelado' : 'em-andamento'">
+                  {{ sa.estado }}
+                </span>
+              </div>
+              <pre style="font-size:.72rem; max-height:220px; overflow-y:auto; background:var(--spi-fundo-codigo,#1e1e1e); color:var(--spi-texto-codigo,#d4d4d4); padding:8px; border-radius:4px; margin:0; white-space:pre-wrap">{{ sa.log }}</pre>
+            </div>
+          }
+
+          <!-- Histórico -->
+          @if (sincronizacoes(); as lista) {
+            @if (lista.length) {
+              <div class="tabela-gestao-envoltorio" style="margin-top:8px">
+                <table class="tabela-gestao">
+                  <thead><tr><th>#</th><th>Parceiro</th><th>Estado</th><th>Iniciada em</th></tr></thead>
+                  <tbody>
+                    @for (sc of lista; track sc.id) {
+                      <tr (click)="_iniciarPollingSync(sc.id)" style="cursor:pointer">
+                        <td>{{ sc.id }}</td>
+                        <td>{{ sc.parceiro_nome }}</td>
+                        <td><span class="selo-status" [attr.data-chamado]="sc.estado === 'concluida' ? 'resolvido' : sc.estado === 'falhou' ? 'cancelado' : 'em-andamento'">{{ sc.estado }}</span></td>
+                        <td>{{ sc.iniciada_em | date:'dd/MM HH:mm' }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <p class="dica-formulario" style="margin-top:8px">Nenhuma sincronização realizada ainda.</p>
+            }
+          }
+        </section>
+      }
     }
 
     <!-- ABA: RELEASES -->
@@ -474,26 +550,28 @@ const API = `${ambiente.urlApi}/setup`;
 
           @if (releases(); as lista) {
             @if (lista.length) {
-              <ul style="list-style:none; margin:0; padding:0; display:grid; gap:4px">
-                @for (r of lista; track r.id) {
-                  <li>
-                    <button type="button"
-                      style="width:100%; text-align:left; padding:8px 10px; border-radius:6px; border:1px solid var(--spi-borda,#e0e0e0); background:var(--spi-fundo-hover,transparent); cursor:pointer"
-                      [style.border-color]="releaseAtiva()?.id === r.id ? 'var(--spi-primaria,#2563eb)' : ''"
-                      (click)="abrirRelease(r.id)">
-                      <div style="font-size:.85rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">{{ r.titulo }}</div>
-                      <div style="margin-top:2px">
-                        <span class="selo-status" [attr.data-chamado]="estadoBadge(r.estado)" style="font-size:.7rem">{{ r.estado }}</span>
-                        @if (r.revisao_atual > 0) {
-                          <span style="font-size:.7rem; color:var(--spi-texto-secundario,#666); margin-left:6px">rev.{{ r.revisao_atual }}</span>
-                        }
-                      </div>
-                    </button>
-                  </li>
-                }
-              </ul>
+              <div style="padding: 8px 12px 12px">
+                <ul style="list-style:none; margin:0; padding:0; display:grid; gap:4px">
+                  @for (r of lista; track r.id) {
+                    <li>
+                      <button type="button"
+                        style="width:100%; text-align:left; padding:8px 10px; border-radius:6px; border:1px solid var(--spi-borda,#e0e0e0); background:var(--spi-fundo-hover,transparent); cursor:pointer"
+                        [style.border-color]="releaseAtiva()?.id === r.id ? 'var(--spi-primaria,#2563eb)' : ''"
+                        (click)="abrirRelease(r.id)">
+                        <div style="font-size:.85rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">{{ r.titulo }}</div>
+                        <div style="margin-top:2px">
+                          <span class="selo-status" [attr.data-chamado]="estadoBadge(r.estado)" style="font-size:.7rem">{{ r.estado }}</span>
+                          @if (r.revisao_atual > 0) {
+                            <span style="font-size:.7rem; color:var(--spi-texto-secundario,#666); margin-left:6px">rev.{{ r.revisao_atual }}</span>
+                          }
+                        </div>
+                      </button>
+                    </li>
+                  }
+                </ul>
+              </div>
             } @else {
-              <p class="dica-formulario">Nenhuma release. Clique em "+ Nova" para começar.</p>
+              <p class="dica-formulario" style="padding: 16px 24px 24px; margin: 0">Nenhuma release. Clique em "+ Nova" para começar.</p>
             }
           } @else {
             <app-esqueleto [linhas]="3" />
@@ -525,6 +603,7 @@ const API = `${ambiente.urlApi}/setup`;
                 </div>
               </div>
 
+              <div style="padding: 0 24px 24px">
               @if (rel.descricao_objetivo) {
                 <p style="font-size:.875rem; margin:0 0 12px">{{ rel.descricao_objetivo }}</p>
               }
@@ -649,6 +728,36 @@ const API = `${ambiente.urlApi}/setup`;
                 </div>
               }
 
+              <!-- Deploy (somente release autorizada) -->
+              @if (rel.estado === 'autorizada') {
+                <div style="margin-bottom:12px; padding:12px; border:1px solid var(--spi-sucesso,#22c55e); border-radius:8px; background:var(--spi-sucesso-suave,#f0fdf4)">
+                  <strong style="font-size:.875rem; color:var(--spi-sucesso,#16a34a)">✅ Release autorizada — pronta para implantar</strong>
+                  <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap; align-items:center">
+                    <select class="campo-texto" style="width:auto" [ngModel]="modalidadeDeploy()" (ngModelChange)="modalidadeDeploy.set($event)">
+                      <option value="local">Local (pacote em staging/)</option>
+                      <option value="push_ssh">Push SSH (para parceiro)</option>
+                    </select>
+                    <button type="button" class="acao-primaria" (click)="implantar(rel.id)">🚀 Implantar</button>
+                  </div>
+                </div>
+              }
+
+              <!-- Log de implantação ativa (polling 2s) -->
+              @if (implantacaoAtiva(); as imp) {
+                @if (imp.release_id === rel.id) {
+                  <div style="margin-bottom:12px; padding:10px 12px; background:var(--fundo-painel,#f5f5f5); border-radius:6px">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px">
+                      <strong style="font-size:.875rem">Release Engine</strong>
+                      <span class="selo-status" [attr.data-chamado]="imp.estado === 'concluida' ? 'resolvido' : imp.estado === 'falhou' ? 'cancelado' : imp.estado === 'revertida' ? 'alerta' : 'em-andamento'">
+                        {{ imp.estado }}
+                      </span>
+                    </div>
+                    <pre style="font-size:.72rem; max-height:220px; overflow-y:auto; background:var(--spi-fundo-codigo,#1e1e1e); color:var(--spi-texto-codigo,#d4d4d4); padding:8px; border-radius:4px; margin:0; white-space:pre-wrap">{{ imp.log_texto }}</pre>
+                  </div>
+                }
+              }
+
+              </div><!-- /padding wrapper -->
             </section>
           } @else {
             <div class="painel-gestao" style="display:flex; align-items:center; justify-content:center; min-height:200px; color:var(--spi-texto-secundario)">
@@ -699,6 +808,14 @@ export class SetupAdminComponent implements OnInit {
   mostrarFormManifestacao = signal(false);
   manifestacaoForm = { usuario_id: '', decisao: 'aprovado', justificativa: '' };
   carregandoReleases = signal(false);
+  eHomologacao = signal<boolean>(false);
+  sincronizacoes = signal<SincronizacaoBanco[] | null>(null);
+  syncAtiva = signal<SincronizacaoDetalhe | null>(null);
+  _syncTimer: ReturnType<typeof setInterval> | null = null;
+  implantacaoAtiva = signal<ImplantacaoDetalhe | null>(null);
+  _deployTimer: ReturnType<typeof setInterval> | null = null;
+  modalidadeDeploy = signal<string>('local');
+  estadoManutencaoSetup = signal<EstadoManutencao | null>(null);
   mostrarFormServidor = signal(false);
   // Formulário de novo servidor parceiro (objeto mutável, não signal)
   novoServidorForm: Partial<ServidorParceiro> & { modo: string } = { modo: 'homologacao' };
@@ -720,13 +837,14 @@ export class SetupAdminComponent implements OnInit {
   ngOnInit() {
     this.carregarServicos();
     this.carregarManutencao();
+    this.carregarEstadoManutencao();
   }
 
   trocarAba(aba: Aba) {
     this.abaAtiva.set(aba);
     // Carrega dados da aba na primeira visita
     if (aba === 'git' && !this.git()) this.carregarGit();
-    if (aba === 'banco' && !this.backups()) this.carregarBanco();
+    if (aba === 'banco') { if (!this.backups()) this.carregarBanco(); this.carregarSyncInfo(); }
     if (aba === 'ambiente' && !this.configSgi()) this.carregarAmbiente();
     if (aba === 'releases' && !this.releases()) this.carregarReleases();
   }
@@ -970,6 +1088,123 @@ export class SetupAdminComponent implements OnInit {
       obsoleta: 'cancelado', implantada: 'resolvido', agendada: 'info',
     };
     return mapa[estado] ?? 'em-andamento';
+  }
+
+  // ---- Banco / Sync ----
+
+  carregarSyncInfo() {
+    this.http.get<{ homologacao: boolean }>(`${API}/banco/ambiente`).subscribe({
+      next: (d) => this.eHomologacao.set(d.homologacao),
+    });
+    this.http.get<{ sincronizacoes: SincronizacaoBanco[] }>(`${API}/banco/sincronizacoes`).subscribe({
+      next: (d) => this.sincronizacoes.set(d.sincronizacoes),
+    });
+  }
+
+  async iniciarSync() {
+    // Pega o primeiro parceiro de produção (lista de servidores já carregada pela aba Ambiente)
+    const parceiros = this.servidores() ?? [];
+    const prod = parceiros.find((p) => p.modo === 'producao' && p.ativo);
+    if (!prod) {
+      this.dialogos.mostrarErro(null, 'Nenhum servidor de produção cadastrado na aba Ambiente.');
+      return;
+    }
+    const ok = await this.dialogos.confirmar({
+      titulo: `Sincronizar banco com ${prod.nome}?`,
+      mensagem:
+        `O banco do HOMOLOG será SOBRESCRITO com os dados de PRODUÇÃO (${prod.ip}).\n` +
+        `Todos os usuários serão desconectados. O SGI será reiniciado ao final.\n\n` +
+        `O setup.db (releases, aprovações) NÃO é afetado.`,
+      rotuloConfirmar: 'Sobrescrever homolog', perigo: true,
+    });
+    if (!ok) return;
+    this.http.post<{ sync_id: number }>(
+      `${API}/banco/sincronizar`,
+      { parceiro_id: prod.id, confirmado: true }
+    ).subscribe({
+      next: (d) => { this._iniciarPollingSync(d.sync_id); this.carregarSyncInfo(); },
+      error: (err) => this.dialogos.mostrarErro(err, 'Falha ao iniciar sincronização'),
+    });
+  }
+
+  _iniciarPollingSync(syncId: number) {
+    this._pararPollingSync();
+    const buscar = () => {
+      this.http.get<SincronizacaoDetalhe>(`${API}/banco/sincronizacoes/${syncId}`).subscribe({
+        next: (d) => {
+          this.syncAtiva.set(d);
+          if (d.estado !== 'em_andamento') { this._pararPollingSync(); this.carregarSyncInfo(); }
+        },
+      });
+    };
+    buscar();
+    this._syncTimer = setInterval(buscar, 2000);
+  }
+
+  _pararPollingSync() {
+    if (this._syncTimer !== null) { clearInterval(this._syncTimer); this._syncTimer = null; }
+  }
+
+  // ---- Deploy ----
+
+  carregarEstadoManutencao() {
+    this.http.get<EstadoManutencao>(`${API}/deploy/manutencao`).subscribe({
+      next: (d) => this.estadoManutencaoSetup.set(d),
+    });
+  }
+
+  async ativarManutencao() {
+    const ok = await this.dialogos.confirmar({
+      titulo: 'Ativar modo de manutenção?',
+      mensagem: 'O sistema ficará inacessível para os usuários até ser desativado.',
+      rotuloConfirmar: 'Ativar', perigo: true,
+    });
+    if (!ok) return;
+    this.http.post(`${API}/deploy/manutencao/ativar`, {}).subscribe({
+      next: () => this.carregarEstadoManutencao(),
+      error: (err) => this.dialogos.mostrarErro(err, 'Falha'),
+    });
+  }
+
+  desativarManutencao() {
+    this.http.post(`${API}/deploy/manutencao/desativar`, {}).subscribe({
+      next: () => this.carregarEstadoManutencao(),
+      error: (err) => this.dialogos.mostrarErro(err, 'Falha'),
+    });
+  }
+
+  async implantar(releaseId: number) {
+    const ok = await this.dialogos.confirmar({
+      titulo: 'Implantar release?',
+      mensagem: `O sistema entrará em modo de manutenção. Modalidade: ${this.modalidadeDeploy()}.\nO rollback é automático em caso de falha.`,
+      rotuloConfirmar: 'Implantar',
+    });
+    if (!ok) return;
+    this.http.post<{ implantacao_id: number }>(
+      `${API}/deploy/${releaseId}`,
+      { modalidade: this.modalidadeDeploy(), acionado_por: 'admin' }
+    ).subscribe({
+      next: (d) => { this._iniciarPollingDeploy(d.implantacao_id); this.abrirRelease(releaseId); },
+      error: (err) => this.dialogos.mostrarErro(err, 'Falha ao iniciar deploy'),
+    });
+  }
+
+  _iniciarPollingDeploy(implantacaoId: number) {
+    this._pararPollingDeploy();
+    const buscar = () => {
+      this.http.get<ImplantacaoDetalhe>(`${API}/deploy/implantacoes/${implantacaoId}`).subscribe({
+        next: (d) => {
+          this.implantacaoAtiva.set(d);
+          if (!['em_andamento', 'iniciada'].includes(d.estado)) this._pararPollingDeploy();
+        },
+      });
+    };
+    buscar();
+    this._deployTimer = setInterval(buscar, 2000);
+  }
+
+  _pararPollingDeploy() {
+    if (this._deployTimer !== null) { clearInterval(this._deployTimer); this._deployTimer = null; }
   }
 
   findManifestacao(revisao: RevisaoRelease, usuarioId: string) {

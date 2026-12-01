@@ -147,7 +147,7 @@ SUDOERS
   # Sudoers de restart permanente (também necessário pelo wizard)
   SYSTEMCTL_PATH="$(command -v systemctl)"
   cat > /etc/sudoers.d/sgi-setup-agent <<SUDOERS2
-$USUARIO ALL=(root) NOPASSWD: $SYSTEMCTL_PATH start sgi-spi-api, $SYSTEMCTL_PATH stop sgi-spi-api, $SYSTEMCTL_PATH restart sgi-spi-api, $SYSTEMCTL_PATH status sgi-spi-api, $SYSTEMCTL_PATH start sgi-spi-atualizar, $SYSTEMCTL_PATH stop sgi-spi-atualizar, $SYSTEMCTL_PATH restart sgi-spi-atualizar, $SYSTEMCTL_PATH status sgi-spi-atualizar, $SYSTEMCTL_PATH start nginx, $SYSTEMCTL_PATH stop nginx, $SYSTEMCTL_PATH restart nginx, $SYSTEMCTL_PATH reload nginx, $SYSTEMCTL_PATH status nginx, /usr/sbin/nginx -t
+$USUARIO ALL=(root) NOPASSWD: $SYSTEMCTL_PATH start sgi-spi-api, $SYSTEMCTL_PATH stop sgi-spi-api, $SYSTEMCTL_PATH restart sgi-spi-api, $SYSTEMCTL_PATH status sgi-spi-api, $SYSTEMCTL_PATH start sgi-spi-atualizar, $SYSTEMCTL_PATH stop sgi-spi-atualizar, $SYSTEMCTL_PATH restart sgi-spi-atualizar, $SYSTEMCTL_PATH status sgi-spi-atualizar, $SYSTEMCTL_PATH start sgi-spi-atualizar.timer, $SYSTEMCTL_PATH stop sgi-spi-atualizar.timer, $SYSTEMCTL_PATH restart sgi-spi-atualizar.timer, $SYSTEMCTL_PATH start nginx, $SYSTEMCTL_PATH stop nginx, $SYSTEMCTL_PATH restart nginx, $SYSTEMCTL_PATH reload nginx, $SYSTEMCTL_PATH status nginx, /usr/sbin/nginx -t, /usr/bin/nginx -s reload
 SUDOERS2
   chmod 440 /etc/sudoers.d/sgi-setup-agent
   visudo -cf /etc/sudoers.d/sgi-setup-agent >/dev/null

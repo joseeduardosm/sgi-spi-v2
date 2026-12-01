@@ -91,3 +91,10 @@ def status_git():
     """Status git dos repositórios /projeto e /vault."""
     resultado = executar(Operacao.STATUS_GIT)
     return resultado.dados
+
+
+@roteador.get("/backups")
+def listar_backups():
+    """Lista backups de banco disponíveis em dados/setup/backups/."""
+    resultado = executar(Operacao.LISTAR_BACKUPS)
+    return {"dados": resultado.dados or []}

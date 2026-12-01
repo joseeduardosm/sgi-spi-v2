@@ -252,6 +252,14 @@ export const rotas: Routes = [
         loadComponent: () => import('./features/administracao/backup/backup-geral.component').then((m) => m.BackupGeralComponent),
       },
       {
+        // Setup Agent: infraestrutura, serviços, banco e CI/CD. Só o SuperRoot
+        path: 'admin/setup',
+        title: 'Setup Agent | SGI SPI',
+        canActivate: [guardaPapel],
+        data: { papeis: ['SuperRoot'] },
+        loadComponent: () => import('./features/setup/setup-admin.component').then((m) => m.SetupAdminComponent),
+      },
+      {
         // Versões do sistema: homologação atualiza pelo GitHub e aprova; produção instala versões aprovadas. Só o SuperRoot
         path: 'admin/versoes',
         title: 'Versões do sistema | SGI SPI',

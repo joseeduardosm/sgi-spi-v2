@@ -92,6 +92,7 @@ export const NAVEGACAO: SecaoNavegacao[] = [
       { id: 'bookstack', rotulo: 'Integração BookStack', icone: 'arquivo', rota: '/admin/bookstack' },
       { id: 'backup', rotulo: 'Backup geral', icone: 'banco-dados', rota: '/admin/backup' },
       { id: 'versoes', rotulo: 'Versões do sistema', icone: 'recarregar', rota: '/admin/versoes' },
+      { id: 'setup', rotulo: 'Setup Agent', icone: 'engrenagem', rota: '/admin/setup' },
       // Notificações do sistema (e-mail de changelog): só a conta root
       { id: 'notificacoes-sistema', rotulo: 'Notificações do sistema', icone: 'megafone', rota: '/admin/notificacoes-sistema', somenteRoot: true },
     ],

@@ -64,16 +64,19 @@ _lock_execucao = threading.Lock()
 
 def _run(cmd: list[str], *, cwd: str | None = None, env: dict | None = None) -> tuple[int, str]:
     """Executa um comando, retorna (código, saída combinada). Nunca usa shell=True."""
-    resultado = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        cwd=cwd,
-        env=env,
-        timeout=600,  # 10 min máximo por comando
-    )
-    saida = (resultado.stdout + resultado.stderr).strip()
-    return resultado.returncode, saida
+    try:
+        resultado = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            cwd=cwd,
+            env=env,
+            timeout=600,  # 10 min máximo por comando
+        )
+        saida = (resultado.stdout + resultado.stderr).strip()
+        return resultado.returncode, saida
+    except FileNotFoundError:
+        return 1, f"comando não encontrado: {cmd[0]}"
 
 
 def _atualizar_log(db: Session, numero: int, linha: str):

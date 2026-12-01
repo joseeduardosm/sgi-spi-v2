@@ -126,9 +126,21 @@ if (( WIZARD )); then
   apt-get update -q
   apt-get install -y -q python3 python3-venv python3-pip
 
+  # pydantic-core (dependência do Setup Agent) exige Python ≤ 3.13.
+  # Se o python3 padrão for 3.14+, instala e usa o 3.12.
+  PY_CMD=python3
+  PY_VER=$(python3 -c "import sys; print(sys.version_info[:2])" 2>/dev/null)
+  if python3 -c "import sys; sys.exit(0 if sys.version_info < (3,14) else 1)" 2>/dev/null; then
+    : # versão ok
+  else
+    echo "==> Python $(python3 --version) não suportado por pydantic-core; instalando python3.12..."
+    apt-get install -y -q python3.12 python3.12-venv
+    PY_CMD=python3.12
+  fi
+
   # Setup Agent: instala dependências no venv do backend (cria se necessário)
   VENV="$PROJETO/backend/.venv"
-  [[ -d "$VENV" ]] || como_usuario python3 -m venv "$VENV"
+  [[ -d "$VENV" ]] || como_usuario "$PY_CMD" -m venv "$VENV"
   como_usuario "$VENV/bin/pip" install -q --upgrade pip
   como_usuario "$VENV/bin/pip" install -q -r "$PROJETO/setup_agent/requirements.txt"
 
@@ -220,7 +232,13 @@ timedatectl set-timezone America/Sao_Paulo 2>/dev/null || true
 # 2. Ambiente Python (antes do .env: o hash da senha do admin usa o bcrypt do projeto)
 # ---------------------------------------------------------------------------------------------
 echo "==> Ambiente Python do backend"
-[[ -d "$PROJETO/backend/.venv" ]] || como_usuario python3 -m venv "$PROJETO/backend/.venv"
+# pydantic-core exige Python ≤ 3.13; se o padrão for 3.14+ usa python3.12
+_PY=python3
+if ! python3 -c "import sys; sys.exit(0 if sys.version_info < (3,14) else 1)" 2>/dev/null; then
+  apt-get install -y -q python3.12 python3.12-venv
+  _PY=python3.12
+fi
+[[ -d "$PROJETO/backend/.venv" ]] || como_usuario "$_PY" -m venv "$PROJETO/backend/.venv"
 como_usuario "$PROJETO/backend/.venv/bin/pip" install -q --upgrade pip
 como_usuario "$PROJETO/backend/.venv/bin/pip" install -q -r "$PROJETO/backend/requirements-dev.txt"
 

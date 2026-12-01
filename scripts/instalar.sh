@@ -134,6 +134,12 @@ if (( WIZARD )); then
     : # versão ok
   else
     echo "==> Python $(python3 --version) não suportado por pydantic-core; instalando python3.12..."
+    # python3.12 pode não estar nos repos padrão de Ubuntu ≥ 25 — usa PPA deadsnakes
+    if ! apt-cache show python3.12 &>/dev/null; then
+      apt-get install -y -q software-properties-common
+      add-apt-repository -y ppa:deadsnakes/ppa
+      apt-get update -q
+    fi
     apt-get install -y -q python3.12 python3.12-venv
     PY_CMD=python3.12
   fi
@@ -235,6 +241,11 @@ echo "==> Ambiente Python do backend"
 # pydantic-core exige Python ≤ 3.13; se o padrão for 3.14+ usa python3.12
 _PY=python3
 if ! python3 -c "import sys; sys.exit(0 if sys.version_info < (3,14) else 1)" 2>/dev/null; then
+  if ! apt-cache show python3.12 &>/dev/null; then
+    apt-get install -y -q software-properties-common
+    add-apt-repository -y ppa:deadsnakes/ppa
+    apt-get update -q
+  fi
   apt-get install -y -q python3.12 python3.12-venv
   _PY=python3.12
 fi

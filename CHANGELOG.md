@@ -9,6 +9,10 @@ Informe também migrações do banco e endpoints novos ou alterados.
 ## 2026-12-01
 
 ### Corrigido
+- **`scripts/instalar.sh` — Compatibilidade com Python 3.14 (Ubuntu 26.04+)**: a instalação completa tentava instalar `python3.12` via PPA deadsnakes, indisponível no Ubuntu 25+/26+, abortando com `set -euo pipefail`. Removida a dependência de python3.12; o flag `PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1` cobre a compilação em qualquer versão. Versões modernas de pydantic (≥ 2.14) e sqlalchemy (≥ 2.1) já distribuem wheels nativos para Python 3.14, sem compilação alguma.
+  - Arquivos: `scripts/instalar.sh`, `setup_agent/requirements.txt`
+- **`scripts/instalar.sh` — Bug no sudoers do wizard**: `command -v psql` retornava vazio num servidor novo (psql ainda não instalado), gerando entrada inválida no sudoers e abortando o `visudo`. Corrigido para usar `/usr/bin/psql` como fallback.
+  - Arquivo: `scripts/instalar.sh`
 - **Setup Agent — Autenticação via token SGI**: a validação de token SuperRoot chamava `GET /api/autenticacao/eu`, endpoint inexistente (retornava 404). Resultado: todas as requisições Angular ao Setup Agent retornavam 401, que o interceptor HTTP transformava em redirecionamento para o login. Corrigido para validar os `papeis` diretamente no payload do JWT (após verificação de assinatura), sem chamada de volta ao SGI. Fallback via API mantido para tokens antigos sem o campo `papeis`.
   - Arquivo: `setup_agent/autenticacao.py`
 - **Setup Agent — Estilização das abas** (`/admin/setup`): botões das abas (Infraestrutura, Git, Nginx, Ambiente, Banco, Releases) apareciam sem estilo porque o template usava `class="abas-secundarias"/"aba-secundaria"` inexistentes. Corrigido para usar o padrão global `.abas > button[.ativa]`.

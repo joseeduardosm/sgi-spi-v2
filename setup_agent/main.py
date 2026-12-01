@@ -38,6 +38,7 @@ from fastapi.staticfiles import StaticFiles
 from setup_agent.banco import inicializar_banco
 from setup_agent.routes import ambiente as rota_ambiente
 from setup_agent.routes import autenticacao as rota_auth
+from setup_agent.routes import git as rota_git
 from setup_agent.routes import infraestrutura as rota_infra
 from setup_agent.routes import manutencao as rota_manutencao
 from setup_agent.routes import wizard as rota_wizard
@@ -107,6 +108,7 @@ app.include_router(rota_wizard.roteador)           # /wizard/* (sem auth enquant
 app.include_router(rota_auth.roteador)             # /auth/login, /auth/sgi, /auth/eu
 app.include_router(rota_infra.roteador)            # /infra/* (autenticado)
 app.include_router(rota_ambiente.roteador)         # /ambiente/* (autenticado)
+app.include_router(rota_git.roteador)              # /git/* (autenticado)
 
 # Serve a interface de recuperação HTML como arquivos estáticos
 # /ui/* → setup_agent/ui/*

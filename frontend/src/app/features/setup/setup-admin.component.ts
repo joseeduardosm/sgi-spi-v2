@@ -16,6 +16,18 @@ import { DialogosService } from '../../shared/servicos/dialogos.service';
 type EstadoServico = 'active' | 'inactive' | 'failed' | string;
 interface StatusServicos { servicos: Record<string, EstadoServico> }
 interface StatusGit { projeto: { commit: string; modificacoes: string }; vault: { commit: string; modificacoes: string } }
+interface CommitInfo { hash: string; hash_curto: string; data: string; autor: string; mensagem: string }
+interface ArquivoGit { operacao: string; arquivo: string }
+interface StatusGitRico {
+  projeto: { branch: string; commit: string; commit_curto: string; ahead: number; behind: number; n_modificacoes: number; status_texto: string; ultimo_deploy_commit: string | null };
+  vault:   { branch: string; commit: string; commit_curto: string; ahead: number; behind: number; n_modificacoes: number; status_texto: string; ultimo_deploy_commit: string | null };
+  migracoes_novas: number;
+}
+interface ComparacaoGit {
+  ok: boolean; mensagem: string;
+  commit_local: string; commit_parceiro: string; em_comum: boolean;
+  commits_a_frente: CommitInfo[]; arquivos_modificados: ArquivoGit[]; migracoes_novas: string[];
+}
 interface Backup { nome: string; tamanho_mb: number }
 interface StatusManutencao { em_manutencao: boolean; progresso: number; mensagem: string }
 interface ConfiguracaoSgi { campos: Record<string, string> }
@@ -118,32 +130,139 @@ const API = `${ambiente.urlApi}/setup`;
 
     <!-- ABA: GIT -->
     @if (abaAtiva() === 'git') {
-      <section class="painel-gestao" aria-labelledby="titulo-git">
-        <div class="barra-ferramentas">
-          <div><h2 id="titulo-git">Repositórios Git</h2>
-            <p>Estado dos repositórios <span class="texto-codigo">/projeto</span> e <span class="texto-codigo">/vault</span>.</p>
+      @if (statusGitRico(); as sg) {
+        <!-- Banner de migrações pendentes -->
+        @if (sg.migracoes_novas > 0) {
+          <div role="alert" style="margin-bottom:12px; padding:10px 14px; border-radius:var(--spi-raio-m,6px); background:var(--spi-alerta-suave,#fff7e0); border:1px solid var(--spi-alerta,#f5a623); font-size:.875rem">
+            <strong>⚠ {{ sg.migracoes_novas }} migração(ões) nova(s)</strong> detectada(s) desde o último deploy.
+            Execute <span class="texto-codigo">alembic upgrade head</span> no servidor de destino.
           </div>
+        }
+
+        <!-- Cards dos repositórios -->
+        <div style="display:grid; gap:16px; grid-template-columns: repeat(auto-fill, minmax(400px,1fr)); margin-bottom:16px">
+          @for (info of gitRepos(sg); track info.nome) {
+            <section class="painel-gestao" aria-labelledby="titulo-git-{{ info.nome }}" style="margin-bottom:0">
+              <div class="barra-ferramentas">
+                <div>
+                  <h2 id="titulo-git-{{ info.nome }}" style="font-size:1rem">
+                    <span class="texto-codigo">{{ info.nome }}</span>
+                    <span class="selo-status" style="margin-left:6px" [attr.data-chamado]="info.n_modificacoes > 0 ? 'alerta' : 'resolvido'">
+                      {{ info.branch }}
+                    </span>
+                    @if (info.ahead > 0) {
+                      <span class="dica-formulario" style="font-size:.75rem; margin-left:4px">↑{{ info.ahead }} ahead</span>
+                    }
+                    @if (info.behind > 0) {
+                      <span class="dica-formulario" style="font-size:.75rem; margin-left:4px; color:var(--cor-erro)">↓{{ info.behind }} behind</span>
+                    }
+                  </h2>
+                  <p style="margin:0; font-size:.82rem">
+                    HEAD: <span class="texto-codigo">{{ info.commit_curto }}</span>
+                    @if (info.ultimo_deploy_commit) {
+                      · deploy: <span class="texto-codigo">{{ info.ultimo_deploy_commit.slice(0,8) }}</span>
+                    } @else {
+                      · <em>sem deploy registrado</em>
+                    }
+                  </p>
+                </div>
+                <button type="button" class="acao-terciaria"
+                  [class.carregando]="acaoEmAndamento() === 'git:marcar:' + info.repo"
+                  (click)="marcarDeploy(info.repo)">Marcar deploy</button>
+              </div>
+
+              <!-- Commits recentes -->
+              @if (logGit()[info.repo].length) {
+                <div class="tabela-gestao-envoltorio" style="max-height:220px; overflow-y:auto">
+                  <table class="tabela-gestao" style="font-size:.8rem">
+                    <thead><tr><th>Hash</th><th>Data</th><th>Mensagem</th></tr></thead>
+                    <tbody>
+                      @for (c of logGit()[info.repo]; track c.hash) {
+                        <tr>
+                          <td><span class="texto-codigo">{{ c.hash_curto }}</span></td>
+                          <td style="white-space:nowrap">{{ c.data | date:'dd/MM HH:mm' }}</td>
+                          <td>{{ c.mensagem }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              } @else {
+                <p class="dica-formulario">Carregando commits…</p>
+              }
+            </section>
+          }
+        </div>
+
+        <!-- Comparação com parceiro -->
+        @if (servidores() && servidores()!.length) {
+          <section class="painel-gestao" aria-labelledby="titulo-comparar">
+            <div class="barra-ferramentas">
+              <div><h2 id="titulo-comparar">Comparar com parceiro</h2>
+                <p>Commits exclusivos do local que o parceiro ainda não tem.</p>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap">
+                @for (s of servidores()!; track s.id) {
+                  <button type="button" class="acao-secundaria"
+                    [class.carregando]="acaoEmAndamento() === 'git:comparar' && parceiroSelecionado() === s.id"
+                    (click)="compararComParceiro(s.id)">
+                    {{ s.nome }} ({{ s.modo }})
+                  </button>
+                }
+              </div>
+            </div>
+
+            @if (comparacaoGit(); as cmp) {
+              <div style="margin-top:12px">
+                @if (!cmp.ok) {
+                  <p style="color:var(--cor-erro,#c0392b); font-size:.875rem">{{ cmp.mensagem }}</p>
+                } @else {
+                  <p style="font-size:.85rem">
+                    Local: <span class="texto-codigo">{{ cmp.commit_local }}</span> ·
+                    Parceiro: <span class="texto-codigo">{{ cmp.commit_parceiro }}</span> ·
+                    <strong>{{ cmp.commits_a_frente.length }} commit(s) a frente</strong>
+                    @if (cmp.migracoes_novas.length) {
+                      · <span style="color:var(--cor-aviso)">{{ cmp.migracoes_novas.length }} migração(ões)</span>
+                    }
+                  </p>
+                  @if (cmp.commits_a_frente.length) {
+                    <div class="tabela-gestao-envoltorio" style="max-height:200px; overflow-y:auto">
+                      <table class="tabela-gestao" style="font-size:.8rem">
+                        <thead><tr><th>Hash</th><th>Data</th><th>Mensagem</th></tr></thead>
+                        <tbody>
+                          @for (c of cmp.commits_a_frente; track c.hash) {
+                            <tr>
+                              <td><span class="texto-codigo">{{ c.hash_curto }}</span></td>
+                              <td style="white-space:nowrap">{{ c.data | date:'dd/MM HH:mm' }}</td>
+                              <td>{{ c.mensagem }}</td>
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  }
+                  @if (cmp.arquivos_modificados.length) {
+                    <details style="margin-top:8px; font-size:.82rem">
+                      <summary>{{ cmp.arquivos_modificados.length }} arquivo(s) modificado(s)</summary>
+                      <ul style="margin:4px 0 0 16px; padding:0">
+                        @for (a of cmp.arquivos_modificados; track a.arquivo) {
+                          <li><span class="texto-codigo">{{ a.operacao }}</span> {{ a.arquivo }}</li>
+                        }
+                      </ul>
+                    </details>
+                  }
+                }
+              </div>
+            }
+          </section>
+        }
+
+        <div style="text-align:right; margin-top:8px">
           <button type="button" class="acao-secundaria" [class.carregando]="carregandoGit()" (click)="carregarGit()">↻ Atualizar</button>
         </div>
-        @if (git(); as g) {
-          <div class="tabela-gestao-envoltorio">
-            <table class="tabela-gestao">
-              <thead><tr><th>Repositório</th><th>Commit</th><th>Status</th></tr></thead>
-              <tbody>
-                @for (repo of gitLista(g); track repo.nome) {
-                  <tr>
-                    <td><span class="texto-codigo">{{ repo.nome }}</span></td>
-                    <td><span class="texto-codigo">{{ repo.commit }}</span></td>
-                    <td><span class="texto-pre">{{ repo.modificacoes }}</span></td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        } @else {
-          <app-esqueleto [linhas]="2" />
-        }
-      </section>
+      } @else {
+        <app-esqueleto [linhas]="4" />
+      }
     }
 
     <!-- ABA: NGINX -->
@@ -347,6 +466,10 @@ export class SetupAdminComponent implements OnInit {
   agenteIndisponivel = signal(false);
   configSgi = signal<ConfiguracaoSgi | null>(null);
   servidores = signal<ServidorParceiro[] | null>(null);
+  statusGitRico = signal<StatusGitRico | null>(null);
+  logGit = signal<Record<'projeto' | 'vault', CommitInfo[]>>({ projeto: [], vault: [] });
+  comparacaoGit = signal<ComparacaoGit | null>(null);
+  parceiroSelecionado = signal<number | null>(null);
   mostrarFormServidor = signal(false);
   // Formulário de novo servidor parceiro (objeto mutável, não signal)
   novoServidorForm: Partial<ServidorParceiro> & { modo: string } = { modo: 'homologacao' };
@@ -389,9 +512,49 @@ export class SetupAdminComponent implements OnInit {
 
   carregarGit() {
     this.carregandoGit.set(true);
-    this.http.get<StatusGit>(`${API}/infra/git/status`).subscribe({
-      next: (d) => this.git.set(d),
+    // Carrega status rico (novo endpoint /git/status) e mantém o simples para a aba Infra
+    this.http.get<StatusGitRico>(`${API}/git/status`).subscribe({
+      next: (d) => {
+        this.statusGitRico.set(d);
+        // Converte para o formato simples usado na aba Infraestrutura
+        this.git.set({
+          projeto: { commit: d.projeto.commit_curto, modificacoes: d.projeto.status_texto },
+          vault: { commit: d.vault.commit_curto, modificacoes: d.vault.status_texto },
+        });
+      },
       complete: () => this.carregandoGit.set(false),
+    });
+    // Carrega log de commits para cada repo
+    for (const repo of ['projeto', 'vault'] as const) {
+      this.http.get<{ commits: CommitInfo[] }>(`${API}/git/log?repo=${repo}&limite=10`).subscribe({
+        next: (d) => this.logGit.update(l => ({ ...l, [repo]: d.commits })),
+      });
+    }
+  }
+
+  compararComParceiro(parceiroId: number) {
+    this.parceiroSelecionado.set(parceiroId);
+    this.comparacaoGit.set(null);
+    this.acaoEmAndamento.set('git:comparar');
+    this.http.get<ComparacaoGit>(`${API}/git/comparar/${parceiroId}`).subscribe({
+      next: (d) => this.comparacaoGit.set(d),
+      error: (err) => this.dialogos.mostrarErro(err, 'Falha na comparação'),
+      complete: () => this.acaoEmAndamento.set(null),
+    });
+  }
+
+  async marcarDeploy(repo: 'projeto' | 'vault') {
+    const confirmado = await this.dialogos.confirmar({
+      titulo: `Marcar deploy de "${repo}"?`,
+      mensagem: `O commit atual de /${repo} será registrado como baseline do último deploy. Use após concluir um deploy manual.`,
+      rotuloConfirmar: 'Marcar',
+    });
+    if (!confirmado) return;
+    this.acaoEmAndamento.set(`git:marcar:${repo}`);
+    this.http.post<{ mensagem: string }>(`${API}/git/marcar-deploy`, { repo }).subscribe({
+      next: (d) => { this.dialogos.avisar('Registrado', d.mensagem); this.carregarGit(); },
+      error: (err) => this.dialogos.mostrarErro(err, 'Falha ao marcar deploy'),
+      complete: () => this.acaoEmAndamento.set(null),
     });
   }
 
@@ -451,6 +614,13 @@ export class SetupAdminComponent implements OnInit {
       error: (err) => this.resultadoNginx.set(err?.error?.detail ?? 'Erro ao recarregar'),
       complete: () => this.acaoEmAndamento.set(null),
     });
+  }
+
+  gitRepos(sg: StatusGitRico) {
+    return [
+      { nome: '/projeto', repo: 'projeto' as const, ...sg.projeto },
+      { nome: '/vault', repo: 'vault' as const, ...sg.vault },
+    ];
   }
 
   camposCfg(cfg: ConfiguracaoSgi) {

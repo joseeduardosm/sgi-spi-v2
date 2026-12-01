@@ -29,7 +29,7 @@ WorkingDirectory=/home/administrador/projeto
 EnvironmentFile=-/home/administrador/projeto/setup_agent/.env
 
 # Usa o mesmo virtualenv do SGI SPI para evitar duplicação de dependências
-ExecStart=/home/administrador/projeto/.venv/bin/uvicorn \
+ExecStart=/home/administrador/projeto/backend/.venv/bin/uvicorn \
     setup_agent.main:app \
     --host 0.0.0.0 \
     --port 8080 \
@@ -41,11 +41,8 @@ RestartSec=5s
 # Espera até 30s para parar graciosamente antes de SIGKILL
 TimeoutStopSec=30
 
-# Segurança: limita o que o processo pode fazer
-# Sem PrivateTmp para permitir acesso a /tmp nos scripts de deploy
-NoNewPrivileges=yes
-# Permite systemctl (necessário para gerenciar os serviços do SGI)
-# Portanto não usamos ProtectSystem=strict
+# NoNewPrivileges não pode ser usado aqui: o agente precisa de sudo para
+# gerenciar serviços systemd e recarregar o nginx (via sudoers sem senha).
 
 [Install]
 WantedBy=multi-user.target

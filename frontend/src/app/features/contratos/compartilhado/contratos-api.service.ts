@@ -41,6 +41,9 @@ import {
   ResumoEmpresa,
   ValoresParametrosContratos,
   VizinhosContrato,
+  GravacaoAbsorcao,
+  PreviaAbsorcao,
+  LeituraAbsorcao,
 } from './contratos.models';
 
 /** Estado da lista da carteira guardado ao abrir um contrato, para o anterior/próximo respeitá-lo. */
@@ -450,5 +453,21 @@ export class ContratosApiService {
   /** Salva os overrides de quantidade para meses parciais. */
   salvarMesParciais(id: string, linhas: LinhaItemMesParcial[]): Observable<GradeMesParcial> {
     return this.http.put<GradeMesParcial>(`${this.base}/${id}/meses-parciais`, { linhas });
+  }
+
+  // --- Absorção de contrato ---
+  /** Simulação da absorção: retorna contagens por grupo e avisos. Não grava nada. */
+  previaAbsorcao(contratoDestinoId: string, dados: GravacaoAbsorcao): Observable<PreviaAbsorcao> {
+    return this.http.post<PreviaAbsorcao>(`${this.base}/${contratoDestinoId}/absorcao/previa`, dados);
+  }
+
+  /** Executa a absorção de forma atômica. Destino precisa estar em_preparacao=true. */
+  aplicarAbsorcao(contratoDestinoId: string, dados: GravacaoAbsorcao): Observable<LeituraAbsorcao> {
+    return this.http.post<LeituraAbsorcao>(`${this.base}/${contratoDestinoId}/absorcao`, dados);
+  }
+
+  /** Histórico de absorções realizadas no contrato. */
+  listarAbsorcoes(contratoId: string): Observable<LeituraAbsorcao[]> {
+    return this.http.get<LeituraAbsorcao[]>(`${this.base}/${contratoId}/absorcao`);
   }
 }

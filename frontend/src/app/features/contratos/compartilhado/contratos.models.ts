@@ -142,6 +142,8 @@ export interface ResumoContrato {
   situacao: Situacao;
   base_mensal: Decimal;
   valor_global: Decimal;
+  /** Contrato cadastrado mas ainda não publicado — aguardando absorção ou revisão final. Medições bloqueadas. */
+  em_preparacao: boolean;
 }
 
 /** Item do contrato, com as quantidades da vigência atual. */
@@ -2065,4 +2067,60 @@ export interface LinhaItemMesParcial {
 export interface GradeMesParcial {
   meses: string[]; // ISO dates
   linhas: LinhaItemMesParcial[];
+}
+
+
+// --- Absorção de contrato -----------------------------------------------------------------------
+
+/** Modos de tratamento do número quando o grupo "numero" é absorvido. */
+export type NumeroModoAbsorcao = 'manter_provisorio' | 'usar_origem' | 'sufixo_v2';
+
+/** Contagem de registros de um grupo (origem × destino) exibida na prévia. */
+export interface ContagemGrupoAbsorcao {
+  grupo: string;
+  secao: string;
+  rotulo: string;
+  quantidade_origem: number;
+  quantidade_destino: number;
+  /** Destino já tem dados: grupo desativado por padrão na UI. */
+  destino_tem_dados: boolean;
+}
+
+/** Aviso de dependência cruzada (ex.: reajuste sem itens). */
+export interface AvisoAbsorcao {
+  grupos_afetados: string[];
+  mensagem: string;
+}
+
+/** Resposta da simulação (sem gravar nada). */
+export interface PreviaAbsorcao {
+  contrato_origem_id: string;
+  numero_origem: string;
+  contagens: ContagemGrupoAbsorcao[];
+  avisos: AvisoAbsorcao[];
+  numero_resultado: string;
+  pode_absorver: boolean;
+}
+
+/** Payload enviado para prévia ou para aplicar a absorção. */
+export interface GravacaoAbsorcao {
+  contrato_origem_id: string;
+  grupos: string[];
+  numero_modo: NumeroModoAbsorcao;
+  excluir_origem: boolean;
+  justificativa: string;
+}
+
+/** Registro de auditoria de uma absorção realizada. */
+export interface LeituraAbsorcao {
+  id: string;
+  contrato_destino_id: string;
+  contrato_origem_id: string | null;
+  numero_origem: string;
+  grupos: string[];
+  numero_modo: string;
+  excluir_origem: boolean;
+  justificativa: string;
+  autor_nome: string;
+  criado_em: string;
 }

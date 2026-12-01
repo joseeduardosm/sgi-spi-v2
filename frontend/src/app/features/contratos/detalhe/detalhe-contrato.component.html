@@ -17,7 +17,16 @@
     @if (c.permissoes.pode_editar) {
       <a class="acao-primaria" [routerLink]="['/contratos', c.id, 'editar']">Editar</a>
     }
+    @if (c.em_preparacao && c.permissoes.pode_administrar) {
+      <a class="acao-destaque" [routerLink]="['/contratos', c.id, 'absorver']" title="Absorver dados de outro contrato para corrigir erros estruturantes">Absorver dados</a>
+    }
   </div>
+
+  @if (c.em_preparacao) {
+    <div class="aviso-formulario" style="margin: 0.75rem 0; padding: 0.75rem 1rem; background: #fff3cd; border-left: 4px solid #e6a817; border-radius: 4px;">
+      <strong>Este contrato está em preparação.</strong> Medições bloqueadas até a publicação. Use o botão <b>Absorver dados</b> para transferir dados de outro contrato, ou edite e salve para publicar sem absorção.
+    </div>
+  }
 
   <div class="faixa-contrato">
     <span class="selo-situacao" [class]="'selo-situacao ' + c.situacao">{{ rotulosSituacao[c.situacao] }}{{ c.situacao_forcada ? ' (forçada)' : '' }}</span>

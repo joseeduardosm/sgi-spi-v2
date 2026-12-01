@@ -115,6 +115,9 @@ class Contrato(Base):
     garantia_apolice: Mapped[str] = mapped_column(String(100), default="", server_default="")
     # Nulo = situação calculada pelas datas
     situacao_forcada: Mapped[str | None] = mapped_column(String(20))
+    # Contrato em preparação: criado mas ainda não publicado (aguardando absorção de outro contrato ou revisão final)
+    # Enquanto True: aparece na lista com tag "Em preparação", medições bloqueadas, pode receber absorção
+    em_preparacao: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Fotografia do valor global depois de um reajuste (MVP 6)
     valor_global_reajustado: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
     criador_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))

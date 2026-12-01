@@ -23,6 +23,12 @@ export const ROTAS_CONTRATOS: Routes = [
     loadComponent: () => import('./painel/painel.component').then((m) => m.PainelComponent),
   },
   {
+    // Tabela por trás de cada elemento do painel (indicadores, barras e gráfico); cada linha abre o detalhe
+    path: 'painel/lista',
+    title: 'Painel de contratos: detalhe | SGI SPI',
+    loadComponent: () => import('./painel/painel-lista.component').then((m) => m.PainelListaComponent),
+  },
+  {
     // Painel de vigências: uma linha do tempo de vigência por contrato vigente
     path: 'vigencias',
     title: 'Vigências | SGI SPI',
@@ -164,6 +170,14 @@ export const ROTAS_CONTRATOS: Routes = [
     path: ':id/repactuacao',
     title: 'Repactuação | SGI SPI',
     loadComponent: () => import('./repactuacao/repactuacao.component').then((m) => m.RepactuacaoComponent),
+  },
+  {
+    // Absorção de contrato: transfere dados de um contrato origem para o destino em preparação (controle_total)
+    path: ':id/absorver',
+    title: 'Absorver dados | SGI SPI',
+    canActivate: [guardaAcl],
+    data: { acl: 'contratos', nivelAcl: 'CONTROLE_TOTAL' },
+    loadComponent: () => import('./absorcao/absorcao.component').then((m) => m.AbsorcaoComponent),
   },
   {
     path: ':id/aditamento',

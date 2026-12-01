@@ -9,6 +9,8 @@ Informe também migrações do banco e endpoints novos ou alterados.
 ## 2026-12-01
 
 ### Corrigido
+- **Nginx — conflito de porta 8000 com uvicorn causava queda do nginx ao reiniciar**: o config gerado na instalação original usava `listen 8000` para permitir acesso HTTP interno (bypassa redirect HTTPS). Uvicorn também ocupa `127.0.0.1:8000`, então nginx não conseguia fazer bind ao reiniciar. Corrigido em produção (listen 80) e futuros installs já usam `__PORTA__` (padrão 80) no template.
+  - Arquivo: `/etc/nginx/sites-available/sgi-spi` (produção)
 - **Instalar — Seção 9: vault, qmd e Claude Code**: `instalar.sh` agora provisiona a seção 9 completa — instala `uv`/`uvx`, configura o prefixo npm global (`~/.npm-global`), instala Claude Code, instala e configura o `qmd` (motor de busca semântica do vault), cria `~/vault`, baixa os 3 modelos GGUF do qmd (~2,2 GB) e registra `qmd` e `context7` como MCP servers no `~/.claude.json`. Idempotente: cada passo só age se necessário. O vault é criado vazio e será populado na sincronização com o servidor oficial.
   - Arquivo: `scripts/instalar.sh`
 - **Chamados — Recorrentes: travas de Patrimônio não eram totalmente ignoradas quando `necessita_patrimonio = false`**: a implementação anterior só bypassava a trava de "aguardando validação de localização", mas mantinha a trava de "vincule um bem patrimonial antes de resolver" (vinda do `exige_patrimonio` do serviço). Ambas as travas agora são ignoradas para chamados gerados por recorrentes com `necessita_patrimonio = false`. Também corrigida a resposta da API: o campo `exige_patrimonio` no detalhe do chamado agora retorna `false` para chamados de recorrentes com `necessita_patrimonio = false`, para que o frontend não exiba a obrigatoriedade.

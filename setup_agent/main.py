@@ -40,6 +40,7 @@ from setup_agent.routes import ambiente as rota_ambiente
 from setup_agent.routes import autenticacao as rota_auth
 from setup_agent.routes import git as rota_git
 from setup_agent.routes import infraestrutura as rota_infra
+from setup_agent.routes import releases as rota_releases
 from setup_agent.routes import manutencao as rota_manutencao
 from setup_agent.routes import wizard as rota_wizard
 
@@ -109,6 +110,7 @@ app.include_router(rota_auth.roteador)             # /auth/login, /auth/sgi, /au
 app.include_router(rota_infra.roteador)            # /infra/* (autenticado)
 app.include_router(rota_ambiente.roteador)         # /ambiente/* (autenticado)
 app.include_router(rota_git.roteador)              # /git/* (autenticado)
+app.include_router(rota_releases.roteador)         # /releases/* (autenticado)
 
 # Serve a interface de recuperação HTML como arquivos estáticos
 # /ui/* → setup_agent/ui/*

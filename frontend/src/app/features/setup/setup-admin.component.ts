@@ -28,6 +28,24 @@ interface ComparacaoGit {
   commit_local: string; commit_parceiro: string; em_comum: boolean;
   commits_a_frente: CommitInfo[]; arquivos_modificados: ArquivoGit[]; migracoes_novas: string[];
 }
+interface Release {
+  id: number; titulo: string; descricao_objetivo: string; estado: string;
+  commit_projeto: string; commit_vault: string; revisao_atual: number;
+  hash_pacote: string | null; responsavel_id: string; criado_em: string;
+}
+interface RevisaoRelease {
+  id: number; numero: number; commit_hash_projeto: string; commit_hash_vault: string;
+  hash_pacote_sha256: string | null; providencias_sobre_reprovacao: string; criado_em: string;
+  manifestacoes: { usuario_id: string; decisao: string; justificativa: string; em: string }[];
+}
+interface ReleaseDetalhe extends Release {
+  revisoes: RevisaoRelease[];
+  aprovadores: { id: number; usuario_id: string; usuario_nome: string; papel: string }[];
+}
+interface Pipeline {
+  id: number; revisao_id: number; estado: string; etapa_atual: string;
+  log: string; hash_pacote: string | null; iniciado_em: string; concluido_em: string | null;
+}
 interface Backup { nome: string; tamanho_mb: number }
 interface StatusManutencao { em_manutencao: boolean; progresso: number; mensagem: string }
 interface ConfiguracaoSgi { campos: Record<string, string> }
@@ -429,16 +447,216 @@ const API = `${ambiente.urlApi}/setup`;
       </section>
     }
 
-    <!-- ABA: RELEASES (placeholder Fases 5–6) -->
+    <!-- ABA: RELEASES -->
     @if (abaAtiva() === 'releases') {
-      <section class="painel-gestao" aria-labelledby="titulo-releases">
-        <div class="barra-ferramentas">
-          <div><h2 id="titulo-releases">Releases e CI/CD</h2></div>
+      <div style="display:grid; gap:16px; grid-template-columns: 320px 1fr">
+
+        <!-- Coluna esquerda: lista de releases -->
+        <section class="painel-gestao" aria-labelledby="titulo-releases" style="margin-bottom:0">
+          <div class="barra-ferramentas">
+            <div><h2 id="titulo-releases" style="font-size:1rem">Releases</h2></div>
+            <button type="button" class="acao-primaria" (click)="mostrarFormRelease.set(true)">+ Nova</button>
+          </div>
+
+          <!-- Formulário nova release -->
+          @if (mostrarFormRelease()) {
+            <div style="padding:12px; background:var(--fundo-painel,#f5f5f5); border-radius:6px; margin-bottom:10px; display:grid; gap:8px">
+              <div><label class="rotulo-formulario">Título *</label>
+                <input type="text" class="campo-texto" [(ngModel)]="novaReleaseForm.titulo" placeholder="v2026.12 — Resumo"></div>
+              <div><label class="rotulo-formulario">Objetivo</label>
+                <textarea class="campo-texto" [(ngModel)]="novaReleaseForm.descricao_objetivo" rows="2" placeholder="O que esta release entrega?"></textarea></div>
+              <div style="display:flex; gap:8px">
+                <button type="button" class="acao-primaria" (click)="criarRelease()">Criar</button>
+                <button type="button" class="acao-secundaria" (click)="mostrarFormRelease.set(false)">Cancelar</button>
+              </div>
+            </div>
+          }
+
+          @if (releases(); as lista) {
+            @if (lista.length) {
+              <ul style="list-style:none; margin:0; padding:0; display:grid; gap:4px">
+                @for (r of lista; track r.id) {
+                  <li>
+                    <button type="button"
+                      style="width:100%; text-align:left; padding:8px 10px; border-radius:6px; border:1px solid var(--spi-borda,#e0e0e0); background:var(--spi-fundo-hover,transparent); cursor:pointer"
+                      [style.border-color]="releaseAtiva()?.id === r.id ? 'var(--spi-primaria,#2563eb)' : ''"
+                      (click)="abrirRelease(r.id)">
+                      <div style="font-size:.85rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">{{ r.titulo }}</div>
+                      <div style="margin-top:2px">
+                        <span class="selo-status" [attr.data-chamado]="estadoBadge(r.estado)" style="font-size:.7rem">{{ r.estado }}</span>
+                        @if (r.revisao_atual > 0) {
+                          <span style="font-size:.7rem; color:var(--spi-texto-secundario,#666); margin-left:6px">rev.{{ r.revisao_atual }}</span>
+                        }
+                      </div>
+                    </button>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="dica-formulario">Nenhuma release. Clique em "+ Nova" para começar.</p>
+            }
+          } @else {
+            <app-esqueleto [linhas]="3" />
+          }
+        </section>
+
+        <!-- Coluna direita: detalhe da release -->
+        <div>
+          @if (releaseAtiva(); as rel) {
+            <section class="painel-gestao" style="margin-bottom:0">
+              <div class="barra-ferramentas">
+                <div>
+                  <h2 style="font-size:1rem; margin-bottom:2px">{{ rel.titulo }}</h2>
+                  <span class="selo-status" [attr.data-chamado]="estadoBadge(rel.estado)">{{ rel.estado }}</span>
+                  @if (rel.hash_pacote) {
+                    <span class="texto-codigo" style="font-size:.72rem; margin-left:8px">SHA: {{ rel.hash_pacote.slice(0,16) }}…</span>
+                  }
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap">
+                  @if (['rascunho','em_preparacao','em_correcao','falha_ci','reprovada'].includes(rel.estado)) {
+                    <button type="button" class="acao-secundaria" (click)="submeterRelease(rel.id)">Submeter revisão</button>
+                  }
+                  @if (rel.estado === 'em_preparacao') {
+                    <button type="button" class="acao-primaria" (click)="iniciarPipeline(rel.id)">▶ Iniciar CI</button>
+                  }
+                  @if (!['cancelada','implantada','obsoleta'].includes(rel.estado)) {
+                    <button type="button" class="acao-terciaria acao-perigo" (click)="cancelarRelease(rel.id)">Cancelar</button>
+                  }
+                </div>
+              </div>
+
+              @if (rel.descricao_objetivo) {
+                <p style="font-size:.875rem; margin:0 0 12px">{{ rel.descricao_objetivo }}</p>
+              }
+
+              <!-- Pipeline em andamento -->
+              @if (pipelineAtivo(); as p) {
+                <div style="margin-bottom:14px; padding:10px 12px; background:var(--fundo-painel,#f5f5f5); border-radius:6px">
+                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px">
+                    <strong style="font-size:.875rem">Pipeline CI</strong>
+                    <span class="selo-status" [attr.data-chamado]="p.estado === 'concluido' ? 'resolvido' : p.estado === 'falhou' ? 'cancelado' : 'alerta'">{{ p.estado }}</span>
+                  </div>
+                  @if (p.estado === 'em_andamento') {
+                    <p style="font-size:.8rem; color:var(--spi-texto-secundario,#666); margin:0 0 6px">{{ p.etapa_atual }}</p>
+                  }
+                  <pre style="font-size:.72rem; max-height:200px; overflow-y:auto; background:var(--spi-fundo-codigo,#1e1e1e); color:var(--spi-texto-codigo,#d4d4d4); padding:8px; border-radius:4px; margin:0; white-space:pre-wrap">{{ p.log }}</pre>
+                </div>
+              }
+
+              <!-- Revisões -->
+              @if (rel.revisoes.length) {
+                <div style="margin-bottom:12px">
+                  <strong style="font-size:.85rem">Revisões</strong>
+                  <div class="tabela-gestao-envoltorio" style="margin-top:4px">
+                    <table class="tabela-gestao" style="font-size:.8rem">
+                      <thead><tr><th>Rev.</th><th>Commit /projeto</th><th>SHA-256 pacote</th><th>Criada</th></tr></thead>
+                      <tbody>
+                        @for (rev of rel.revisoes; track rev.id) {
+                          <tr>
+                            <td>{{ rev.numero }}</td>
+                            <td><span class="texto-codigo">{{ rev.commit_hash_projeto.slice(0,8) }}</span></td>
+                            <td>
+                              @if (rev.hash_pacote_sha256) {
+                                <span class="texto-codigo">{{ rev.hash_pacote_sha256.slice(0,12) }}…</span>
+                              } @else {
+                                <em style="color:var(--spi-texto-secundario)">pendente</em>
+                              }
+                            </td>
+                            <td>{{ rev.criado_em | date:'dd/MM HH:mm' }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              }
+
+              <!-- Aprovadores e manifestações -->
+              @if (rel.estado === 'aguardando_aprovacao' || rel.estado === 'autorizada' || rel.estado === 'reprovada') {
+                <div style="margin-bottom:12px">
+                  <div style="display:flex; justify-content:space-between; align-items:center">
+                    <strong style="font-size:.85rem">Aprovadores</strong>
+                    <button type="button" class="acao-terciaria" (click)="mostrarFormManifestacao.set(true)">Manifestar</button>
+                  </div>
+
+                  @if (rel.aprovadores.length) {
+                    @let revisaoAtual = rel.revisoes[0];
+                    <ul style="list-style:none; padding:0; margin:6px 0 0; display:grid; gap:4px">
+                      @for (ap of rel.aprovadores; track ap.id) {
+                        <li style="display:flex; justify-content:space-between; align-items:center; padding:6px 8px; border-radius:4px; background:var(--fundo-painel,#f5f5f5); font-size:.85rem">
+                          <span>{{ ap.usuario_nome || ap.usuario_id }}</span>
+                          @if (findManifestacao(revisaoAtual, ap.usuario_id); as m) {
+                            <span class="selo-status" [attr.data-chamado]="m.decisao === 'aprovado' ? 'resolvido' : 'cancelado'">{{ m.decisao }}</span>
+                          } @else {
+                            <span class="selo-status" data-chamado="em-andamento">aguardando</span>
+                          }
+                        </li>
+                      }
+                    </ul>
+                  } @else {
+                    <p class="dica-formulario" style="margin-top:6px">Nenhum aprovador. <button type="button" class="acao-terciaria" (click)="mostrarFormAprovadores.set(true)">Adicionar</button></p>
+                  }
+
+                  <!-- Formulário de manifestação -->
+                  @if (mostrarFormManifestacao()) {
+                    <div style="margin-top:10px; padding:10px 12px; background:var(--fundo-painel,#f5f5f5); border-radius:6px; display:grid; gap:8px">
+                      <div><label class="rotulo-formulario">Seu ID de usuário *</label>
+                        <input type="text" class="campo-texto" [(ngModel)]="manifestacaoForm.usuario_id" placeholder="login do SGI"></div>
+                      <div><label class="rotulo-formulario">Decisão *</label>
+                        <select class="campo-texto" [(ngModel)]="manifestacaoForm.decisao">
+                          <option value="aprovado">Aprovado</option>
+                          <option value="reprovado">Reprovado</option>
+                        </select></div>
+                      @if (manifestacaoForm.decisao === 'reprovado') {
+                        <div><label class="rotulo-formulario">Justificativa (obrigatória) *</label>
+                          <textarea class="campo-texto" [(ngModel)]="manifestacaoForm.justificativa" rows="3" placeholder="Detalhe o motivo da reprovação…"></textarea></div>
+                      }
+                      <div style="display:flex; gap:8px">
+                        <button type="button" [class]="manifestacaoForm.decisao === 'reprovado' ? 'acao-perigo' : 'acao-primaria'"
+                          (click)="manifestar(rel.revisoes[0].id)">Confirmar</button>
+                        <button type="button" class="acao-secundaria" (click)="mostrarFormManifestacao.set(false)">Cancelar</button>
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+
+              <!-- Adicionar aprovadores (antes do CI rodar) -->
+              @if (['rascunho','em_preparacao','em_correcao','falha_ci','reprovada'].includes(rel.estado)) {
+                <div style="margin-bottom:12px">
+                  <div style="display:flex; justify-content:space-between; align-items:center">
+                    <strong style="font-size:.85rem">Aprovadores</strong>
+                    <button type="button" class="acao-terciaria" (click)="mostrarFormAprovadores.set(!mostrarFormAprovadores())">Gerenciar</button>
+                  </div>
+                  @if (rel.aprovadores.length) {
+                    <p style="font-size:.8rem; color:var(--spi-texto-secundario); margin:4px 0 0">{{ rel.aprovadores.length }} aprovador(es) designado(s)</p>
+                  } @else {
+                    <p class="dica-formulario" style="margin:4px 0 0; font-size:.8rem">Nenhum aprovador designado ainda.</p>
+                  }
+                  @if (mostrarFormAprovadores()) {
+                    <div style="margin-top:8px; display:flex; gap:8px">
+                      <input type="text" class="campo-texto" [ngModel]="novoAprovadorId()" (ngModelChange)="novoAprovadorId.set($event)" placeholder="ID do usuário SGI" style="flex:1">
+                      <button type="button" class="acao-primaria" (click)="adicionarAprovador()">Adicionar</button>
+                    </div>
+                    @if (rel.aprovadores.length) {
+                      <ul style="list-style:none; padding:0; margin:6px 0 0; font-size:.82rem">
+                        @for (ap of rel.aprovadores; track ap.id) {
+                          <li>{{ ap.usuario_nome || ap.usuario_id }} <em>({{ ap.papel }})</em></li>
+                        }
+                      </ul>
+                    }
+                  }
+                </div>
+              }
+
+            </section>
+          } @else {
+            <div class="painel-gestao" style="display:flex; align-items:center; justify-content:center; min-height:200px; color:var(--spi-texto-secundario)">
+              Selecione uma release na lista.
+            </div>
+          }
         </div>
-        <p class="dica-formulario aviso-bloco informativo">
-          <strong>Em desenvolvimento</strong> — disponível na Fase 5 do Setup Agent (gestão de releases, pipeline CI e aprovações).
-        </p>
-      </section>
+      </div>
     }
   `,
 })
@@ -470,6 +688,17 @@ export class SetupAdminComponent implements OnInit {
   logGit = signal<Record<'projeto' | 'vault', CommitInfo[]>>({ projeto: [], vault: [] });
   comparacaoGit = signal<ComparacaoGit | null>(null);
   parceiroSelecionado = signal<number | null>(null);
+  releases = signal<Release[] | null>(null);
+  releaseAtiva = signal<ReleaseDetalhe | null>(null);
+  pipelineAtivo = signal<Pipeline | null>(null);
+  _pipelineTimer: ReturnType<typeof setInterval> | null = null;
+  mostrarFormRelease = signal(false);
+  novaReleaseForm = { titulo: '', descricao_objetivo: '' };
+  mostrarFormAprovadores = signal(false);
+  novoAprovadorId = signal('');
+  mostrarFormManifestacao = signal(false);
+  manifestacaoForm = { usuario_id: '', decisao: 'aprovado', justificativa: '' };
+  carregandoReleases = signal(false);
   mostrarFormServidor = signal(false);
   // Formulário de novo servidor parceiro (objeto mutável, não signal)
   novoServidorForm: Partial<ServidorParceiro> & { modo: string } = { modo: 'homologacao' };
@@ -499,6 +728,7 @@ export class SetupAdminComponent implements OnInit {
     if (aba === 'git' && !this.git()) this.carregarGit();
     if (aba === 'banco' && !this.backups()) this.carregarBanco();
     if (aba === 'ambiente' && !this.configSgi()) this.carregarAmbiente();
+    if (aba === 'releases' && !this.releases()) this.carregarReleases();
   }
 
   carregarServicos() {
@@ -614,6 +844,136 @@ export class SetupAdminComponent implements OnInit {
       error: (err) => this.resultadoNginx.set(err?.error?.detail ?? 'Erro ao recarregar'),
       complete: () => this.acaoEmAndamento.set(null),
     });
+  }
+
+  // ---- Releases ----
+
+  carregarReleases() {
+    this.carregandoReleases.set(true);
+    this.http.get<{ releases: Release[] }>(`${API}/releases`).subscribe({
+      next: (d) => this.releases.set(d.releases),
+      complete: () => this.carregandoReleases.set(false),
+    });
+  }
+
+  abrirRelease(id: number) {
+    this.pipelineAtivo.set(null);
+    this._pararPollingPipeline();
+    this.http.get<ReleaseDetalhe>(`${API}/releases/${id}`).subscribe({
+      next: (d) => {
+        this.releaseAtiva.set(d);
+        // Retoma polling se pipeline estiver em andamento
+        if (d.estado === 'em_validacao_ci' && d.revisoes[0]) {
+          this._iniciarPollingPipeline(d.revisoes[0].id);
+        }
+      },
+    });
+  }
+
+  criarRelease() {
+    const f = this.novaReleaseForm;
+    if (!f.titulo.trim()) { this.dialogos.avisar('Campo obrigatório', 'Informe o título da release.'); return; }
+    this.http.post<Release>(`${API}/releases`, f).subscribe({
+      next: (r) => {
+        this.mostrarFormRelease.set(false);
+        this.novaReleaseForm = { titulo: '', descricao_objetivo: '' };
+        this.carregarReleases();
+        this.abrirRelease(r.id);
+      },
+      error: (err) => this.dialogos.mostrarErro(err, 'Falha ao criar release'),
+    });
+  }
+
+  submeterRelease(id: number) {
+    this.http.post(`${API}/releases/${id}/submeter`, {}).subscribe({
+      next: () => this.abrirRelease(id),
+      error: (err) => this.dialogos.mostrarErro(err, 'Falha ao submeter'),
+    });
+  }
+
+  iniciarPipeline(releaseId: number) {
+    this.http.post<{ pipeline_id: number; revisao_id: number }>(`${API}/releases/${releaseId}/pipeline`, {}).subscribe({
+      next: (d) => {
+        this.abrirRelease(releaseId);
+        this._iniciarPollingPipeline(d.revisao_id);
+      },
+      error: (err) => this.dialogos.mostrarErro(err, 'Falha ao iniciar pipeline'),
+    });
+  }
+
+  _iniciarPollingPipeline(revisaoId: number) {
+    this._pararPollingPipeline();
+    const buscar = () => {
+      this.http.get<Pipeline>(`${API}/releases/pipeline/${revisaoId}/log`).subscribe({
+        next: (p) => {
+          this.pipelineAtivo.set(p);
+          if (p.estado !== 'em_andamento') this._pararPollingPipeline();
+        },
+      });
+    };
+    buscar();
+    this._pipelineTimer = setInterval(buscar, 2000);
+  }
+
+  _pararPollingPipeline() {
+    if (this._pipelineTimer !== null) {
+      clearInterval(this._pipelineTimer);
+      this._pipelineTimer = null;
+    }
+  }
+
+  adicionarAprovador() {
+    const uid = this.novoAprovadorId().trim();
+    if (!uid || !this.releaseAtiva()) return;
+    const atual = this.releaseAtiva()!.aprovadores.map(a => ({ usuario_id: a.usuario_id, usuario_nome: a.usuario_nome, papel: a.papel }));
+    if (atual.some(a => a.usuario_id === uid)) { this.dialogos.avisar('Duplicado', 'Aprovador já adicionado.'); return; }
+    const novos = [...atual, { usuario_id: uid, usuario_nome: uid, papel: 'aprovador' }];
+    this.http.post(`${API}/releases/${this.releaseAtiva()!.id}/aprovadores`, { aprovadores: novos }).subscribe({
+      next: () => { this.novoAprovadorId.set(''); this.abrirRelease(this.releaseAtiva()!.id); },
+      error: (err) => this.dialogos.mostrarErro(err, 'Falha ao adicionar aprovador'),
+    });
+  }
+
+  manifestar(revisaoId: number) {
+    const f = this.manifestacaoForm;
+    if (!f.usuario_id.trim()) { this.dialogos.avisar('Campo obrigatório', 'Informe o ID do aprovador.'); return; }
+    if (f.decisao === 'reprovado' && !f.justificativa.trim()) {
+      this.dialogos.avisar('Justificativa obrigatória', 'Reprovação exige justificativa.'); return;
+    }
+    this.http.post(`${API}/releases/revisoes/${revisaoId}/manifestar`, f).subscribe({
+      next: (d: any) => {
+        this.mostrarFormManifestacao.set(false);
+        this.manifestacaoForm = { usuario_id: '', decisao: 'aprovado', justificativa: '' };
+        this.releaseAtiva.set(d);
+        this.carregarReleases();
+      },
+      error: (err) => this.dialogos.mostrarErro(err, 'Falha ao manifestar'),
+    });
+  }
+
+  async cancelarRelease(id: number) {
+    const ok = await this.dialogos.confirmar({
+      titulo: 'Cancelar release?', mensagem: 'Essa ação não pode ser desfeita.', rotuloConfirmar: 'Cancelar', perigo: true,
+    });
+    if (!ok) return;
+    this.http.delete(`${API}/releases/${id}`).subscribe({
+      next: () => { this.releaseAtiva.set(null); this.carregarReleases(); },
+      error: (err) => this.dialogos.mostrarErro(err, 'Falha ao cancelar'),
+    });
+  }
+
+  estadoBadge(estado: string): string {
+    const mapa: Record<string, string> = {
+      rascunho: 'em-andamento', em_preparacao: 'em-andamento', em_validacao_ci: 'alerta',
+      falha_ci: 'cancelado', em_correcao: 'alerta', aguardando_aprovacao: 'info',
+      reprovada: 'cancelado', autorizada: 'resolvido', cancelada: 'cancelado',
+      obsoleta: 'cancelado', implantada: 'resolvido', agendada: 'info',
+    };
+    return mapa[estado] ?? 'em-andamento';
+  }
+
+  findManifestacao(revisao: RevisaoRelease, usuarioId: string) {
+    return revisao?.manifestacoes?.find(m => m.usuario_id === usuarioId) ?? null;
   }
 
   gitRepos(sg: StatusGitRico) {

@@ -626,13 +626,13 @@ def solucionar(sessao: Session, usuario: Usuario, p: Papeis, numero: int, texto:
     if not acesso.atende(a, p, chamado):
         raise ErroChamado("Só quem atende o setor responsável resolve este chamado.", 403, "acesso_negado")
     _exigir_aberto(chamado)
-    if chamado.servico.exige_patrimonio and chamado.bem_id is None:
+    # Recorrentes com necessita_patrimonio=False ficam isentos de ambas as travas de patrimônio
+    recorrente = sessao.get(RecorrenteChamados, chamado.recorrente_id) if chamado.recorrente_id else None
+    _exige_patrimonio = recorrente is None or recorrente.necessita_patrimonio
+    if _exige_patrimonio and chamado.servico.exige_patrimonio and chamado.bem_id is None:
         raise ErroChamado("Vincule um bem patrimonial ao chamado antes de resolver.", 409, "bem_exigido")
-    if chamado.aguarda_patrimonio_em is not None:
-        # Chamados de recorrentes sem exigência de patrimônio não são bloqueados pela validação de localização
-        recorrente = sessao.get(RecorrenteChamados, chamado.recorrente_id) if chamado.recorrente_id else None
-        if recorrente is None or recorrente.necessita_patrimonio:
-            raise ErroChamado("Aguardando validação de localização pelo setor de Patrimônio.", 409, "aguarda_patrimonio")
+    if chamado.aguarda_patrimonio_em is not None and _exige_patrimonio:
+        raise ErroChamado("Aguardando validação de localização pelo setor de Patrimônio.", 409, "aguarda_patrimonio")
     html, imagens = preparar_texto(texto)
     agora = agora_utc()
     solucao = SolucaoChamado(autor_id=usuario.id, texto=html, criado_em=agora)

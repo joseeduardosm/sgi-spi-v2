@@ -9,6 +9,8 @@ Informe também migrações do banco e endpoints novos ou alterados.
 ## 2026-12-01
 
 ### Corrigido
+- **Chamados — Recorrentes: travas de Patrimônio não eram totalmente ignoradas quando `necessita_patrimonio = false`**: a implementação anterior só bypassava a trava de "aguardando validação de localização", mas mantinha a trava de "vincule um bem patrimonial antes de resolver" (vinda do `exige_patrimonio` do serviço). Ambas as travas agora são ignoradas para chamados gerados por recorrentes com `necessita_patrimonio = false`.
+  - Arquivo: `backend/app/services/chamados/servico.py` (função `resolver`)
 - **Contratos — Reajuste: meses em haver não aparecem no segundo reajuste consecutivo em atraso**: quando o primeiro reajuste era concluído e gerava a competência de diferença, ele carimbava os meses medidos com `diferenca_coberta_por_reajuste_id`. O filtro de `_competencias_medidas` excluía qualquer mês carimbado — inclusive para o *segundo* reajuste, que tem uma diferença de preço completamente distinta. Corrigido: o filtro agora exclui apenas meses já cobertos pelo *mesmo* reajuste (`!= reajuste.id`), permitindo que reajustes subsequentes calculem a diferença sobre os mesmos meses.
   - Exemplo: 1º reajuste (4,84%) cobre 06/2025–10/2026 → paga R$ 2.040,21. 2º reajuste (3,92%, a partir de 25/06/2026) também precisa dos meses 06–10/2026 para pagar mais R$ 769,35. Antes: retornava "nada em haver". Depois: exibe os meses e o total correto.
   - Arquivo: `backend/app/services/contratos/servico_reajuste.py` (`_competencias_medidas`)

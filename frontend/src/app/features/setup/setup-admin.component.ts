@@ -4,6 +4,7 @@
 import { DatePipe, DecimalPipe, NgClass } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 
 import { ambiente } from '../../../environments/ambiente';
 import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto.component';
@@ -17,16 +18,22 @@ interface StatusServicos { servicos: Record<string, EstadoServico> }
 interface StatusGit { projeto: { commit: string; modificacoes: string }; vault: { commit: string; modificacoes: string } }
 interface Backup { nome: string; tamanho_mb: number }
 interface StatusManutencao { em_manutencao: boolean; progresso: number; mensagem: string }
+interface ConfiguracaoSgi { campos: Record<string, string> }
+interface ServidorParceiro {
+  id: number; nome: string; ip: string; usuario_ssh: string;
+  path_projeto: string; path_vault: string; modo: string;
+  estado_ssh: 'ok' | 'erro' | 'pendente' | 'desconhecido'; mensagem_ssh: string; verificado_em: string | null;
+}
 
 // Abas disponíveis
-type Aba = 'infraestrutura' | 'git' | 'nginx' | 'banco' | 'releases';
+type Aba = 'infraestrutura' | 'git' | 'nginx' | 'banco' | 'ambiente' | 'releases';
 
 const API = `${ambiente.urlApi}/setup`;
 
 /** Setup Admin: painel de administração do SGI Setup Agent, acessível a SuperRoot. */
 @Component({
   selector: 'app-setup-admin',
-  imports: [EsqueletoComponent, TrilhaComponent, NgClass, DatePipe, DecimalPipe],
+  imports: [EsqueletoComponent, TrilhaComponent, NgClass, DatePipe, DecimalPipe, FormsModule],
   template: `
     <div class="cabecalho-pagina">
       <div>
@@ -161,6 +168,115 @@ const API = `${ambiente.urlApi}/setup`;
       </section>
     }
 
+    <!-- ABA: AMBIENTE -->
+    @if (abaAtiva() === 'ambiente') {
+      @if (configSgi(); as cfg) {
+        <!-- Configuração do backend/.env -->
+        <section class="painel-gestao" aria-labelledby="titulo-cfg-sgi">
+          <div class="barra-ferramentas">
+            <div><h2 id="titulo-cfg-sgi">Configuração do SGI</h2>
+              <p>Campos seguros do <span class="texto-codigo">backend/.env</span>. Alterar reinicia o SGI automaticamente.</p>
+            </div>
+            <button type="button" class="acao-secundaria" [class.carregando]="carregandoAmbiente()" (click)="carregarAmbiente()">↻ Atualizar</button>
+          </div>
+          <div class="tabela-gestao-envoltorio">
+            <table class="tabela-gestao">
+              <thead><tr><th>Variável</th><th>Valor atual</th><th></th></tr></thead>
+              <tbody>
+                @for (item of camposCfg(cfg); track item.chave) {
+                  <tr>
+                    <td><span class="texto-codigo">{{ item.chave }}</span></td>
+                    <td>
+                      @if (item.chave === 'MODO_HOMOLOGACAO') {
+                        <span class="selo-status" [attr.data-chamado]="item.valor === 'true' ? 'alerta' : 'resolvido'">
+                          {{ item.valor === 'true' ? 'Homologação' : 'Produção' }}
+                        </span>
+                      } @else {
+                        <span class="texto-codigo">{{ item.valor }}</span>
+                      }
+                    </td>
+                    <td class="acoes-linha">
+                      <button type="button" class="acao-terciaria"
+                              [class.carregando]="acaoEmAndamento() === 'env:' + item.chave"
+                              (click)="alterarCampoEnv(item.chave, item.valor)">Alterar</button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Servidores parceiros -->
+        <section class="painel-gestao" style="margin-top: 16px" aria-labelledby="titulo-servidores">
+          <div class="barra-ferramentas">
+            <div><h2 id="titulo-servidores">Servidores parceiros</h2>
+              <p>Produção conhece a homologação; homologação conhece a produção. Usado pelo Release Engine (Fase 6).</p>
+            </div>
+            <button type="button" class="acao-primaria" (click)="mostrarFormServidor.set(true)">+ Adicionar</button>
+          </div>
+
+          <!-- Formulário de novo servidor -->
+          @if (mostrarFormServidor()) {
+            <div class="formulario-secao" style="margin-bottom: 14px; padding: 14px; background: var(--fundo-painel, #f5f5f5); border-radius: 8px; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr))">
+              <div><label class="rotulo-formulario">Nome *</label>
+                <input type="text" class="campo-texto" [(ngModel)]="novoServidorForm.nome" placeholder="ex.: Homologação"></div>
+              <div><label class="rotulo-formulario">IP ou hostname *</label>
+                <input type="text" class="campo-texto" [(ngModel)]="novoServidorForm.ip" placeholder="192.168.1.10"></div>
+              <div><label class="rotulo-formulario">Usuário SSH *</label>
+                <input type="text" class="campo-texto" [(ngModel)]="novoServidorForm.usuario_ssh" placeholder="administrador"></div>
+              <div><label class="rotulo-formulario">Modo</label>
+                <select class="campo-texto" [(ngModel)]="novoServidorForm.modo">
+                  <option value="producao">Produção</option>
+                  <option value="homologacao">Homologação</option>
+                </select></div>
+              <div style="grid-column: 1/-1; display: flex; gap: 8px">
+                <button type="button" class="acao-primaria" (click)="salvarNovoServidor()">Salvar</button>
+                <button type="button" class="acao-secundaria" (click)="mostrarFormServidor.set(false)">Cancelar</button>
+              </div>
+            </div>
+          }
+
+          @if (servidores(); as lista) {
+            @if (lista.length) {
+              <div class="tabela-gestao-envoltorio">
+                <table class="tabela-gestao">
+                  <thead><tr><th>Nome</th><th>IP</th><th>Modo</th><th>SSH</th><th></th></tr></thead>
+                  <tbody>
+                    @for (s of lista; track s.id) {
+                      <tr>
+                        <td>{{ s.nome }}</td>
+                        <td><span class="texto-codigo">{{ s.usuario_ssh }}@{{ s.ip }}</span></td>
+                        <td><span class="selo-status" [attr.data-chamado]="s.modo === 'producao' ? 'info' : 'alerta'">{{ s.modo }}</span></td>
+                        <td>
+                          <span class="selo-status"
+                            [attr.data-chamado]="s.estado_ssh === 'ok' ? 'resolvido' : s.estado_ssh === 'erro' ? 'cancelado' : 'em-andamento'">
+                            {{ s.estado_ssh }}
+                          </span>
+                        </td>
+                        <td class="acoes-linha">
+                          <button type="button" class="acao-terciaria"
+                                  [class.carregando]="acaoEmAndamento() === 'ssh:' + s.id"
+                                  (click)="verificarSsh(s.id)">Testar SSH</button>
+                          <button type="button" class="acao-terciaria acao-perigo" (click)="removerServidor(s.id)">Remover</button>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <p class="dica-formulario">Nenhum servidor parceiro registrado. Registre a homologação aqui para habilitar o Release Engine.</p>
+            }
+          } @else {
+            <app-esqueleto [linhas]="2" />
+          }
+        </section>
+      } @else {
+        <app-esqueleto [linhas]="4" />
+      }
+    }
+
     <!-- ABA: BANCO -->
     @if (abaAtiva() === 'banco') {
       <section class="painel-gestao" aria-labelledby="titulo-banco">
@@ -216,6 +332,7 @@ export class SetupAdminComponent implements OnInit {
     { id: 'infraestrutura', rotulo: 'Infraestrutura' },
     { id: 'git', rotulo: 'Git' },
     { id: 'nginx', rotulo: 'Nginx' },
+    { id: 'ambiente', rotulo: 'Ambiente' },
     { id: 'banco', rotulo: 'Banco' },
     { id: 'releases', rotulo: 'Releases' },
   ];
@@ -228,11 +345,17 @@ export class SetupAdminComponent implements OnInit {
   manutencao = signal<StatusManutencao | null>(null);
   resultadoNginx = signal<string | null>(null);
   agenteIndisponivel = signal(false);
+  configSgi = signal<ConfiguracaoSgi | null>(null);
+  servidores = signal<ServidorParceiro[] | null>(null);
+  mostrarFormServidor = signal(false);
+  // Formulário de novo servidor parceiro (objeto mutável, não signal)
+  novoServidorForm: Partial<ServidorParceiro> & { modo: string } = { modo: 'homologacao' };
 
   // Flags de carregamento
   carregandoServicos = signal(false);
   carregandoGit = signal(false);
   carregandoBanco = signal(false);
+  carregandoAmbiente = signal(false);
   acaoEmAndamento = signal<string | null>(null);
 
   // Lista computada dos serviços
@@ -252,6 +375,7 @@ export class SetupAdminComponent implements OnInit {
     // Carrega dados da aba na primeira visita
     if (aba === 'git' && !this.git()) this.carregarGit();
     if (aba === 'banco' && !this.backups()) this.carregarBanco();
+    if (aba === 'ambiente' && !this.configSgi()) this.carregarAmbiente();
   }
 
   carregarServicos() {
@@ -329,10 +453,88 @@ export class SetupAdminComponent implements OnInit {
     });
   }
 
+  camposCfg(cfg: ConfiguracaoSgi) {
+    return Object.entries(cfg.campos).map(([chave, valor]) => ({ chave, valor }));
+  }
+
   gitLista(g: StatusGit) {
     return [
       { nome: '/projeto', commit: g.projeto?.commit ?? '?', modificacoes: g.projeto?.modificacoes ?? '' },
       { nome: '/vault', commit: g.vault?.commit ?? '?', modificacoes: g.vault?.modificacoes ?? '' },
     ];
+  }
+
+  // ---- Ambiente ----
+
+  carregarAmbiente() {
+    this.carregandoAmbiente.set(true);
+    this.http.get<ConfiguracaoSgi>(`${API}/ambiente/configuracao`).subscribe({
+      next: (d) => this.configSgi.set(d),
+      complete: () => this.carregandoAmbiente.set(false),
+    });
+    this.http.get<{ servidores: ServidorParceiro[] }>(`${API}/ambiente/servidores`).subscribe({
+      next: (d) => this.servidores.set(d.servidores),
+    });
+  }
+
+  async alterarCampoEnv(chave: string, valorAtual: string) {
+    const confirmado = await this.dialogos.confirmar({
+      titulo: `Alterar ${chave}?`,
+      mensagem: `O SGI será reiniciado automaticamente após a alteração.`,
+      rotuloConfirmar: 'Alterar e reiniciar',
+    });
+    if (!confirmado) return;
+    const novoValor = prompt(`Novo valor para ${chave}:`, valorAtual);
+    if (novoValor === null) return;
+    this.acaoEmAndamento.set(`env:${chave}`);
+    this.http.patch<{ mensagem: string }>(`${API}/ambiente/configuracao`, { chave, valor: novoValor }).subscribe({
+      next: (d) => { this.dialogos.avisar('Configuração salva', d.mensagem); this.carregarAmbiente(); },
+      error: (err) => this.dialogos.mostrarErro(err, `Falha ao alterar ${chave}`),
+      complete: () => this.acaoEmAndamento.set(null),
+    });
+  }
+
+  verificarSsh(id: number) {
+    this.acaoEmAndamento.set(`ssh:${id}`);
+    this.http.post<{ ok: boolean; mensagem: string }>(`${API}/ambiente/servidores/${id}/verificar-ssh`, {}).subscribe({
+      next: () => this.carregarAmbiente(),
+      error: (err) => this.dialogos.mostrarErro(err, 'Falha ao testar SSH'),
+      complete: () => this.acaoEmAndamento.set(null),
+    });
+  }
+
+  async removerServidor(id: number) {
+    const confirmado = await this.dialogos.confirmar({
+      titulo: 'Remover servidor?',
+      mensagem: 'O servidor parceiro será desativado.',
+      rotuloConfirmar: 'Remover',
+      perigo: true,
+    });
+    if (!confirmado) return;
+    this.http.delete(`${API}/ambiente/servidores/${id}`).subscribe({
+      next: () => this.carregarAmbiente(),
+      error: (err) => this.dialogos.mostrarErro(err, 'Falha ao remover'),
+    });
+  }
+
+  salvarNovoServidor() {
+    const s = this.novoServidorForm;
+    if (!s.ip || !s.usuario_ssh || !s.nome) {
+      this.dialogos.avisar('Campos obrigatórios', 'Preencha nome, IP e usuário SSH.');
+      return;
+    }
+    this.http.post<ServidorParceiro>(`${API}/ambiente/servidores`, {
+      nome: s.nome, ip: s.ip, usuario_ssh: s.usuario_ssh,
+      path_projeto: s.path_projeto || '/home/administrador/projeto',
+      path_vault: s.path_vault || '/home/administrador/vault',
+      modo: s.modo || 'homologacao',
+    }).subscribe({
+      next: () => {
+        this.mostrarFormServidor.set(false);
+        this.novoServidorForm = { modo: 'homologacao' };
+        this.carregarAmbiente();
+      },
+      error: (err) => this.dialogos.mostrarErro(err, 'Falha ao registrar servidor'),
+    });
   }
 }

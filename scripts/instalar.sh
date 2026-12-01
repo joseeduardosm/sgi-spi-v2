@@ -448,13 +448,15 @@ NPM_BIN="$HOME_USUARIO/.npm-global/bin"
 # Claude Code — instala via instalador oficial se ainda não existir
 if ! como_usuario bash -c 'command -v claude >/dev/null 2>&1'; then
   echo "  Instalando Claude Code"
-  como_usuario bash -c 'curl -fsSL https://claude.ai/install.sh | sh'
+  como_usuario bash -c 'curl -fsSL https://claude.ai/install.sh | sh' || \
+    echo "  AVISO: instalação do Claude Code falhou; instale manualmente com: curl -fsSL https://claude.ai/install.sh | sh"
 fi
 
 # qmd — motor de busca semântica do vault
-if ! como_usuario bash -c "PATH=\"$NPM_BIN:\$PATH\" command -v qmd >/dev/null 2>&1"; then
+if [[ ! -x "$NPM_BIN/qmd" ]]; then
   echo "  Instalando qmd"
-  como_usuario bash -c "PATH=\"$NPM_BIN:\$PATH\" npm install -g @tobilu/qmd"
+  como_usuario bash -c "PATH=\"$NPM_BIN:\$PATH\" npm install -g @tobilu/qmd" || \
+    echo "  AVISO: instalação do qmd falhou; instale manualmente com: npm install -g @tobilu/qmd"
 fi
 
 # Config do qmd: aponta para ~/vault, define os três modelos locais
@@ -481,12 +483,13 @@ if [[ ! -d "$HOME_USUARIO/vault" ]]; then
   como_usuario mkdir -p "$HOME_USUARIO/vault"
 fi
 
-# Download dos modelos do qmd (2,2 GB; pulado se já existirem)
+# Download dos modelos do qmd (3 arquivos GGUF ~2,2 GB; pulado se já existirem)
 QMD_MODELS_DIR="$HOME_USUARIO/.cache/qmd/models"
-if [[ ! -d "$QMD_MODELS_DIR" ]] || [[ -z "$(ls -A "$QMD_MODELS_DIR" 2>/dev/null)" ]]; then
-  echo "  Baixando modelos do qmd (~2,2 GB — isso pode levar alguns minutos)"
-  como_usuario bash -c "PATH=\"$NPM_BIN:\$PATH\" qmd pull" || \
-    echo "  AVISO: download dos modelos falhou; rode 'qmd pull' manualmente depois de fazer login."
+QMD_MODELOS_PRESENTES="$(ls -1 "$QMD_MODELS_DIR" 2>/dev/null | wc -l)"
+if [[ "$QMD_MODELOS_PRESENTES" -lt 3 ]]; then
+  echo "  Baixando modelos do qmd (~2,2 GB — isso pode levar vários minutos)"
+  como_usuario bash -c "PATH=\"$NPM_BIN:\$PATH\" \"$NPM_BIN/qmd\" pull" || \
+    echo "  AVISO: download dos modelos falhou; rode 'qmd pull' manualmente depois."
 else
   echo "  Modelos do qmd já presentes ($QMD_MODELS_DIR)"
 fi

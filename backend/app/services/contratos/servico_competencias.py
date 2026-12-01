@@ -184,6 +184,9 @@ def anterior_ao_corte(competencia: Competencia) -> bool:
 # Em competência anterior ao corte de alertas (execução retroativa) só valem medição, avaliação (quando houver), nota fiscal e OB
 ETAPAS_DISPENSADAS_NA_RETROATIVA = ("retencao", "checklist", "cadin", "consolidado")
 
+# Competências de diferença de reajuste/repactuação só têm medição + nota fiscal + OB (sem retenção, checklist, CADIN nem consolidado)
+ETAPAS_DISPENSADAS_NA_DIFERENCA = ("retencao", "checklist", "cadin", "consolidado")
+
 
 def e_retroativa(competencia: Competencia) -> bool:
     """Competência anterior ao corte de alertas que ainda não passou por retenção, checklist, CADIN ou consolidado.
@@ -196,9 +199,13 @@ def e_retroativa(competencia: Competencia) -> bool:
 
 
 def etapas_da_competencia(competencia: Competencia) -> list[str]:
-    """Etapas desta competência em ordem (sem "avaliacao" quando não há formulário; sem as dispensadas nas retroativas)."""
+    """Etapas desta competência em ordem (sem "avaliacao" quando não há formulário; sem as dispensadas nas retroativas ou de diferença)."""
     retroativa = e_retroativa(competencia)
-    return [e for e in ETAPAS if (e != "avaliacao" or tem_avaliacao(competencia)) and not (retroativa and e in ETAPAS_DISPENSADAS_NA_RETROATIVA)]
+    diferenca = competencia.tipo in TIPOS_DIFERENCA
+    return [e for e in ETAPAS
+            if (e != "avaliacao" or tem_avaliacao(competencia))
+            and not (retroativa and e in ETAPAS_DISPENSADAS_NA_RETROATIVA)
+            and not (diferenca and e in ETAPAS_DISPENSADAS_NA_DIFERENCA)]
 
 
 def proxima_etapa(competencia: Competencia, etapa: str) -> str:

@@ -6,6 +6,12 @@ Toda alteração é registrada aqui assim que é feita; commit e push só quando
 Formato de cada entrada: data, e as seções **Adicionado**, **Alterado**, **Corrigido** e **Removido**, conforme o caso.
 Informe também migrações do banco e endpoints novos ou alterados.
 
+## 2026-12-01
+
+### Alterado
+- **Contratos — Competência de diferença de reajuste/repactuação**: fluxo simplificado para os tipos `diferenca_reajuste` e `diferenca_repactuacao`. As etapas de retenção, checklist, CADIN e consolidado são dispensadas; o caminho passa a ser `medição → nota fiscal → OB → concluída`. Avaliação já era dispensada nesses tipos.
+  - Migration: avança para `ordem_bancaria` competências de diferença presas nas etapas dispensadas (`f1a2b3c4d5e6`)
+
 ## 2026-11-30
 
 ### Adicionado

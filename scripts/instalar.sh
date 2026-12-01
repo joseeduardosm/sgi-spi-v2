@@ -228,23 +228,7 @@ timedatectl set-timezone America/Sao_Paulo 2>/dev/null || true
 # 2. Ambiente Python (antes do .env: o hash da senha do admin usa o bcrypt do projeto)
 # ---------------------------------------------------------------------------------------------
 echo "==> Ambiente Python do backend"
-# pydantic-core exige Python ≤ 3.13; se o padrão for 3.14+ usa python3.12
-_PY=python3
-if ! python3 -c "import sys; sys.exit(0 if sys.version_info < (3,14) else 1)" 2>/dev/null; then
-  if ! apt-cache show python3.12 &>/dev/null; then
-    apt-get install -y -q software-properties-common
-    add-apt-repository -y ppa:deadsnakes/ppa
-    apt-get update -q
-  fi
-  apt-get install -y -q python3.12 python3.12-venv
-  _PY=python3.12
-fi
-# Se venv existente usa Python 3.14+, recria com a versão correta
-if [[ -d "$PROJETO/backend/.venv" ]] && ! "$PROJETO/backend/.venv/bin/python" -c "import sys; sys.exit(0 if sys.version_info < (3,14) else 1)" 2>/dev/null; then
-  echo "==> venv existente usa Python 3.14+ — recriando com $_PY"
-  rm -rf "$PROJETO/backend/.venv"
-fi
-[[ -d "$PROJETO/backend/.venv" ]] || como_usuario "$_PY" -m venv "$PROJETO/backend/.venv"
+[[ -d "$PROJETO/backend/.venv" ]] || como_usuario python3 -m venv "$PROJETO/backend/.venv"
 como_usuario "$PROJETO/backend/.venv/bin/pip" install -q --upgrade pip
 if ! python3 -c "import sys; sys.exit(0 if sys.version_info < (3,14) else 1)" 2>/dev/null; then
   echo "==> Python $(python3 --version): compilando dependências com ABI estável"

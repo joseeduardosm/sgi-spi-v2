@@ -421,4 +421,104 @@ APROVAR VERSÕES (Administração › Versões): a homologação envia a tag da 
 A produção só baixa (HTTPS público), não precisa de chave.
 AVISO
 fi
+
+# ---------------------------------------------------------------------------------------------
+# 9. Claude Code, qmd e vault (segundo cérebro do SGI)
+# ---------------------------------------------------------------------------------------------
+echo "==> Claude Code, qmd e vault"
+HOME_USUARIO="$(getent passwd "$USUARIO" | cut -d: -f6)"
+
+# uv / uvx — instala como o usuário do projeto (necessário para uvx rodar serena e outros MCP em Python)
+if ! como_usuario bash -c 'command -v uv >/dev/null 2>&1'; then
+  echo "  Instalando uv (gerenciador de pacotes Python + uvx)"
+  como_usuario bash -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'
+fi
+
+# npm prefix global (~/.npm-global) — evita sudo em "npm install -g"
+if [[ "$(como_usuario npm config get prefix 2>/dev/null)" != "$HOME_USUARIO/.npm-global" ]]; then
+  como_usuario mkdir -p "$HOME_USUARIO/.npm-global"
+  como_usuario npm config set prefix "$HOME_USUARIO/.npm-global"
+fi
+# Garante que ~/.npm-global/bin está no PATH do usuário
+if ! como_usuario bash -c 'grep -q "\.npm-global/bin" ~/.bashrc 2>/dev/null'; then
+  como_usuario bash -c 'echo "export PATH=\"\$HOME/.npm-global/bin:\$PATH\"" >> ~/.bashrc'
+fi
+NPM_BIN="$HOME_USUARIO/.npm-global/bin"
+
+# Claude Code — instala via instalador oficial se ainda não existir
+if ! como_usuario bash -c 'command -v claude >/dev/null 2>&1'; then
+  echo "  Instalando Claude Code"
+  como_usuario bash -c 'curl -fsSL https://claude.ai/install.sh | sh'
+fi
+
+# qmd — motor de busca semântica do vault
+if ! como_usuario bash -c "PATH=\"$NPM_BIN:\$PATH\" command -v qmd >/dev/null 2>&1"; then
+  echo "  Instalando qmd"
+  como_usuario bash -c "PATH=\"$NPM_BIN:\$PATH\" npm install -g @tobilu/qmd"
+fi
+
+# Config do qmd: aponta para ~/vault, define os três modelos locais
+QMD_CONFIG_DIR="$HOME_USUARIO/.config/qmd"
+if [[ ! -f "$QMD_CONFIG_DIR/index.yml" ]]; then
+  echo "  Criando config do qmd (~/.config/qmd/index.yml)"
+  como_usuario mkdir -p "$QMD_CONFIG_DIR"
+  como_usuario bash -c "cat > '$QMD_CONFIG_DIR/index.yml'" <<'QMD_CONF'
+collections:
+  vault:
+    path: __VAULT__
+    pattern: "**/*.md"
+models:
+  embed: hf:ggml-org/embeddinggemma-300M-GGUF/embeddinggemma-300M-Q8_0.gguf
+  generate: hf:tobil/qmd-query-expansion-1.7B-gguf/qmd-query-expansion-1.7B-q4_k_m.gguf
+  rerank: hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf
+QMD_CONF
+  sed -i "s|__VAULT__|$HOME_USUARIO/vault|g" "$QMD_CONFIG_DIR/index.yml"
+fi
+
+# Pasta do vault (criada vazia; preenchida depois com o conteúdo oficial)
+if [[ ! -d "$HOME_USUARIO/vault" ]]; then
+  echo "  Criando pasta ~/vault (será populada com o vault oficial na sincronização)"
+  como_usuario mkdir -p "$HOME_USUARIO/vault"
+fi
+
+# Download dos modelos do qmd (2,2 GB; pulado se já existirem)
+QMD_MODELS_DIR="$HOME_USUARIO/.cache/qmd/models"
+if [[ ! -d "$QMD_MODELS_DIR" ]] || [[ -z "$(ls -A "$QMD_MODELS_DIR" 2>/dev/null)" ]]; then
+  echo "  Baixando modelos do qmd (~2,2 GB — isso pode levar alguns minutos)"
+  como_usuario bash -c "PATH=\"$NPM_BIN:\$PATH\" qmd pull" || \
+    echo "  AVISO: download dos modelos falhou; rode 'qmd pull' manualmente depois de fazer login."
+else
+  echo "  Modelos do qmd já presentes ($QMD_MODELS_DIR)"
+fi
+
+# MCP servers no ~/.claude.json — qmd e context7 (idempotente: não sobrescreve chaves já existentes)
+CLAUDE_JSON="$HOME_USUARIO/.claude.json"
+if [[ ! -f "$CLAUDE_JSON" ]]; then
+  como_usuario bash -c "echo '{}' > '$CLAUDE_JSON'"
+fi
+como_usuario bash -c "python3 - '$CLAUDE_JSON'" <<'PY'
+import json, sys
+path = sys.argv[1]
+with open(path) as f:
+    d = json.load(f)
+mcp = d.setdefault("mcpServers", {})
+mcp.setdefault("qmd", {
+    "type": "stdio",
+    "command": "nice",
+    "args": ["-n", "19", "qmd", "mcp"],
+    "env": {}
+})
+mcp.setdefault("context7", {
+    "type": "stdio",
+    "command": "npx",
+    "args": ["--yes", "@upstash/context7-mcp"],
+    "env": {}
+})
+with open(path, "w") as f:
+    json.dump(d, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+PY
+
+echo "  Vault e qmd prontos. Indexe o vault depois de populá-lo: qmd index"
+
 exit 0

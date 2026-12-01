@@ -23,7 +23,7 @@ from app.api.dependencias import obter_usuario_atual
 from app.api.respostas import CONFLITO, INVALIDO, VALIDACAO, resposta_nao_encontrado
 from app.core.banco import agora_utc, obter_sessao
 from app.core.erros import ErroApi
-from app.models.chamados import STATUS_PENDENTE, STATUS_SOLUCIONADO, Chamado, MarcadorChamados, ServicoChamados, SlaChamados, SubstatusChamados, VinculoMarcadorChamado
+from app.models.chamados import STATUS_PENDENTE, STATUS_SOLUCIONADO, Chamado, MarcadorChamados, RecorrenteChamados, ServicoChamados, SlaChamados, SubstatusChamados, VinculoMarcadorChamado
 from app.models.patrimonio import Bem, ItemMovimentacao, Localizacao, Movimentacao
 from app.models.setor import Setor
 from app.models.usuario import Usuario
@@ -242,8 +242,16 @@ class _Montador:
             fcr=c.fcr, reincidencias=servico.reincidencias(self.sessao, c),
             tipo_relacao=c.tipo_relacao,
             problema=(_prob_resumo(c.problema) if c.problema else None),
-            exige_patrimonio=c.servico.exige_patrimonio,
+            exige_patrimonio=c.servico.exige_patrimonio and _rec_exige_patrimonio(self.sessao, c),
         )
+
+
+def _rec_exige_patrimonio(sessao, c: Chamado) -> bool:
+    """False se for chamado de recorrente com necessita_patrimonio=False."""
+    if not c.recorrente_id:
+        return True
+    rec = sessao.get(RecorrenteChamados, c.recorrente_id)
+    return rec is None or rec.necessita_patrimonio
 
 
 def _relacionavel(c: Chamado) -> ChamadoRelacionavel:

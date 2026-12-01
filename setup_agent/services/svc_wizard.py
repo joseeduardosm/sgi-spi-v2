@@ -502,8 +502,14 @@ def _passo_5_banco(numero: int):
             "SELECT 1 FROM pg_database WHERE datname='sgi_spi'"
         ])
         if "1" not in saida:
-            cod, saida = _run(["sudo", "-u", "postgres", "createdb", "-O", "sgi_spi", "sgi_spi"])
-            log(saida or "Banco sgi_spi criado ✓")
+            cod, saida = _run([
+                "sudo", "-u", "postgres", "psql", "-c",
+                "CREATE DATABASE sgi_spi OWNER sgi_spi;"
+            ])
+            if cod != 0:
+                _marcar_erro(db, numero, f"Falha ao criar banco sgi_spi: {saida.strip()[:300]}")
+                return
+            log(saida.strip() or "Banco sgi_spi criado ✓")
         else:
             log("Banco sgi_spi já existe ✓")
 
@@ -563,7 +569,7 @@ def _passo_6_nginx(numero: int):
                 "-keyout", chave, "-out", cert,
             ])
             if cod == 0:
-                _run(["sudo", "chmod", "600", chave])
+                _run(["sudo", "bash", "-c", f"chmod 600 {chave}"])
                 log(f"Certificado criado em {cert} ✓")
             else:
                 log(f"AVISO: falha ao gerar certificado: {saida}")
@@ -579,9 +585,10 @@ def _passo_6_nginx(numero: int):
             conf = conf.replace(f"|__PROJETO__|", str(projeto)).replace("__PROJETO__", str(projeto))
             conf = conf.replace("__DOMINIO__", dominio)
             Path("/tmp/sgi-spi-nginx.conf").write_text(conf)
-            _run(["sudo", "cp", "/tmp/sgi-spi-nginx.conf", nginx_conf_dest])
-            _run(["sudo", "ln", "-sfn", nginx_conf_dest, "/etc/nginx/sites-enabled/sgi-spi"])
-            _run(["sudo", "rm", "-f", "/etc/nginx/sites-enabled/default"])
+            _run(["sudo", "bash", "-c",
+                  f"cp /tmp/sgi-spi-nginx.conf {nginx_conf_dest} && "
+                  f"ln -sfn {nginx_conf_dest} /etc/nginx/sites-enabled/sgi-spi && "
+                  "rm -f /etc/nginx/sites-enabled/default"])
         else:
             log("AVISO: nginx/sgi-spi.conf não encontrado. Configure o Nginx manualmente.")
 

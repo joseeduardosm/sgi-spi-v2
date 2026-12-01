@@ -322,7 +322,7 @@ class ItemReajusteGravacao(BaseModel):
     indice_percentual: Annotated[Decimal, Field(gt=-100, le=1000, max_digits=18, decimal_places=8)] = Field(
         ..., description="Em pontos percentuais: 2 = reajuste de 2%; −3 = desconto de 3%; 0 = item sem alteração. Maior que −100."
     )
-    valor_referencial: Annotated[Decimal | None, Field(None, ge=0, max_digits=18, decimal_places=4)] = Field(
+    valor_referencial: Annotated[Decimal | None, Field(None, ge=0, max_digits=18, decimal_places=9)] = Field(
         None, description="Teto opcional do preço reajustado (útil no reajuste positivo)."
     )
 

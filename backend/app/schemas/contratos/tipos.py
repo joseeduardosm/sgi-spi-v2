@@ -25,7 +25,7 @@ _TEXTO_DECIMAL = WithJsonSchema({"type": "string", "pattern": r"^-?\d+(\.\d+)?$"
 
 # Tipos prontos para usar nos schemas de resposta: dinheiro, quantidade e fator/índice
 ValorMonetario = Annotated[Decimal, _fixo("0.01"), _TEXTO_DECIMAL]
-# Preço unitário dos itens: até 4 casas (ex.: R$ 0,075 por página); totais continuam em centavos
-ValorUnitario = Annotated[Decimal, _fixo("0.0001"), _TEXTO_DECIMAL]
+# Preço unitário dos itens: até 9 casas (ex.: R$ 0,000075000 por unidade); totais continuam em centavos
+ValorUnitario = Annotated[Decimal, _fixo("0.000000001"), _TEXTO_DECIMAL]
 ValorQuantidade = Annotated[Decimal, _fixo("0.0001"), _TEXTO_DECIMAL]
 ValorFator = Annotated[Decimal, _fixo("0.00000001"), _TEXTO_DECIMAL]

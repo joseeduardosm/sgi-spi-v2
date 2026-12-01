@@ -315,12 +315,12 @@ class ItemReajuste(Base):
     tipo: Mapped[str] = mapped_column(String(20))
     # Dados do item copiados na abertura do reajuste
     quantidade_mensal: Mapped[Decimal] = mapped_column(Numeric(18, 4))
-    valor_unitario_atual: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    valor_unitario_atual: Mapped[Decimal] = mapped_column(Numeric(18, 9))
     # Em pontos percentuais: 2 = 2%
     indice_percentual: Mapped[Decimal] = mapped_column(Numeric(18, 8), default=Decimal(0))
     # Teto opcional do preço reajustado
-    valor_referencial: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
-    valor_unitario_reajustado: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    valor_referencial: Mapped[Decimal | None] = mapped_column(Numeric(18, 9))
+    valor_unitario_reajustado: Mapped[Decimal] = mapped_column(Numeric(18, 9))
 
     reajuste: Mapped[Reajuste] = relationship(back_populates="itens")
 
@@ -559,8 +559,8 @@ class LinhaRepactuacao(Base):
     repactuacao_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("contratos_repactuacoes.id", ondelete="CASCADE"), index=True)
     ordem: Mapped[int] = mapped_column(Integer)
     descricao: Mapped[str] = mapped_column(String(500))
-    valor_vigente: Mapped[Decimal] = mapped_column(Numeric(18, 4))
-    valor_repactuado: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    valor_vigente: Mapped[Decimal] = mapped_column(Numeric(18, 9))
+    valor_repactuado: Mapped[Decimal] = mapped_column(Numeric(18, 9))
 
     repactuacao: Mapped[Repactuacao] = relationship(back_populates="linhas")
     vinculos: Mapped[list["VinculoLinhaRepactuacao"]] = relationship(back_populates="linha", cascade="all, delete-orphan")
@@ -594,8 +594,8 @@ class ItemRepactuacao(Base):
     descricao: Mapped[str] = mapped_column(String(1000))
     tipo: Mapped[str] = mapped_column(String(20))
     quantidade_mensal: Mapped[Decimal] = mapped_column(Numeric(18, 4))
-    valor_unitario_atual: Mapped[Decimal] = mapped_column(Numeric(18, 4))
-    valor_unitario_repactuado: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    valor_unitario_atual: Mapped[Decimal] = mapped_column(Numeric(18, 9))
+    valor_unitario_repactuado: Mapped[Decimal] = mapped_column(Numeric(18, 9))
 
     repactuacao: Mapped[Repactuacao] = relationship(back_populates="itens")
 
@@ -726,7 +726,7 @@ class ItemAlteracao(Base):
     ordem: Mapped[int] = mapped_column(Integer)
     descricao: Mapped[str] = mapped_column(String(1000))
     tipo: Mapped[str] = mapped_column(String(20))
-    valor_unitario: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    valor_unitario: Mapped[Decimal] = mapped_column(Numeric(18, 9))
     # Contínuo: quantidade mensal; sob demanda: limite da vigência
     quantidade_original: Mapped[Decimal] = mapped_column(Numeric(18, 4))
     quantidade_nova: Mapped[Decimal] = mapped_column(Numeric(18, 4))

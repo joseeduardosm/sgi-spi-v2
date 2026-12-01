@@ -140,7 +140,7 @@ def _competencias_medidas(contrato: Contrato, reajuste: Reajuste) -> list[Compet
             if c.tipo == "regular"
             and c.sequencia_vigencia == reajuste.sequencia_vigencia
             and c.competencia >= reajuste.mes_referencia
-            and c.diferenca_coberta_por_reajuste_id is None
+            and c.diferenca_coberta_por_reajuste_id != reajuste.id
             and c.medicao_concluida_em is not None
             # Mês coberto por diferença manual (pago fora do sistema): a diferença dele é a informada à mão
             and not c.diferencas_manuais

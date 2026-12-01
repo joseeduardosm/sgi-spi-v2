@@ -145,7 +145,12 @@ if (( WIZARD )); then
   fi
 
   # Setup Agent: instala dependências no venv do backend (cria se necessário)
+  # Se o venv existente usa Python 3.14+, recria com a versão correta
   VENV="$PROJETO/backend/.venv"
+  if [[ -d "$VENV" ]] && ! "$VENV/bin/python" -c "import sys; sys.exit(0 if sys.version_info < (3,14) else 1)" 2>/dev/null; then
+    echo "==> venv existente usa Python 3.14+ — recriando com $PY_CMD"
+    rm -rf "$VENV"
+  fi
   [[ -d "$VENV" ]] || como_usuario "$PY_CMD" -m venv "$VENV"
   como_usuario "$VENV/bin/pip" install -q --upgrade pip
   como_usuario "$VENV/bin/pip" install -q -r "$PROJETO/setup_agent/requirements.txt"
@@ -248,6 +253,11 @@ if ! python3 -c "import sys; sys.exit(0 if sys.version_info < (3,14) else 1)" 2>
   fi
   apt-get install -y -q python3.12 python3.12-venv
   _PY=python3.12
+fi
+# Se venv existente usa Python 3.14+, recria com a versão correta
+if [[ -d "$PROJETO/backend/.venv" ]] && ! "$PROJETO/backend/.venv/bin/python" -c "import sys; sys.exit(0 if sys.version_info < (3,14) else 1)" 2>/dev/null; then
+  echo "==> venv existente usa Python 3.14+ — recriando com $_PY"
+  rm -rf "$PROJETO/backend/.venv"
 fi
 [[ -d "$PROJETO/backend/.venv" ]] || como_usuario "$_PY" -m venv "$PROJETO/backend/.venv"
 como_usuario "$PROJETO/backend/.venv/bin/pip" install -q --upgrade pip

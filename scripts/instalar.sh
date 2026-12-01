@@ -47,6 +47,7 @@ SUBSTITUIR=0
 HOMOLOGACAO=0
 SEM_TESTES=0
 PACOTES=1
+WIZARD=0  # Modo wizard: bootstrap mínimo e abre o Setup Agent em :8080
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --porta) PORTA="$2"; shift 2 ;;
@@ -58,6 +59,7 @@ while [[ $# -gt 0 ]]; do
     --diretorio) DIRETORIO="$2"; shift 2 ;;
     --ramo) RAMO="$2"; shift 2 ;;
     --atualizar) ATUALIZAR=1; shift ;;
+    --wizard) WIZARD=1; shift ;;
     *) echo "Opção desconhecida: $1" >&2; exit 1 ;;
   esac
 done
@@ -114,6 +116,82 @@ else
   exec bash "$PROJETO/scripts/instalar.sh" "${OPCOES[@]}"
 fi
 ENV="$PROJETO/backend/.env"
+
+# ---------------------------------------------------------------------------------------------
+# MODO WIZARD: bootstrap mínimo, Setup Agent em :8080, usuário continua pela web
+# ---------------------------------------------------------------------------------------------
+if (( WIZARD )); then
+  echo "==> Modo wizard: instalando o mínimo e abrindo o Setup Agent em :8080"
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -q
+  apt-get install -y -q python3 python3-venv python3-pip
+
+  # Setup Agent: instala dependências no venv do backend (cria se necessário)
+  VENV="$PROJETO/backend/.venv"
+  [[ -d "$VENV" ]] || como_usuario python3 -m venv "$VENV"
+  como_usuario "$VENV/bin/pip" install -q --upgrade pip
+  como_usuario "$VENV/bin/pip" install -q -r "$PROJETO/setup_agent/requirements.txt"
+
+  # Sudoers estendidos para o wizard (apt-get, pg, nginx -t, systemctl, openssl)
+  SYSTEMCTL="$(command -v systemctl)"
+  APTGET="$(command -v apt-get)"
+  PG_PSQL="$(command -v psql || true)"
+  cat > /etc/sudoers.d/sgi-setup-wizard <<SUDOERS
+# Permissões temporárias para o wizard de instalação. Removidas ao concluir a instalação.
+$USUARIO ALL=(root) NOPASSWD: $SYSTEMCTL *, $APTGET *, /usr/bin/openssl *, /usr/bin/pg_ctlcluster *, /usr/bin/createdb *, /usr/bin/createuser *
+$USUARIO ALL=(postgres) NOPASSWD: $(command -v psql) *
+SUDOERS
+  chmod 440 /etc/sudoers.d/sgi-setup-wizard
+  visudo -cf /etc/sudoers.d/sgi-setup-wizard >/dev/null
+
+  # Sudoers de restart permanente (também necessário pelo wizard)
+  SYSTEMCTL_PATH="$(command -v systemctl)"
+  cat > /etc/sudoers.d/sgi-setup-agent <<SUDOERS2
+$USUARIO ALL=(root) NOPASSWD: $SYSTEMCTL_PATH start sgi-spi-api, $SYSTEMCTL_PATH stop sgi-spi-api, $SYSTEMCTL_PATH restart sgi-spi-api, $SYSTEMCTL_PATH status sgi-spi-api, $SYSTEMCTL_PATH start sgi-spi-atualizar, $SYSTEMCTL_PATH stop sgi-spi-atualizar, $SYSTEMCTL_PATH restart sgi-spi-atualizar, $SYSTEMCTL_PATH status sgi-spi-atualizar, $SYSTEMCTL_PATH start nginx, $SYSTEMCTL_PATH stop nginx, $SYSTEMCTL_PATH restart nginx, $SYSTEMCTL_PATH reload nginx, $SYSTEMCTL_PATH status nginx, /usr/sbin/nginx -t
+SUDOERS2
+  chmod 440 /etc/sudoers.d/sgi-setup-agent
+  visudo -cf /etc/sudoers.d/sgi-setup-agent >/dev/null
+
+  # Gera uma senha temporária para o Setup Agent (exibida uma vez)
+  SETUP_ENV="$PROJETO/setup_agent/.env"
+  if [[ ! -f "$SETUP_ENV" ]]; then
+    SENHA_TEMP="$(openssl rand -base64 12 | tr -dc 'a-zA-Z0-9' | head -c 14)"
+    HASH_TEMP="$(como_usuario "$VENV/bin/python" -c \
+      "import bcrypt; print(bcrypt.hashpw(b'${SENHA_TEMP}', bcrypt.gensalt()).decode())")"
+    cat > "$SETUP_ENV" <<DOTENV
+SETUP_PORTA=8080
+SETUP_ADMIN_HASH=$HASH_TEMP
+SETUP_PROJETO_PATH=$PROJETO
+SETUP_VAULT_PATH=$(getent passwd "$USUARIO" | cut -d: -f6)/vault
+SETUP_SGI_URL=http://127.0.0.1:8000
+DOTENV
+    chown "$USUARIO:$USUARIO" "$SETUP_ENV"
+    chmod 600 "$SETUP_ENV"
+  else
+    SENHA_TEMP="(use a senha já configurada em $SETUP_ENV)"
+  fi
+
+  # Detecta o IP principal do servidor
+  IP_SERVIDOR="$(ip route get 1 | awk '{print $7; exit}' 2>/dev/null || hostname -I | awk '{print $1}')"
+
+  echo ""
+  echo "============================================================"
+  echo "  Setup Agent pronto. Acesse o wizard pelo navegador:"
+  echo ""
+  echo "  http://${IP_SERVIDOR}:8080/wizard"
+  echo ""
+  echo "  Senha do admin do Setup Agent: ${SENHA_TEMP}"
+  echo "============================================================"
+  echo ""
+
+  # Inicia o Setup Agent em foreground como o usuário do projeto (Ctrl+C para parar)
+  # Quando o wizard concluir, o passo 7 instala o serviço systemd permanente
+  sudo -u "$USUARIO" -H bash -c "
+    cd '$PROJETO'
+    SETUP_ADMIN_HASH='$HASH_TEMP' \
+    '$VENV/bin/uvicorn' setup_agent.main:app --host 0.0.0.0 --port 8080
+  "
+fi
 
 echo "==> Projeto em $PROJETO (usuário $USUARIO, domínio $DOMINIO$( (( HOMOLOGACAO )) && echo ', HOMOLOGAÇÃO'))"
 

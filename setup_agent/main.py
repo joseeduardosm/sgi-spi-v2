@@ -39,6 +39,7 @@ from setup_agent.banco import inicializar_banco
 from setup_agent.routes import autenticacao as rota_auth
 from setup_agent.routes import infraestrutura as rota_infra
 from setup_agent.routes import manutencao as rota_manutencao
+from setup_agent.routes import wizard as rota_wizard
 
 # Diretório da interface de recuperação HTML
 _UI_DIR = Path(__file__).parent / "ui"
@@ -101,6 +102,7 @@ app.add_middleware(
 
 # Registra roteadores
 app.include_router(rota_manutencao.roteador)      # /status e /saude (sem autenticação)
+app.include_router(rota_wizard.roteador)           # /wizard/* (sem auth enquanto em andamento)
 app.include_router(rota_auth.roteador)             # /auth/login, /auth/sgi, /auth/eu
 app.include_router(rota_infra.roteador)            # /infra/* (autenticado)
 
@@ -117,3 +119,12 @@ def raiz():
     if index.exists():
         return FileResponse(str(index))
     return {"agente": "SGI Setup Agent", "ui": "/ui/index.html", "docs": "/docs"}
+
+
+@app.get("/wizard", include_in_schema=False)
+def pagina_wizard():
+    """Interface web do wizard de instalação."""
+    wizard_html = _UI_DIR / "wizard.html"
+    if wizard_html.exists():
+        return FileResponse(str(wizard_html))
+    return {"mensagem": "Wizard não disponível. Acesse /docs para a API."}

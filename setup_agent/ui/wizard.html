@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup Agent — Wizard de Instalação</title>
+<style>
+  :root {
+    --bg: #0f1117; --bg2: #1a1d2e; --bg3: #252840;
+    --borda: #333654; --texto: #e2e4f0; --texto2: #9095b4;
+    --primaria: #6366f1; --primaria-hover: #4f52d4;
+    --verde: #22c55e; --vermelho: #ef4444; --amarelo: #f59e0b;
+    --radius: 8px; --mono: 'Courier New', monospace;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--texto); font: 15px/1.6 system-ui, sans-serif; min-height: 100vh; }
+  a { color: var(--primaria); }
+
+  /* Layout */
+  .layout { display: grid; grid-template-columns: 280px 1fr; min-height: 100vh; }
+  @media (max-width: 700px) { .layout { grid-template-columns: 1fr; } }
+
+  /* Sidebar */
+  .sidebar { background: var(--bg2); border-right: 1px solid var(--borda); padding: 24px 0; }
+  .sidebar-logo { padding: 0 20px 20px; border-bottom: 1px solid var(--borda); margin-bottom: 12px; }
+  .sidebar-logo h1 { font-size: 1.1rem; color: var(--primaria); }
+  .sidebar-logo small { color: var(--texto2); font-size: 0.8rem; }
+  .passo-item { display: flex; align-items: center; gap: 12px; padding: 10px 20px; cursor: pointer;
+    border-left: 3px solid transparent; transition: background .15s; }
+  .passo-item:hover { background: var(--bg3); }
+  .passo-item.ativo { background: var(--bg3); border-left-color: var(--primaria); }
+  .passo-num { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center;
+    justify-content: center; font-size: 0.8rem; font-weight: 700; flex-shrink: 0;
+    background: var(--bg3); color: var(--texto2); border: 1.5px solid var(--borda); }
+  .passo-item.concluido .passo-num { background: var(--verde); color: #fff; border-color: var(--verde); }
+  .passo-item.em_andamento .passo-num { background: var(--amarelo); color: #000; border-color: var(--amarelo); }
+  .passo-item.erro .passo-num { background: var(--vermelho); color: #fff; border-color: var(--vermelho); }
+  .passo-rotulo { font-size: 0.9rem; }
+  .passo-item.concluido .passo-rotulo { color: var(--verde); }
+  .passo-item.em_andamento .passo-rotulo { color: var(--amarelo); }
+  .passo-item.erro .passo-rotulo { color: var(--vermelho); }
+
+  /* Conteúdo */
+  .conteudo { padding: 32px; max-width: 760px; }
+  .topo { margin-bottom: 28px; }
+  .topo h2 { font-size: 1.5rem; margin-bottom: 4px; }
+  .topo p { color: var(--texto2); }
+  .progresso-barra { height: 4px; background: var(--bg3); border-radius: 2px; margin-bottom: 28px; }
+  .progresso-barra-fill { height: 100%; background: var(--primaria); border-radius: 2px; transition: width .4s; }
+
+  /* Cards */
+  .card { background: var(--bg2); border: 1px solid var(--borda); border-radius: var(--radius); padding: 20px; margin-bottom: 16px; }
+  .card h3 { font-size: 1rem; margin-bottom: 12px; }
+
+  /* Formulário */
+  .campo { margin-bottom: 14px; }
+  label { display: block; font-size: 0.85rem; color: var(--texto2); margin-bottom: 5px; }
+  input[type=text], input[type=password], input[type=number], select {
+    width: 100%; background: var(--bg3); border: 1px solid var(--borda); border-radius: 6px;
+    color: var(--texto); padding: 9px 12px; font-size: 0.95rem; outline: none;
+    transition: border-color .15s;
+  }
+  input:focus, select:focus { border-color: var(--primaria); }
+  .dica { font-size: 0.8rem; color: var(--texto2); margin-top: 4px; }
+
+  /* Botões */
+  .btn { padding: 9px 20px; border: none; border-radius: 6px; cursor: pointer; font-size: 0.9rem;
+    font-weight: 600; transition: opacity .15s; display: inline-flex; align-items: center; gap: 7px; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn-primario { background: var(--primaria); color: #fff; }
+  .btn-primario:hover:not(:disabled) { background: var(--primaria-hover); }
+  .btn-secundario { background: var(--bg3); color: var(--texto); border: 1px solid var(--borda); }
+  .btn-secundario:hover:not(:disabled) { background: var(--borda); }
+  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+
+  /* Log */
+  .log-box { background: #0a0a0f; border: 1px solid var(--borda); border-radius: 6px;
+    padding: 12px; font-family: var(--mono); font-size: 0.8rem; white-space: pre-wrap;
+    max-height: 320px; overflow-y: auto; color: #a8d8a8; margin-top: 14px; }
+  .log-vazio { color: var(--texto2); font-style: italic; }
+
+  /* Alerta */
+  .alerta { padding: 12px 16px; border-radius: 6px; margin-bottom: 16px; font-size: 0.9rem; }
+  .alerta-info { background: rgba(99,102,241,.15); border: 1px solid var(--primaria); }
+  .alerta-ok { background: rgba(34,197,94,.12); border: 1px solid var(--verde); }
+  .alerta-erro { background: rgba(239,68,68,.12); border: 1px solid var(--vermelho); }
+
+  /* Spinner */
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.3);
+    border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; display: inline-block; }
+
+  /* Concluído */
+  .concluido-banner { text-align: center; padding: 48px 24px; }
+  .concluido-banner .icone { font-size: 4rem; margin-bottom: 16px; }
+  .concluido-banner h2 { font-size: 1.8rem; color: var(--verde); margin-bottom: 8px; }
+  .concluido-banner p { color: var(--texto2); margin-bottom: 20px; }
+  .url-acesso { font-family: var(--mono); font-size: 1.1rem; color: var(--primaria);
+    background: var(--bg3); padding: 10px 20px; border-radius: 6px; display: inline-block; }
+</style>
+</head>
+<body>
+
+<div class="layout">
+  <!-- Sidebar: lista de passos -->
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <h1>SGI Setup Agent</h1>
+      <small>Wizard de instalação</small>
+    </div>
+    <div id="lista-passos"></div>
+  </aside>
+
+  <!-- Conteúdo do passo atual -->
+  <main class="conteudo">
+    <div class="progresso-barra"><div class="progresso-barra-fill" id="barra-progresso" style="width:0%"></div></div>
+    <div id="area-passo"></div>
+  </main>
+</div>
+
+<script>
+// ---- Estado global ----
+let estado = { passos: [], concluidos: 0, wizard_concluido: false };
+let passoAtivo = 1;
+let pollingLog = null;
+
+// ---- Metadados dos passos ----
+const META = {
+  1: {
+    titulo: 'Verificação do ambiente',
+    descricao: 'Confirma que o servidor atende os requisitos: Ubuntu 22+, espaço em disco e Python 3.',
+    campos: [],
+    executavel: true,
+  },
+  2: {
+    titulo: 'Dependências do sistema',
+    descricao: 'Instala PostgreSQL, Nginx, Node 22 e demais pacotes via apt-get.',
+    campos: [],
+    executavel: true,
+  },
+  3: {
+    titulo: 'Código do sistema',
+    descricao: 'Clona o repositório do SGI SPI e instala as dependências Python.',
+    campos: [
+      { id: 'repositorio', label: 'URL do repositório Git', placeholder: 'https://github.com/joseeduardosm/sgi-spi-v2.git', tipo: 'text' },
+      { id: 'ramo', label: 'Ramo (branch)', placeholder: 'estado-atual-servidor', tipo: 'text' },
+    ],
+    executavel: true,
+  },
+  4: {
+    titulo: 'Configuração do ambiente',
+    descricao: 'Gera o backend/.env com as senhas e parâmetros do sistema.',
+    campos: [
+      { id: 'dominio', label: 'Domínio ou IP do servidor', placeholder: 'portal.spi.sp.gov.br ou 192.168.1.10', tipo: 'text', obrigatorio: true },
+      { id: 'modo', label: 'Modo', tipo: 'select', opcoes: [{ valor: 'producao', rotulo: 'Produção' }, { valor: 'homologacao', rotulo: 'Homologação' }] },
+      { id: 'senha_admin', label: 'Senha do SuperRoot (login: root)', tipo: 'password', obrigatorio: true, dica: 'Mínimo 10 caracteres. Guarde em lugar seguro.' },
+      { id: 'senha_admin2', label: 'Confirme a senha', tipo: 'password', obrigatorio: true },
+    ],
+    executavel: true,
+  },
+  5: {
+    titulo: 'Banco de dados',
+    descricao: 'Cria o usuário e banco PostgreSQL, executa as migrações (alembic upgrade head).',
+    campos: [],
+    executavel: true,
+  },
+  6: {
+    titulo: 'Nginx',
+    descricao: 'Gera certificado autoassinado e configura o Nginx como proxy reverso.',
+    campos: [],
+    executavel: true,
+  },
+  7: {
+    titulo: 'Serviços systemd',
+    descricao: 'Instala e habilita a API do SGI, o Setup Agent e os timers de tarefas agendadas.',
+    campos: [],
+    executavel: true,
+  },
+  8: {
+    titulo: 'Integrações',
+    descricao: 'Verifica conectividade com SMTP, GLPI, BookStack e LDAP (passo facultativo).',
+    campos: [
+      { id: 'smtp_host', label: 'Servidor SMTP (deixe em branco para pular)', placeholder: 'smtp.exemplo.com', tipo: 'text' },
+      { id: 'smtp_porta', label: 'Porta SMTP', placeholder: '587', tipo: 'number' },
+      { id: 'glpi_url', label: 'URL do GLPI (deixe em branco para pular)', placeholder: 'https://glpi.exemplo.com', tipo: 'text' },
+    ],
+    executavel: true,
+  },
+  9: {
+    titulo: 'Finalizar',
+    descricao: 'Compila o frontend Angular, reinicia o SGI e verifica o funcionamento.',
+    campos: [],
+    executavel: true,
+  },
+};
+
+// ---- Utilitários ----
+function estadoPasso(numero) {
+  const p = estado.passos.find(p => p.numero === numero);
+  return p ? p.estado : 'pendente';
+}
+
+function iconeEstado(est) {
+  if (est === 'concluido') return '✓';
+  if (est === 'em_andamento') return '…';
+  if (est === 'erro') return '✗';
+  return '';
+}
+
+// ---- Renderização da sidebar ----
+function renderSidebar() {
+  const el = document.getElementById('lista-passos');
+  el.innerHTML = estado.passos.map(p => `
+    <div class="passo-item ${p.estado} ${p.numero === passoAtivo ? 'ativo' : ''}"
+         onclick="irParaPasso(${p.numero})">
+      <div class="passo-num">${p.estado === 'concluido' ? '✓' : p.estado === 'erro' ? '✗' : p.numero}</div>
+      <div class="passo-rotulo">${META[p.numero]?.titulo || p.nome}</div>
+    </div>
+  `).join('');
+  const pct = (estado.concluidos / 9 * 100).toFixed(0);
+  document.getElementById('barra-progresso').style.width = pct + '%';
+}
+
+// ---- Renderização do passo atual ----
+function renderPasso(numero) {
+  const passo = estado.passos.find(p => p.numero === numero);
+  const meta = META[numero];
+  if (!passo || !meta) return;
+
+  const est = passo.estado;
+  const area = document.getElementById('area-passo');
+
+  if (estado.wizard_concluido) {
+    const dominio = window._dominioCfg || '';
+    area.innerHTML = `
+      <div class="concluido-banner">
+        <div class="icone">🎉</div>
+        <h2>Instalação concluída!</h2>
+        <p>O SGI SPI está instalado e operacional.</p>
+        ${dominio ? `<a href="https://${dominio}/" class="url-acesso">https://${dominio}/</a>` : ''}
+      </div>`;
+    return;
+  }
+
+  let formHtml = '';
+  if (meta.campos.length > 0 && est !== 'concluido') {
+    formHtml = `<div class="card"><h3>Configuração</h3>` +
+      meta.campos.map(c => {
+        if (c.tipo === 'select') {
+          return `<div class="campo"><label>${c.label}</label>
+            <select id="cfg-${c.id}">${c.opcoes.map(o => `<option value="${o.valor}">${o.rotulo}</option>`).join('')}</select>
+            ${c.dica ? `<div class="dica">${c.dica}</div>` : ''}</div>`;
+        }
+        return `<div class="campo"><label>${c.label}${c.obrigatorio ? ' *' : ''}</label>
+          <input type="${c.tipo}" id="cfg-${c.id}" placeholder="${c.placeholder||''}" autocomplete="off">
+          ${c.dica ? `<div class="dica">${c.dica}</div>` : ''}</div>`;
+      }).join('') +
+      `<div class="btn-row"><button class="btn btn-secundario" onclick="salvarConfig(${numero})">Salvar configuração</button></div>
+      </div>`;
+  }
+
+  let alertaHtml = '';
+  if (est === 'concluido') alertaHtml = `<div class="alerta alerta-ok">✓ Passo concluído com sucesso.</div>`;
+  if (est === 'erro') alertaHtml = `<div class="alerta alerta-erro">✗ Erro na execução. Veja o log abaixo e tente novamente.</div>`;
+  if (est === 'em_andamento') alertaHtml = `<div class="alerta alerta-info"><span class="spinner"></span> Em execução... consulte o log abaixo.</div>`;
+
+  const podeExecutar = meta.executavel && est !== 'em_andamento';
+  const btnLabel = est === 'erro' ? 'Tentar novamente' : est === 'concluido' ? 'Reexecutar' : 'Executar este passo';
+
+  const temProximo = numero < 9 && est === 'concluido';
+
+  area.innerHTML = `
+    <div class="topo">
+      <h2>${meta.titulo}</h2>
+      <p>${meta.descricao}</p>
+    </div>
+    ${alertaHtml}
+    ${formHtml}
+    <div class="card">
+      <div class="btn-row">
+        ${podeExecutar ? `<button class="btn btn-primario" onclick="executarPasso(${numero})">${btnLabel}</button>` : ''}
+        ${numero === 8 ? `<button class="btn btn-secundario" onclick="pularPasso(${numero})">Pular integrações</button>` : ''}
+        ${temProximo ? `<button class="btn btn-secundario" onclick="irParaPasso(${numero+1})">Próximo →</button>` : ''}
+      </div>
+      <div id="log-${numero}" class="log-box log-vazio">(aguardando execução)</div>
+    </div>`;
+
+  // Carrega o log atual
+  carregarLog(numero);
+}
+
+// ---- Ações ----
+async function salvarConfig(numero) {
+  const meta = META[numero];
+  const cfg = {};
+
+  for (const campo of meta.campos) {
+    const el = document.getElementById(`cfg-${campo.id}`);
+    if (el) cfg[campo.id] = el.value;
+  }
+
+  // Validação do passo 4
+  if (numero === 4) {
+    if (!cfg.dominio) { alert('Informe o domínio ou IP.'); return; }
+    if (!cfg.senha_admin || cfg.senha_admin.length < 10) { alert('Senha deve ter no mínimo 10 caracteres.'); return; }
+    if (cfg.senha_admin !== cfg.senha_admin2) { alert('As senhas não coincidem.'); return; }
+    window._dominioCfg = cfg.dominio;
+    delete cfg.senha_admin2; // não envia a confirmação para o backend
+  }
+
+  const r = await fetch(`/wizard/passo/${numero}/configurar`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ configuracao: cfg }),
+  });
+  if (r.ok) {
+    alert('Configuração salva. Clique em "Executar este passo" para continuar.');
+  } else {
+    alert('Erro ao salvar: ' + (await r.text()));
+  }
+}
+
+async function executarPasso(numero) {
+  const r = await fetch(`/wizard/passo/${numero}/executar`, { method: 'POST' });
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({ detail: 'Erro desconhecido' }));
+    alert(err.detail || 'Erro ao iniciar o passo.');
+    return;
+  }
+  await carregarEstado();
+  iniciarPollingLog(numero);
+}
+
+async function pularPasso(numero) {
+  // Marca o passo de integrações como concluído sem executar
+  await fetch(`/wizard/passo/${numero}/configurar`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ configuracao: { pulado: true } }),
+  });
+  await executarPasso(numero);
+}
+
+function irParaPasso(numero) {
+  if (pollingLog) { clearInterval(pollingLog); pollingLog = null; }
+  passoAtivo = numero;
+  renderSidebar();
+  renderPasso(numero);
+}
+
+async function carregarLog(numero) {
+  const el = document.getElementById(`log-${numero}`);
+  if (!el) return;
+  const r = await fetch(`/wizard/passo/${numero}/log`);
+  if (r.ok) {
+    const d = await r.json();
+    if (d.log) {
+      el.classList.remove('log-vazio');
+      el.textContent = d.log;
+      el.scrollTop = el.scrollHeight;
+    }
+  }
+}
+
+function iniciarPollingLog(numero) {
+  if (pollingLog) clearInterval(pollingLog);
+  pollingLog = setInterval(async () => {
+    await carregarLog(numero);
+    await carregarEstado();
+    const est = estadoPasso(numero);
+    if (est === 'concluido' || est === 'erro') {
+      clearInterval(pollingLog);
+      pollingLog = null;
+      renderSidebar();
+      renderPasso(numero);
+    }
+  }, 1500);
+}
+
+async function carregarEstado() {
+  try {
+    const r = await fetch('/wizard/estado');
+    if (r.ok) {
+      estado = await r.json();
+      renderSidebar();
+    }
+  } catch (_) {}
+}
+
+// ---- Init ----
+(async () => {
+  await carregarEstado();
+  // Vai para o primeiro passo não concluído
+  const nao_concluido = estado.passos.find(p => p.estado !== 'concluido');
+  if (nao_concluido) {
+    passoAtivo = nao_concluido.numero;
+  } else if (estado.passos.length > 0) {
+    passoAtivo = 9;
+  }
+  renderSidebar();
+  renderPasso(passoAtivo);
+  // Se um passo está em andamento ao abrir, retoma o polling
+  const em_andamento = estado.passos.find(p => p.estado === 'em_andamento');
+  if (em_andamento) {
+    passoAtivo = em_andamento.numero;
+    iniciarPollingLog(em_andamento.numero);
+  }
+})();
+</script>
+</body>
+</html>

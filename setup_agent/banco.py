@@ -76,12 +76,30 @@ def inicializar_banco():
     # Importa os modelos para registrá-los no metadata da Base
     import setup_agent.models.admin  # noqa: F401
     import setup_agent.models.release  # noqa: F401
+    import setup_agent.models.wizard  # noqa: F401
 
     Base.metadata.create_all(bind=obter_engine())
 
 
 def obter_sessao():
     """Dependência FastAPI: entrega uma sessão SQLite e fecha ao terminar o request."""
+    global _SessionLocal
+    if _SessionLocal is None:
+        _SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=obter_engine())
+
+    sessao: Session = _SessionLocal()
+    try:
+        yield sessao
+    finally:
+        sessao.close()
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def obter_sessao_sincrona():
+    """Context manager para uso fora de requests FastAPI (services, threads de background)."""
     global _SessionLocal
     if _SessionLocal is None:
         _SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=obter_engine())

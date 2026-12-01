@@ -189,3 +189,12 @@ async def obter_admin_autenticado(
         detail="Token inválido ou expirado",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+
+def token_bearer_opcional(
+    credenciais: HTTPAuthorizationCredentials | None = Depends(esquema_bearer),
+) -> str | None:
+    """Dependência FastAPI: retorna o token Bearer se presente, None caso contrário.
+    Usada pelo wizard para permitir acesso anônimo enquanto o wizard não foi concluído.
+    """
+    return credenciais.credentials if credenciais else None

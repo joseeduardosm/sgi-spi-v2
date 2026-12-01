@@ -380,10 +380,10 @@ def pessoas(equipe_id: uuid.UUID | None = None, busca: str = Query("", max_lengt
         for t in sessao.scalars(select(Tarefa).where(Tarefa.equipe_id == equipe_id)):
             atrasada = t.status in servico.OPERACIONAIS and servico._comparavel(t.prazo) < agora
             for i in servico.envolvidos(t):
-                c = extras.setdefault(i, {"a_fazer": 0, "em_andamento": 0, "atrasadas": 0, "em_validacao": 0, "concluidas": 0})
+                c = extras.setdefault(i, {"a_fazer": 0, "em_aprovacao": 0, "em_andamento": 0, "atrasado": 0, "atrasadas": 0, "em_validacao": 0, "concluidas": 0})
                 c["concluidas" if t.status == "concluida" else t.status] += 1
                 c["atrasadas"] += atrasada
-        vazio = {"a_fazer": 0, "em_andamento": 0, "atrasadas": 0, "em_validacao": 0, "concluidas": 0}
+        vazio = {"a_fazer": 0, "em_aprovacao": 0, "em_andamento": 0, "atrasado": 0, "atrasadas": 0, "em_validacao": 0, "concluidas": 0}
         extras = {u.id: {"na_equipe": ContagemEquipe(**extras.get(u.id, vazio))} for u in usuarios}
     lista = [PessoaCarga(id=u.id, nome=u.nome_completo or u.login, login=u.login, cargo=u.cargo or "", **cargas[u.id], **extras.get(u.id, {}))
              for u in usuarios]
@@ -874,12 +874,27 @@ async def criar_com_anexos(dados: str = Form(...), arquivos: list[UploadFile] = 
 def _rdm_leitura(sessao: Session, usuario: Usuario, t: Tarefa) -> RdmLeitura:
     rdm = servico_rdm.da_tarefa(sessao, t)
     formulario = FormularioRdm.model_validate(rdm.dados) if rdm is not None else servico_rdm.formulario_inicial(t, usuario)
+    # Nomes separados por papel para o seletor de pessoas na tela
+    membros_nomes: list[str] = []
+    lideres_nomes: list[str] = []
+    if t.equipe:
+        for m in t.equipe.membros:
+            p = _pessoa(sessao, m.usuario_id)
+            if p:
+                membros_nomes.append(p.nome)
+        for l in t.equipe.lideres:
+            p = _pessoa(sessao, l.usuario_id)
+            if p:
+                lideres_nomes.append(p.nome)
+        membros_nomes = sorted(set(membros_nomes))
+        lideres_nomes = sorted(set(lideres_nomes))
     return RdmLeitura(
         tarefa_numero=t.numero, tarefa_titulo=t.titulo, existe=rdm is not None, numero=rdm.numero if rdm else "",
         rotulo=servico_rdm.rotulo(rdm) if rdm else f"RDM SGI (sem número) - {formulario.titulo}", situacao=rdm.situacao if rdm else "rascunho",
         formulario=formulario, enviada_em=_utc(rdm.enviada_em) if rdm else None, enviada_por_nome=rdm.enviada_por_nome if rdm else "",
         decidida_em=_utc(rdm.decidida_em) if rdm else None, decidida_por_nome=rdm.decidida_por_nome if rdm else "",
         motivo_reprovacao=rdm.motivo_reprovacao if rdm else "", tem_pdf=bool(rdm and rdm.pdf_anexo_id),
+        membros=membros_nomes, lideres=lideres_nomes,
         pode_editar=servico_rdm.pode_editar(sessao, usuario, t, rdm), pode_decidir=servico_rdm.pode_decidir(sessao, usuario, t, rdm),
     )
 

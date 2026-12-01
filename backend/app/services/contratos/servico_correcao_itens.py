@@ -27,9 +27,10 @@ from app.services.contratos.servico_contratos import designacoes_vigentes, eh_ad
 from app.services.servico_auditoria import auditar
 
 CAMPOS = ("valor_unitario", "quantidade_mensal", "quantidade_total", "unidade_fornecimento", "codigo_classe", "codigo_natureza_despesa", "codigo_siafisico",
-          "codigo_catmat_catser", "calcula_pro_rata")
+          "codigo_catmat_catser", "calcula_pro_rata", "tipo")
 DECIMAIS = ("valor_unitario", "quantidade_mensal", "quantidade_total")
 BOOLEANOS = ("calcula_pro_rata",)
+TIPOS_ITEM = ("continuo", "sob_demanda")
 ZERO = Decimal(0)
 
 
@@ -123,14 +124,18 @@ def montar_mudancas(contrato: Contrato, dados: GravacaoCorrecao) -> list[dict]:
             raise ErroRegraContrato(f"O preço de \"{item.descricao}\" já foi reajustado: use o reajuste (ou a repactuação) para mudá-lo.")
         if ("quantidade_mensal" in campos or "quantidade_total" in campos) and item.id in aditados:
             raise ErroRegraContrato(f"A quantidade de \"{item.descricao}\" já foi aditada ou suprimida: use um novo aditamento ou supressão.")
-        if "quantidade_total" in campos and item.tipo != "sob_demanda":
-            raise ErroRegraContrato(f"\"{item.descricao}\" é contínuo: a quantidade total é calculada (mensal × meses).")
+        # Determina o tipo resultante (pode estar sendo alterado nesta correção)
+        novo_tipo = campos["tipo"]["para"] if "tipo" in campos else item.tipo
+        if "tipo" in campos and campos["tipo"]["para"] not in TIPOS_ITEM:
+            raise ErroRegraContrato(f"\"{item.descricao}\": tipo inválido. Use 'continuo' ou 'sob_demanda'.")
+        if "quantidade_total" in campos and novo_tipo != "sob_demanda":
+            raise ErroRegraContrato(f"\"{item.descricao}\" é contínuo: a quantidade total é calculada (mensal × meses). Mude o tipo primeiro.")
         novo_mensal = Decimal(campos["quantidade_mensal"]["para"]) if "quantidade_mensal" in campos else item.quantidade_mensal
         novo_total = Decimal(campos["quantidade_total"]["para"]) if "quantidade_total" in campos else item.quantidade_total
-        if item.tipo == "continuo" and novo_mensal <= 0:
+        if novo_tipo == "continuo" and novo_mensal <= 0:
             raise ErroRegraContrato(f"\"{item.descricao}\": item contínuo exige quantidade mensal maior que zero.")
-        if item.tipo == "sob_demanda" and novo_total <= 0:
-            raise ErroRegraContrato(f"\"{item.descricao}\": item sob demanda exige quantidade total maior que zero.")
+        if novo_tipo == "sob_demanda" and novo_total <= 0:
+            raise ErroRegraContrato(f"\"{item.descricao}\": item sob demanda exige quantidade total maior que zero (informe a quantidade total junto com a mudança de tipo).")
         mudancas.append({"item_id": str(item.id), "descricao": item.descricao, "campos": campos})
     if not mudancas:
         raise ErroRegraContrato("Nenhum valor mudou em relação ao cadastro atual.")

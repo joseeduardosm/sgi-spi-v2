@@ -49,9 +49,13 @@ from app.services.servico_auditoria import auditar
 from app.services.servico_smtp import SemServidorAtivo
 
 ETAPAS = (
-    ("chamado", "Chamado no GLPI"), ("documentos", "Documentos"), ("resolucao", "Resolução"), ("protocolo", "Número no Protocolo"),
+    ("chamado", "Chamado"), ("documentos", "Documentos"), ("resolucao", "Resolução"), ("protocolo", "Número no Protocolo"),
     ("publicacao", "Publicação no D.O.E."), ("posse", "Posse"), ("concluida", "Entrada no SGI"),
 )
+
+def _rotulo_chamado(sessao: Session) -> str:
+    """Rótulo da etapa de chamado varia conforme o destino configurado nos parâmetros."""
+    return "Chamado no SGI" if chamados_rh.destino(sessao) == "chamados" else "Chamado no GLPI"
 MESES = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
 
 
@@ -172,7 +176,8 @@ def _resumo(sessao: Session, admissao: Admissao) -> dict:
     ficha, cargo = _ficha(sessao, admissao), sessao.get(Cargo, admissao.cargo_id)
     etapa = etapa_atual(admissao)
     return dict(id=admissao.id, ficha_id=ficha.id, nome=ficha.nome_completo, login_proposto=ficha.login_proposto, cargo_rotulo=cargo.rotulo,
-                setor_nome=sessao.get(Setor, cargo.setor_id).nome, status=admissao.status, etapa=etapa, etapa_rotulo=dict(ETAPAS)[etapa], atualizado_em=admissao.atualizado_em)
+                setor_nome=sessao.get(Setor, cargo.setor_id).nome, status=admissao.status, etapa=etapa,
+                etapa_rotulo=_rotulo_chamado(sessao) if etapa == "chamado" else dict(ETAPAS)[etapa], atualizado_em=admissao.atualizado_em)
 
 
 def _links_dos_chamados(sessao: Session, admissao: Admissao) -> list[LinkChamado]:
@@ -187,6 +192,7 @@ def leitura(sessao: Session, admissao: Admissao) -> LeituraAdmissao:
     quando = {"chamado": admissao.chamado_em, "documentos": admissao.documentos_concluidos_em, "resolucao": admissao.resolucao_gerada_em, "protocolo": admissao.protocolo_em,
               "publicacao": admissao.publicado_em or admissao.publicacao_registrada_em, "posse": admissao.posse_em, "concluida": admissao.concluida_em}
     etapas, achou_atual = [], False
+    rotulo_chamado = _rotulo_chamado(sessao)
     for chave, rotulo in ETAPAS:
         if quando[chave] is not None or (chave == "concluida" and admissao.status == "concluida"):
             estado = "feita"
@@ -194,7 +200,7 @@ def leitura(sessao: Session, admissao: Admissao) -> LeituraAdmissao:
             estado, achou_atual = "atual", True
         else:
             estado = "pendente"
-        etapas.append(EtapaAdmissao(chave=chave, rotulo=rotulo, estado=estado, em=quando[chave]))
+        etapas.append(EtapaAdmissao(chave=chave, rotulo=rotulo_chamado if chave == "chamado" else rotulo, estado=estado, em=quando[chave]))
     return LeituraAdmissao(
         **_resumo(sessao, admissao), etapas=etapas, solicitacoes={k: bool((admissao.solicitacoes or {}).get(k)) for k in SOLICITACOES},
         chamado_glpi_id=admissao.chamado_glpi_id, chamado_url=admissao.chamado_url, chamado_links=_links_dos_chamados(sessao, admissao), chamados_destino=chamados_rh.destino(sessao), tem_foto=admissao.foto_anexo_id is not None, documentos=[_documento(d) for d in admissao.documentos],

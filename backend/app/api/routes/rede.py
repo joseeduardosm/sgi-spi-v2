@@ -56,7 +56,8 @@ from app.models.usuario import Usuario
 from app.schemas.comum import RespostaErro
 from app.schemas.rede import (
     AplicacaoLeitura, BemResumo, CaminhoRede, CriacaoEquipamento, DestinoCadastro, PortaElegivel, FuncaoEquipamento, TipoEquipamento, EscritaEquipamento, ResultadoTesteLeitura, ResumoLeitura, TesteLeitura, TrocaConexao, ChamadoDaPorta, DispositivoCaminho, EtapaCaminho, ParametrosRede, ConexaoLeitura, DispositivoAtrasLeitura, GravacaoDispositivoAtras, GravacaoRack, PortaDoBem, RackLeitura, SalaResumo, EquipamentoDetalhe, EquipamentoResumo, GravacaoConexao, GravacaoModelo, GravacaoPonto,
-    GravacaoPorta, GravacaoVlan, IndicadoresRede, ModeloLeitura, NoTopologia, PapeisRede, PontoLeitura, PortaDetalhe, PortaLeitura, PortaListada, TopologiaRede, VlanLeitura,
+    GravacaoPorta, GravacaoVlan, IndicadoresRede, ModeloLeitura, NoTopologia, PapeisRede, PontoLeitura, PortaDetalhe, PortaLeitura, PortaListada, TopologiaRede, VlanLeitura, CaboTopologia, FaceTopologia, TopologiaFaces,
+    AcessoSshGravacao, AplicarScanMacRequest, ResultadoScanMac,
 )
 from app.services.chamados import acesso as acesso_chamados
 from app.services.rede import ping, servico, servico_leitura
@@ -284,10 +285,39 @@ def gravar_parametros(corpo: ParametrosRede, usuario: Usuario = Depends(_exigir(
                           "o núcleo no topo, embaixo os switches ligados a ele e assim por diante, com os pontos e bens de cada um. "
                           "Equipamentos sem cabo para outro equipamento vêm em `sem_ligacao`. Os cores (função) ficam no topo, lado a lado, o Primário primeiro "
                           "(o Secundário passa à frente, com `assumiu`, se o ping der o Primário fora do ar); grupo sem core usa o núcleo automático. "
-                          "`raiz_id` só muda a visão.")
-def topologia(raiz_id: uuid.UUID | None = Query(None, description="Equipamento que fica no topo do seu grupo (o núcleo), se a escolha automática não servir."),
-              _: Usuario = Depends(_exigir("ver")), sessao: Session = Depends(obter_sessao)) -> TopologiaRede:
-    raizes, sem_ligacao = servico.topologia(sessao, raiz_id)
+                          "A subida para o core é sempre respeitada: não há parâmetro para trocar o topo (o \"Focar em\" da tela só recorta a árvore).")
+def topologia(_: Usuario = Depends(_exigir("ver")), sessao: Session = Depends(obter_sessao)) -> TopologiaRede:
+    raizes, sem_ligacao, _todos = _arvore(sessao)
+    return TopologiaRede(raizes=raizes, sem_ligacao=sem_ligacao)
+
+
+@roteador.get("/topologia/faces", response_model=TopologiaFaces, summary="Topologia com as faces e os cabos (versão 02)", responses=SEM_ACESSO,
+              description="A mesma árvore de `GET /rede/topologia` (mesmas regras de núcleo e camadas), mais a **face** de cada equipamento "
+                          "(modelo, posição de cada porta e as portas com a configuração completa, como na face do equipamento) e **todos os cabos** "
+                          "entre portas de equipamentos ativos diferentes, com o lado (`fundo`/`frente`) de cada ponta no patch panel. "
+                          "É o que a Topologia versão 02 usa para desenhar a ligação de porta a porta.")
+def topologia_faces(_: Usuario = Depends(_exigir("ver")), sessao: Session = Depends(obter_sessao)) -> TopologiaFaces:
+    raizes, sem_ligacao, todos = _arvore(sessao)
+    # Todas as portas de todos os equipamentos de uma vez: _portas carrega VLANs, ligações, pontos e chamados em lote (sem uma consulta por porta)
+    portas = [p for e in todos for p in e.portas]
+    leituras = _portas(sessao, portas)
+    # Separa as portas lidas de volta por equipamento (a ordem de `leituras` é a mesma de `portas`)
+    por_equipamento: dict[uuid.UUID, list[PortaLeitura]] = defaultdict(list)
+    for p, leitura in zip(portas, leituras):
+        por_equipamento[p.equipamento_id].append(leitura)
+    faces = [FaceTopologia(equipamento_id=e.id, modelo=_modelo(sessao, e.modelo_face) if e.modelo_face else None,
+                           posicoes=servico.posicoes(e.modelo_face) if e.modelo_face else {}, portas=por_equipamento.get(e.id, [])) for e in todos]
+    cabos = [CaboTopologia(id=c.id, porta_a_id=c.porta_a_id, lado_a=c.lado_a, equipamento_a_id=c.equipamento_a_id, porta_b_id=c.porta_b_id,
+                           lado_b=c.lado_b, equipamento_b_id=c.equipamento_b_id) for c in servico.cabos_da_topologia(sessao)]
+    return TopologiaFaces(raizes=raizes, sem_ligacao=sem_ligacao, faces=faces, cabos=cabos)
+
+
+def _arvore(sessao: Session) -> tuple[list[NoTopologia], list[NoTopologia], list[EquipamentoRede]]:
+    """
+    Monta a árvore da topologia para a resposta (usada pelas versões 01 e 02).
+    Devolve as raízes, os sem ligação e a lista de todos os equipamentos que aparecem (para a v2 buscar as faces deles).
+    """
+    raizes, sem_ligacao = servico.topologia(sessao)
     todos: list[EquipamentoRede] = []
     # Percorre a árvore com uma pilha (sem recursão) só para juntar todos os equipamentos e buscar
     # as salas de uma vez.
@@ -308,7 +338,7 @@ def topologia(raiz_id: uuid.UUID | None = Query(None, description="Equipamento q
                            bens=n.bens, porta_acima=n.porta_acima, porta_no_pai=n.porta_no_pai, cabos_com_pai=n.cabos_com_pai,
                            tambem_ligado=n.tambem_ligado or [], filhos=[montar(f) for f in n.filhos or []])
 
-    return TopologiaRede(raizes=[montar(r) for r in raizes], sem_ligacao=[montar(n) for n in sem_ligacao])
+    return [montar(r) for r in raizes], [montar(n) for n in sem_ligacao], todos
 
 
 def _listadas(itens: list[servico.PortaListada]) -> list[PortaListada]:
@@ -846,3 +876,119 @@ def salas(busca: str = Query("", max_length=60), todas: bool = Query(False, desc
 
     return [SalaResumo(id=x.id, codigo=x.codigo or "", nome=x.nome, rotulo=servico_localizacoes.rotulo_curto(x), andar=x.andar)
             for x in servico.buscar_salas(sessao, busca, todas)]
+
+
+# ---------------------------------------------------------------------------------------------
+# Scan MAC: descoberta automática de bens nos switches
+# ---------------------------------------------------------------------------------------------
+
+RECURSO_SCAN = "rede-scan-mac"
+
+
+def _exigir_scan():
+    """
+    Dependência: o usuário pode executar o scan MAC se tiver `rede-scan-mac` em qualquer
+    nível OU `rede` em Controle total.
+
+    Separado de `_exigir("administrar")` para que equipes de suporte ganhem só o scan sem
+    receber poder para criar/excluir modelos e equipamentos.
+    """
+    from app.models.acl import NivelAcl
+    from app.services import servico_acl
+
+    def verificar(ctx: tuple[Usuario, servico.PapeisRede] = Depends(_papeis), sessao: Session = Depends(obter_sessao)) -> Usuario:
+        usuario, papeis = ctx
+        # Administradores da rede já podem tudo, inclusive o scan
+        if papeis.administrar:
+            return usuario
+        # Verifica o recurso específico de scan
+        if servico_acl.pode_porta(sessao, usuario, RECURSO_SCAN, NivelAcl.LEITURA):
+            return usuario
+        raise ErroApi(status.HTTP_403_FORBIDDEN, "Você não tem permissão para executar o scan MAC.", "acesso_negado")
+    return verificar
+
+
+def _exigir_scan_aplicar():
+    """
+    Dependência: para **aplicar** as propostas (criar ligações) exige `rede-scan-mac` em
+    Modificação ou superior, ou `rede` em Controle total.
+    """
+    from app.models.acl import NivelAcl
+    from app.services import servico_acl
+
+    def verificar(ctx: tuple[Usuario, servico.PapeisRede] = Depends(_papeis), sessao: Session = Depends(obter_sessao)) -> Usuario:
+        usuario, papeis = ctx
+        if papeis.administrar:
+            return usuario
+        if servico_acl.pode_porta(sessao, usuario, RECURSO_SCAN, NivelAcl.MODIFICACAO):
+            return usuario
+        raise ErroApi(status.HTTP_403_FORBIDDEN, "Você não tem permissão para aplicar as propostas do scan MAC.", "acesso_negado")
+    return verificar
+
+
+@roteador.put("/equipamentos/{equipamento_id}/acesso-ssh", response_model=EquipamentoResumo,
+              summary="Atualizar credenciais SSH",
+              description="Grava o usuário, a senha (cifrada) e a porta SSH do equipamento. "
+                          "Senha vazia ou ausente mantém a que está gravada. Usuário vazio remove o acesso. "
+                          "Só equipamentos que não são `patch_panel`.",
+              responses={**SEM_ACESSO, **resposta_nao_encontrado("Equipamento")})
+def atualizar_acesso_ssh(equipamento_id: uuid.UUID, corpo: AcessoSshGravacao,
+                         usuario: Usuario = Depends(_exigir("administrar")),
+                         sessao: Session = Depends(obter_sessao)) -> EquipamentoResumo:
+    from app.core.criptografia import cifrar_segredo
+
+    e = servico.obter_equipamento(sessao, equipamento_id)
+    if e.tipo == "patch_panel":
+        raise ErroApi(status.HTTP_409_CONFLICT, "Patch panel não tem acesso SSH.", "tipo_invalido")
+
+    e.acesso_usuario = corpo.acesso_usuario.strip()
+    e.acesso_porta = corpo.acesso_porta
+    # Senha: só atualiza se vier preenchida; vazia = mantém a gravada (ou apaga se o usuário foi removido)
+    if corpo.acesso_senha:
+        e.acesso_senha = cifrar_segredo(corpo.acesso_senha)
+    elif not e.acesso_usuario:
+        # Usuário foi apagado: limpa a senha também
+        e.acesso_senha = None
+
+    sessao.commit()
+    auditar(sessao, usuario.login, "rede.equipamento.acesso_ssh", e.nome, autor_id=usuario.id, alvo_tipo="rede_equipamento", alvo_id=e.id)
+    contagem = servico.resumo_portas(sessao, [e.id])[e.id]
+    return EquipamentoResumo(**_resumo(sessao, e, contagem, _salas(sessao, [e.localizacao_id])))
+
+
+@roteador.post("/equipamentos/{equipamento_id}/scan-mac", response_model=ResultadoScanMac,
+               summary="Scan MAC do equipamento",
+               description="Conecta ao switch por SSH (somente comandos de leitura), lê a tabela MAC, cruza com os bens "
+                           "do Patrimônio pelo endereço MAC e devolve propostas e conflitos para o analista confirmar. "
+                           "Sem acesso SSH configurado: `400 sem_acesso`. Falha de conexão: `409 leitura_falhou`.",
+               responses={**SEM_ACESSO, **CONFLITO, **resposta_nao_encontrado("Equipamento")})
+def scan_mac(equipamento_id: uuid.UUID,
+             usuario: Usuario = Depends(_exigir_scan()),
+             sessao: Session = Depends(obter_sessao)) -> ResultadoScanMac:
+    from app.services.rede import servico_scan_mac
+
+    e = servico.obter_equipamento(sessao, equipamento_id)
+    with _traduzir(sessao):
+        resultado = servico_scan_mac.scan_bens_por_mac(sessao, e)
+    auditar(sessao, usuario.login, "rede.equipamento.scan_mac", e.nome, autor_id=usuario.id, alvo_tipo="rede_equipamento", alvo_id=e.id)
+    return ResultadoScanMac(**resultado)
+
+
+@roteador.post("/equipamentos/{equipamento_id}/scan-mac/aplicar", response_model=EquipamentoDetalhe,
+               status_code=status.HTTP_201_CREATED,
+               summary="Aplicar propostas do scan MAC",
+               description="Cria as ligações porta ↔ bem para os pares confirmados pelo analista. "
+                           "Portas já ligadas desde o scan são ignoradas silenciosamente. "
+                           "Devolve o detalhe atualizado do equipamento.",
+               responses={**SEM_ACESSO, **resposta_nao_encontrado("Equipamento")})
+def aplicar_scan_mac(equipamento_id: uuid.UUID, corpo: AplicarScanMacRequest,
+                     usuario: Usuario = Depends(_exigir_scan_aplicar()),
+                     sessao: Session = Depends(obter_sessao)) -> EquipamentoDetalhe:
+    from app.services.rede import servico_scan_mac
+
+    e = servico.obter_equipamento(sessao, equipamento_id)
+    with _traduzir(sessao):
+        criadas = servico_scan_mac.aplicar_propostas_mapa(sessao, corpo.porta_bem, equipamento_id)
+        sessao.commit()
+    auditar(sessao, usuario.login, "rede.equipamento.scan_mac_aplicado", f"{e.nome} ({criadas} ligação/ões)", autor_id=usuario.id, alvo_tipo="rede_equipamento", alvo_id=e.id)
+    return _detalhe(sessao, e)

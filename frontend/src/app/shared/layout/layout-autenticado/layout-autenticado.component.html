@@ -97,7 +97,7 @@
       }
     </header>
 
-    <main class="portal-conteudo" id="conteudo-principal" tabindex="-1">
+    <main class="portal-conteudo" [class.sem-padding]="shellMode()" id="conteudo-principal" tabindex="-1">
       <router-outlet />
     </main>
 

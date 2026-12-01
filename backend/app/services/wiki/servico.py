@@ -90,25 +90,26 @@ def criar_revisao(sessao: Session, artigo: WikiArtigo, autor: Usuario) -> WikiRe
     return revisao
 
 
-def painel(sessao: Session, p: Papeis) -> dict:
-    """Contagens para o dashboard: livros ativos, artigos publicados, atualizados em 30 dias."""
+def painel(sessao: Session, p: Papeis, setores: set[int] | None = None) -> dict:
+    """Contagens para o dashboard: livros ativos, artigos visíveis ao usuário, atualizados em 30 dias."""
     total_livros = sessao.scalar(
         select(func.count(WikiLivro.id)).where(WikiLivro.ativo.is_(True))
     ) or 0
-    total_artigos = sessao.scalar(
-        select(func.count(WikiArtigo.id)).where(
-            WikiArtigo.ativo.is_(True),
-            WikiArtigo.status == "publicado",
-        )
-    ) or 0
+
+    # Conta apenas artigos que o usuário consegue ver (mesmo filtro da listagem)
+    fil = filtro_visibilidade(p, setores or set())
+    base = (
+        select(func.count(WikiArtigo.id))
+        .outerjoin(WikiLivro, WikiLivro.id == WikiArtigo.livro_id)
+        .where(WikiArtigo.ativo.is_(True), WikiArtigo.status == "publicado", fil)
+    )
+    total_artigos = sessao.scalar(base) or 0
+
     corte = datetime.now(tz=timezone.utc) - timedelta(days=30)
     atualizados_30d = sessao.scalar(
-        select(func.count(WikiArtigo.id)).where(
-            WikiArtigo.ativo.is_(True),
-            WikiArtigo.status == "publicado",
-            WikiArtigo.atualizado_em >= corte,
-        )
+        base.where(WikiArtigo.atualizado_em >= corte)
     ) or 0
+
     return dict(
         total_livros=total_livros,
         total_artigos=total_artigos,

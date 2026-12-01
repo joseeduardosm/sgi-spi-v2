@@ -230,7 +230,7 @@ export class FeriasComponent implements OnInit {
       next: () => {
         this.dialogos.avisar(
           alterando ? 'Alteração enviada' : 'Pedido enviado',
-          `${ROTULOS_TIPO[tipo]} de ${dataBr(inicio)} a ${dataBr(fim)} segue para o ciente e de acordo do seu superior imediato e, depois, para a aprovação (sem superior, vai direto à aprovação). Você receberá um e-mail a cada mudança de status.`,
+          `${ROTULOS_TIPO[tipo]} de ${dataBr(inicio)} a ${dataBr(fim)} segue para a autorização do seu líder imediato e, depois, para a ciência da autoridade (sem líder imediato, vai direto à ciência da autoridade). Você receberá um e-mail a cada mudança de status.`,
         );
         this.alterando.set(null);
         this.limparSelecao();

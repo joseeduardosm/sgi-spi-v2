@@ -279,10 +279,10 @@ def substituir_estrutura(sessao: Session, arvore: dict[str, dict], autor_login: 
 
 def _setores_em_uso_nos_chamados(sessao: Session) -> set[int]:
     """Setores citados pelo módulo Chamados (responsável ou solicitante de chamado, responsável de categoria, ajustes de atendimento)."""
-    from app.models.chamados import CategoriaChamados, Chamado, SetorAtendimentoChamados
+    from app.models.chamados import ServicoChamados, Chamado, SetorAtendimentoChamados
 
     ids: set[int] = set()
-    for coluna in (Chamado.setor_id, Chamado.setor_solicitante_id, CategoriaChamados.setor_id, SetorAtendimentoChamados.setor_id,
+    for coluna in (Chamado.setor_id, Chamado.setor_solicitante_id, ServicoChamados.setor_id, SetorAtendimentoChamados.setor_id,
                    SetorAtendimentoChamados.area_painel_id):
         ids |= {i for i in sessao.scalars(select(coluna).distinct()) if i is not None}
     return ids

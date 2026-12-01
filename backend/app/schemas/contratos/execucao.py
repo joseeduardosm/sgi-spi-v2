@@ -267,7 +267,8 @@ class LeituraItemMedicao(BaseModel):
     subtotal: ValorMonetario
     saldo: ValorQuantidade = Field(..., description="Contínuo: previsto da competência; sob demanda: saldo do item na vigência.")
     glosas: ValorQuantidade = Field(..., description="Glosas do diário de bordo com data no período da competência.")
-    saldo_liquido: ValorQuantidade = Field(..., description="Saldo − glosas (mínimo 0): o máximo que pode ser medido.")
+    saldo_liquido: ValorQuantidade = Field(..., description="Saldo − glosas (mínimo 0): teto sem uso do acumulado.")
+    saldo_acumulado_anterior: ValorQuantidade = Field(Decimal(0), description="Soma do não-medido de meses anteriores concluídos (só itens contínuos em competências regulares). Pode ser usado como teto extra, com justificativa obrigatória.")
     despesa_variavel: bool = Field(False, description="Item marcado como despesa variável nesta medição (subtotal à parte; exige nota de débito, recibo ou outros na etapa da nota fiscal).")
 
 
@@ -573,6 +574,8 @@ class DetalheCompetencia(ResumoCompetencia):
     adicional_justificativa: str = Field("", description="Justificativa informada ao incluir a medição adicional (vazio nas demais).")
     adicional_por_nome: str = Field("", description="Quem incluiu a medição adicional.")
     adicional_anexo: LeituraArquivo | None = Field(None, description="Anexo opcional da justificativa da medição adicional.")
+    excedente_justificativa: str = Field("", description="Justificativa informada quando itens contínuos foram medidos acima do saldo líquido do mês usando saldo acumulado de meses anteriores.")
+    excedente_por_nome: str = Field("", description="Quem informou a justificativa do uso do saldo acumulado.")
     etapas: list[Etapa] = Field(..., description="Etapas desta competência, em ordem (sem `avaliacao` se não houver formulário).")
     pode_editar: bool
     pode_lancar_ob: bool = Field(False, description="O usuário pode anexar a Ordem Bancária e reenviar o e-mail de pagamento: quem pode editar o contrato ou tem a ação \"Lançar ordem bancária\" no perfil.")
@@ -648,6 +651,7 @@ class DetalheCompetencia(ResumoCompetencia):
     ob_sigeo_pendencia: str | None = Field(None, description="Por que a conferência do SIGEO ainda não concluiu esta OB (ex.: pagamento parcial).")
     carga_historica: "LeituraCargaHistorica | None" = Field(None, description="Preenchido quando a competência foi lançada depois de paga (carga histórica): de onde veio e quais itens passaram do limite mensal.")
     ob_sigeo_verificado_em: datetime | None = None
+    ob_sigeo_sugestoes: list["ObSigeoSugerida"] = Field(default_factory=list, description="OBs do SIGEO que a conferência achou para esta competência mas não pôde juntar sozinha (sem mês no texto, valor diferente do líquido...). Cada uma pode ser juntada com `POST .../ordem-bancaria/sigeo/juntar`. Vazia fora da etapa da OB.")
     concluida_em: datetime | None
 
 
@@ -663,6 +667,7 @@ class GravacaoMedicao(BaseModel):
     """Corpo do `PUT /medicao`."""
     itens: list[ItemMedidoGravacao]
     notas_empenho_ids: list[uuid.UUID] = Field(..., min_length=1, description="NEs em ordem de consumo.")
+    justificativa_excedente: str = Field("", max_length=2000, description="Obrigatória quando qualquer item contínuo for medido acima do saldo líquido do mês usando saldo acumulado de meses anteriores.")
 
 
 class PrepostoDoEmail(BaseModel):
@@ -734,6 +739,22 @@ class DespachoCompetencia(BaseModel):
     """Texto do despacho de pagamento da competência (para mostrar e copiar)."""
     html: str | None = Field(None, description="HTML formatado do despacho (parágrafos, negrito, centralizado); nulo se não há máscara de despacho ativa.")
     titulo: str = Field("", description="Título do despacho, com contrato e mês.")
+
+
+class ObSigeoSugerida(BaseModel):
+    """OB do SIGEO sugerida para uma competência (a conferência achou, mas não pôde juntar sozinha)."""
+
+    codigo: str = Field(..., description="Código completo do documento no SIGEO (ex.: `390001000012026OB02059`); é o que se envia para juntar.")
+    numero: str = Field(..., description="Número curto da OB (ex.: `2026OB02059`).")
+    lancamento: date = Field(..., description="Data de lançamento da OB no SIGEO.")
+    valor: Decimal = Field(..., description="Valor da OB.")
+    descricao: str = Field("", description="Texto livre da OB, escrito pelo Financeiro (ex.: `NF 1101 DE 06/10/26`).")
+
+
+class JuntarObSigeo(BaseModel):
+    """Qual OB sugerida juntar à competência."""
+
+    codigo: str = Field(..., min_length=1, max_length=60, description="`codigo` de uma das OBs em `ob_sigeo_sugestoes` da competência.")
 
 
 class ResultadoBuscaObSigeo(BaseModel):

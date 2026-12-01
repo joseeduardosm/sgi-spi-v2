@@ -67,6 +67,31 @@ const COR_ETAPA: Record<string, number> = {
  * @returns Lista de linhas; cada linha é uma lista de marcadores exibidos lado a lado. Função pura, sem efeitos.
  */
 export function marcadoresCompetencia(
+  c: Pick<ResumoContrato, 'id' | 'sem_competencias' | 'competencia_atual'> & { competencias_em_andamento?: CompetenciaAtualCarteira[]; obs_para_conferir?: ResumoContrato['obs_para_conferir'] },
+): MarcadorCompetencia[][] {
+  return comObsParaConferir(c, marcadoresDaExecucao(c));
+}
+
+/**
+ * Acrescenta o chip amarelo "OB para conferir" (OB achada no SIGEO que a equipe precisa conferir e juntar) na linha da competência;
+ * se a competência não tem linha (ex.: anterior ao corte dos marcadores), ganha uma linha própria. Leva à execução daquela competência.
+ */
+function comObsParaConferir(c: Pick<ResumoContrato, 'id'> & { obs_para_conferir?: ResumoContrato['obs_para_conferir'] }, linhas: MarcadorCompetencia[][]): MarcadorCompetencia[][] {
+  // "Em dia" não vale se há OB esperando conferência (competência anterior ao corte dos marcadores): fica só a linha da OB
+  if (c.obs_para_conferir?.length && linhas.length === 1 && linhas[0][0]?.texto === 'Em dia') linhas = [];
+  for (const ob of c.obs_para_conferir ?? []) {
+    const rota = ['/contratos', c.id, 'execucao', ob.identificador];
+    const chip: MarcadorCompetencia = { texto: 'OB para conferir', cor: COR_AMARELO, titulo: `Competência ${ob.rotulo}: o SIGEO tem uma OB que precisa ser conferida e juntada. Abrir a execução`, rota };
+    // A linha da competência é a que leva à mesma rota; sem ela, a OB vira uma linha nova com o rótulo da competência
+    const linha = linhas.find((l) => l.some((m) => m.rota?.join('/') === rota.join('/')));
+    if (linha) linha.push(chip);
+    else linhas.push([{ texto: ob.rotulo, cor: COR_VERDE, titulo: `Competência ${ob.rotulo}: abrir a execução`, rota }, chip]);
+  }
+  return linhas;
+}
+
+/** Marcadores das competências da execução (sem o "OB para conferir"; ver marcadoresCompetencia). */
+function marcadoresDaExecucao(
   c: Pick<ResumoContrato, 'id' | 'sem_competencias' | 'competencia_atual'> & { competencias_em_andamento?: CompetenciaAtualCarteira[] },
 ): MarcadorCompetencia[][] {
   if (c.sem_competencias) return [[{ texto: 'Sem competências', cor: COR_CINZA, titulo: 'A execução do contrato ainda não foi gerada' }]];

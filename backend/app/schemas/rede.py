@@ -322,6 +322,31 @@ class TopologiaRede(BaseModel):
     sem_ligacao: list[NoTopologia] = Field(description="Equipamentos ativos sem cabo para nenhum outro equipamento (pendência do cadastro).")
 
 
+class FaceTopologia(BaseModel):
+    """A face de um equipamento da árvore (Topologia v2): o modelo, a posição de cada porta e as portas com a configuração completa."""
+    equipamento_id: uuid.UUID
+    modelo: ModeloLeitura | None = Field(description="Modelo de face (grade, numeração, portas extras e altura em U); nulo se o equipamento não tem modelo.")
+    posicoes: dict[int, tuple[int, int]] = Field(description="Número da porta → (linha, coluna) na grade do modelo.")
+    portas: list[PortaLeitura]
+
+
+class CaboTopologia(BaseModel):
+    """Um cabo entre portas de dois equipamentos ativos diferentes, com o lado de cada ponta quando ela é de patch panel."""
+    id: uuid.UUID
+    porta_a_id: uuid.UUID
+    lado_a: LadoPatch | None = None
+    equipamento_a_id: uuid.UUID
+    porta_b_id: uuid.UUID
+    lado_b: LadoPatch | None = None
+    equipamento_b_id: uuid.UUID
+
+
+class TopologiaFaces(TopologiaRede):
+    """A mesma árvore de `TopologiaRede`, mais a face de cada equipamento e todos os cabos entre eles (para desenhar a ligação porta a porta)."""
+    faces: list[FaceTopologia] = Field(description="Uma por equipamento que aparece na árvore (inclusive os sem ligação).")
+    cabos: list[CaboTopologia] = Field(description="Todos os cabos entre portas de equipamentos ativos diferentes (inclusive os redundantes).")
+
+
 class EtapaCaminho(BaseModel):
     """Um degrau do caminho até o core (de cima para baixo)."""
     tipo: Literal["equipamento", "ponto"]
@@ -413,6 +438,65 @@ class AplicacaoLeitura(BaseModel):
     vlans: list[int] = Field(default_factory=list, description="VLANs novas para cadastrar.")
     descricoes: list[str] = Field(default_factory=list, description="Interfaces para ligar como descrição (o texto configurado no switch).")
     configuracao: list[str] = Field(default_factory=list, description="Interfaces para aplicar a configuração lida (só portas ligadas).")
+
+
+# -----------------------------------------------------------------------------------------
+# Scan MAC: descoberta automática de bens nos switches (somente leitura SSH)
+# -----------------------------------------------------------------------------------------
+
+class BemResumoScan(BaseModel):
+    """Bem encontrado pelo MAC na tabela do switch."""
+    id: uuid.UUID
+    chapa: str = Field("", description="Chapa do bem (pode estar vazia se nunca foi tombado).")
+    descricao: str
+    mac: str = Field(description="Endereço MAC no formato XX:XX:XX:XX:XX:XX.")
+
+
+class PerifericoScan(BaseModel):
+    """Periférico conectado ao bem principal (apenas informativo na proposta)."""
+    id: uuid.UUID
+    chapa: str = ""
+    descricao: str
+
+
+class PropostaScanMac(BaseModel):
+    """Proposta gerada pelo scan: ligar este bem nesta porta."""
+    bem: BemResumoScan
+    porta_id: uuid.UUID
+    porta_nome: str = Field(description="Nome da interface (ex.: GigabitEthernet0/0/5).")
+    porta_numero_logico: int = Field(description="Número lógico da porta na face do equipamento.")
+    vlan: int | None = Field(None, description="VLAN onde o MAC foi aprendido; vazio se não disponível.")
+    perifericos: list[PerifericoScan] = Field(default_factory=list, description="Periféricos conectados ao bem (só informativo).")
+
+
+class ConflitScanMac(BaseModel):
+    """Conflito: a porta já tem outro bem ligado; analista decide o que fazer."""
+    bem: BemResumoScan = Field(description="Bem encontrado pelo MAC no scan.")
+    porta_id: uuid.UUID
+    porta_nome: str
+    porta_numero_logico: int
+    bem_atual: BemResumoScan | None = Field(None, description="Bem que já está ligado nessa porta.")
+
+
+class ResultadoScanMac(BaseModel):
+    """Resultado completo do scan MAC de um switch."""
+    propostas: list[PropostaScanMac] = Field(default_factory=list, description="Bens encontrados em portas livres: prontos para ligar.")
+    conflitos: list[ConflitScanMac] = Field(default_factory=list, description="Portas já ligadas a outro bem: analista decide.")
+    sem_correspondencia: int = Field(0, description="Entradas MAC lidas que não bateram com nenhum bem do Patrimônio.")
+
+
+class AplicarScanMacRequest(BaseModel):
+    """Propostas confirmadas pelo analista para serem aplicadas (criar ligações)."""
+    porta_bem: dict[uuid.UUID, uuid.UUID] = Field(
+        description="Mapa porta_id → bem_id das propostas confirmadas."
+    )
+
+
+class AcessoSshGravacao(BaseModel):
+    """Atualiza as credenciais SSH do equipamento (a senha nunca volta na API)."""
+    acesso_usuario: str = Field("", max_length=120, description="Login SSH. Vazio = apagar o acesso.")
+    acesso_senha: str | None = Field(None, max_length=200, description="Senha SSH em texto (cifrada ao gravar). Vazia ou ausente mantém a gravada.")
+    acesso_porta: int = Field(22, ge=1, le=65535, description="Porta TCP do SSH.")
 
 
 # Referências adiantadas (a ligação do cadastro usa a gravação de porta, definida mais abaixo)

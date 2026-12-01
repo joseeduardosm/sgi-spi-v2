@@ -71,6 +71,12 @@ export const PARAMETROS_DE_FABRICA: ValoresParametrosContratos = {
   aviso_pncp_dias_uteis: 5,
   parecer_referencial_validade_dias: 365,
   parecer_referencial_vigencia_ate: '2027-02-09',
+  prazo_etapa_avaliacao_dias: 5,
+  prazo_etapa_nota_fiscal_dias: 10,
+  prazo_etapa_retencao_dias: 3,
+  prazo_etapa_checklist_cadin_dias: 5,
+  prazo_etapa_consolidado_dias: 3,
+  prazo_etapa_ob_dias: 30,
 };
 
 /** Parâmetros de Contratos para as telas: `valores()` é um signal, então quem o lê se atualiza quando a leitura chega. */

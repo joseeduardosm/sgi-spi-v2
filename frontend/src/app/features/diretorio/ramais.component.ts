@@ -13,6 +13,7 @@ import { Contato, FiltrosRamais, OpcoesFiltro, seloFerias } from './diretorio.mo
 import { DiretorioApiService } from './diretorio-api.service';
 import { PreferenciasDiretorioComponent } from './preferencias-diretorio.component';
 import { AvatarComponent } from './avatar.component';
+import { AniversariantesComponent } from './aniversariantes.component';
 
 import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto.component';
 // Página maior para preencher telas largas (a API aceita até 200)
@@ -21,7 +22,7 @@ const CHAVE_MODO = 'diretorio.modo';
 
 @Component({
   selector: 'app-ramais',
-  imports: [EsqueletoComponent, PaginacaoComponent, TrilhaComponent, CartaoContatoComponent, DetalheContatoComponent, PreferenciasDiretorioComponent, AvatarComponent],
+  imports: [EsqueletoComponent, PaginacaoComponent, TrilhaComponent, CartaoContatoComponent, DetalheContatoComponent, PreferenciasDiretorioComponent, AvatarComponent, AniversariantesComponent],
   template: `
     <div class="cabecalho-pagina sem-impressao">
       <div>
@@ -34,6 +35,8 @@ const CHAVE_MODO = 'diretorio.modo';
         <button type="button" class="acao-secundaria" (click)="imprimir()" [disabled]="imprimindo()">{{ imprimindo() ? 'Preparando…' : 'Imprimir' }}</button>
       </div>
     </div>
+
+    <app-aniversariantes />
 
     <form class="barra-diretorio sem-impressao" (submit)="$event.preventDefault(); buscar()" role="search">
       <input #busca type="search" class="form-control" name="q" placeholder="Pesquisar por nome, cargo, setor, ramal ou e-mail"

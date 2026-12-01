@@ -1,0 +1,315 @@
+/**
+ * =============================================================================
+ * ARQUIVO: topologia-faces-rede.component.scss
+ * AUTOR: José Eduardo Santana Martins
+ *
+ * FINALIDADE:
+ * Visual da Topologia versão 02: o chassi de cada equipamento (orelhas do rack
+ * com os furos, grade de portas, bloco de uplink/fibra), as cores das portas,
+ * os cabos (verde com brilho, vermelho, tracejado) e o destaque do caminho.
+ *
+ * RESUMO TÉCNICO:
+ * Estilo do componente (vale só nesta tela). Reaproveita o palco global do
+ * Organograma (organograma-*, caixa-org, recolher-org, em _rh.scss) e esconde
+ * os conectores dele, porque aqui quem liga os equipamentos são os cabos.
+ * Só variáveis --spi-* (tema claro e escuro). O brilho usa color-mix sobre
+ * --spi-sucesso.
+ *
+ * FINALIDADE DE NEGÓCIO:
+ * Deixar a topologia parecida com o rack de verdade, para achar de relance a
+ * porta de cada ligação e os cabos ativos ou com problema.
+ *
+ * CONTEXTO NO SISTEMA:
+ * Usado por topologia-faces-rede.component.ts. O brilho é uma exceção ao
+ * DESIGN.md ("borda em vez de sombra") autorizada pelo usuário só nesta tela.
+ *
+ * =============================================================================
+ */
+
+/* Tamanho da porta na face compacta (a face do equipamento usa 34px; aqui é menor para caber a árvore) */
+.topologia-faces {
+  --porta-topologia: 24px;
+  /* Verde do brilho: o verde de sucesso, meio transparente */
+  --brilho-ativo: color-mix(in srgb, var(--spi-sucesso) 65%, transparent);
+}
+
+/* --- Árvore: mais espaço entre os níveis (para os cabos) e sem os conectores do Organograma --- */
+.topologia-faces {
+  /* Espaço entre os níveis (para os cabos). Na hora de baixar a imagem ele cresce para a árvore ocupar a folha toda */
+  .org-filhos { padding-top: var(--espaco-nivel, 120px); &::before { display: none; } }
+  .org-filhos > .no-org { padding-top: 0; &::before, &::after { display: none; } }
+  .org-filhos:has(> .no-org:only-child) { padding-top: var(--espaco-nivel, 120px); }
+  .no-org { padding: 0 24px; }
+  .no-org:has(> .org-filhos) > .caixa-org { margin-bottom: 14px; }
+}
+
+/* Os cabos (svg) ficam embaixo e as faces por cima: a linha some atrás de um chassi em vez de riscá-lo */
+.cabos-rede {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.topologia-faces .organograma { position: relative; z-index: 1; }
+
+/* --- Caixa do equipamento: sem cartão, o próprio chassi é o desenho --- */
+.caixa-org.caixa-face {
+  width: auto;
+  background: transparent;
+  border: 0;
+
+  &.pendencia { width: 260px; background: var(--spi-superficie); border: 1px dashed var(--spi-borda-campo); }
+}
+
+.cabecalho-face {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0 0 6px 4px;
+  font-size: var(--spi-texto-legenda);
+}
+
+/* Nome do equipamento: abre a face dele (botão sem moldura, como o título das caixas do Organograma) */
+.nome-face {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--spi-raio-p);
+  background: transparent;
+  color: var(--spi-texto);
+  font-family: var(--spi-fonte-mono);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+
+  &:hover { color: var(--spi-vermelho); }
+  &:focus-visible { outline: none; box-shadow: var(--spi-anel-foco); }
+}
+
+.altura-face { color: var(--spi-apagado); font-family: var(--spi-fonte-mono); }
+.tipo-face { color: var(--spi-apagado); }
+
+/* Equipamento escolhido no "Focar em": o chassi com a borda vermelha */
+.caixa-face.em-foco .chassi-rede { border-color: var(--spi-vermelho); outline: 1px solid var(--spi-vermelho); }
+
+/* --- Chassi: orelhas do rack, grade de portas e bloco de extras --- */
+.chassi-rede {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 6px;
+  background: var(--spi-superficie-alt);
+  border: 1px solid var(--spi-borda-campo);
+  border-radius: var(--spi-raio-m);
+}
+
+/* Orelha do rack com dois furos (em cima e embaixo) */
+.orelha-rede {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-self: stretch;
+  padding: 2px 0;
+  min-height: 40px;
+}
+
+.furo-rede {
+  display: block;
+  width: 12px;
+  height: 7px;
+  background: var(--spi-fundo);
+  border: 1px solid var(--spi-borda-campo);
+  border-radius: var(--spi-raio-pilula);
+}
+
+.grade-chassi { display: grid; gap: 3px; }
+.extras-chassi { display: flex; flex-wrap: wrap; gap: 3px; max-width: 220px; padding-left: 12px; border-left: 1px solid var(--spi-borda-campo); }
+
+/* Uma porta: número dentro, cor pelo estado */
+.porta-chassi {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--porta-topologia);
+  height: var(--porta-topologia);
+  padding: 0;
+  font-family: var(--spi-fonte-mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--spi-apagado);
+  background: var(--spi-superficie);
+  border: 1px dashed var(--spi-borda-campo);
+  border-radius: var(--spi-raio-p);
+  cursor: pointer;
+
+  &.extra { width: auto; min-width: var(--porta-topologia); padding: 0 4px; }
+  &[data-estado='up'] { color: var(--spi-superficie); background: var(--spi-sucesso); border: 1px solid var(--spi-sucesso); box-shadow: 0 0 6px 1px var(--brilho-ativo); }
+  &[data-estado='down'] { color: var(--spi-superficie); background: var(--spi-perigo); border: 1px solid var(--spi-perigo); }
+  &:hover { outline: 2px solid var(--spi-vermelho); outline-offset: 1px; }
+  &:focus-visible { outline: none; box-shadow: var(--spi-anel-foco); }
+  &.selecionada { outline: 2px solid var(--spi-vermelho); outline-offset: 2px; }
+}
+
+/* Chamado aberto na porta: bolinha âmbar no canto */
+.chamado-porta {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 8px;
+  height: 8px;
+  background: var(--spi-alerta);
+  border: 1px solid var(--spi-superficie);
+  border-radius: var(--spi-raio-pilula);
+}
+
+.sem-modelo-face {
+  margin: 0;
+  padding: 10px 12px;
+  max-width: 240px;
+  color: var(--spi-apagado);
+  font-size: var(--spi-texto-legenda);
+  background: var(--spi-superficie);
+  border: 1px dashed var(--spi-borda-campo);
+  border-radius: var(--spi-raio-m);
+}
+
+/* --- Cabos --- */
+.cabo-rede {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  pointer-events: visibleStroke;
+
+  &[data-situacao='ativo'] { stroke: var(--spi-sucesso); }
+  &[data-situacao='erro'] { stroke: var(--spi-perigo); }
+  &[data-situacao='inativo'] { stroke: var(--spi-apagado); stroke-dasharray: 5 5; stroke-width: 1.5; opacity: 0.7; }
+  &:hover { stroke-width: 4; }
+}
+
+/* Etiqueta em forma de porta na ponta do cabo (metade do tamanho da porta), com a cor da porta: o cabo sai dela */
+.etiqueta-porta {
+  pointer-events: none;
+
+  rect { fill: var(--spi-superficie); stroke: var(--spi-borda-campo); stroke-width: 1; stroke-dasharray: 2 1.5; }
+  text {
+    font-family: var(--spi-fonte-mono);
+    font-size: 6px;
+    font-weight: 700;
+    fill: var(--spi-apagado);
+    text-anchor: middle;
+    dominant-baseline: central;
+  }
+
+  &[data-estado='up'] { rect { fill: var(--spi-sucesso); stroke: var(--spi-sucesso); stroke-dasharray: none; } text { fill: var(--spi-superficie); } }
+  &[data-estado='down'] { rect { fill: var(--spi-perigo); stroke: var(--spi-perigo); stroke-dasharray: none; } text { fill: var(--spi-superficie); } }
+}
+
+/* Com uma porta selecionada: o caminho fica aceso e mais grosso; o resto, apagado */
+.com-selecao {
+  .cabo-rede { opacity: 0.12; }
+  .cabo-rede.no-caminho { opacity: 1; stroke-width: 4; }
+  .etiqueta-porta { opacity: 0.15; }
+  .etiqueta-porta.no-caminho { opacity: 1; }
+  .porta-chassi:not(.no-caminho) { opacity: 0.3; box-shadow: none; }
+}
+
+/* --- Legenda (embaixo do palco) --- */
+.legenda-topologia {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin: 10px 0 0;
+  color: var(--spi-apagado);
+  font-size: var(--spi-texto-legenda);
+
+  .dica-legenda { margin-left: auto; }
+}
+
+.amostra-cabo {
+  display: inline-block;
+  width: 22px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-top: 3px solid var(--spi-apagado);
+
+  &[data-situacao='ativo'] { border-color: var(--spi-sucesso); box-shadow: 0 0 5px 1px var(--brilho-ativo); }
+  &[data-situacao='erro'] { border-color: var(--spi-perigo); }
+  &[data-situacao='inativo'] { border-top: 2px dashed var(--spi-apagado); }
+}
+
+.amostra-chamado {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  vertical-align: middle;
+  background: var(--spi-alerta);
+  border-radius: var(--spi-raio-pilula);
+}
+
+/* Porta selecionada, na barra de cima: o texto e os botões "Abrir porta" e "Limpar seleção" */
+.selecao-topologia {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 12px;
+  font-size: var(--spi-texto-legenda);
+  color: var(--spi-texto);
+  background: var(--spi-superficie);
+  border: 1px solid var(--spi-vermelho);
+  border-radius: var(--spi-raio-m);
+}
+
+/* Zoom e Baixar sempre na ponta direita da barra, mesmo quando ela quebra em duas linhas (tela mais estreita) */
+.topologia-faces .organograma-zoom { margin-left: auto; }
+
+/* Seletor do núcleo (mesmo desenho da versão 01) */
+.nucleo-topologia {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 12px;
+  color: var(--spi-apagado);
+  font-size: var(--spi-texto-legenda);
+  background: var(--spi-superficie);
+  border: 1px solid var(--spi-borda);
+  border-radius: var(--spi-raio-m);
+
+  select { width: auto; min-width: 160px; }
+}
+
+/* Celular: aviso com o atalho para a versão 01 */
+.aviso-tela-grande {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  padding: 16px;
+  background: var(--spi-superficie);
+  border: 1px solid var(--spi-borda);
+  border-radius: var(--spi-raio-g);
+
+  p { margin: 0; color: var(--spi-texto); }
+}
+
+/* --- Modal "Baixar" --- */
+.texto-baixar { margin: 0 0 12px; color: var(--spi-texto); }
+.dica-baixar { margin: 10px 0 20px; color: var(--spi-apagado); font-size: var(--spi-texto-legenda); }
+
+/* Desenho pequeno da folha (paisagem deitada, retrato em pé) dentro do botão da orientação */
+.miniatura-folha {
+  display: inline-block;
+  margin-right: 8px;
+  vertical-align: middle;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+
+  &[data-orientacao='paisagem'] { width: 20px; height: 14px; }
+  &[data-orientacao='retrato'] { width: 14px; height: 20px; }
+  /* Tamanho real: uma folha bem comprida (a árvore toda) */
+  &[data-orientacao='real'] { width: 26px; height: 12px; border-style: dashed; }
+}

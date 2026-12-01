@@ -34,7 +34,7 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 # Listas de opções da matriz (validação de dados da planilha).
 # Ficam como tuplas para que o serviço e o PDF possam listar as opções na
@@ -113,13 +113,37 @@ class LinhaCronograma(BaseModel):
 
 
 class Janela(BaseModel):
-    """Janela de mudança: início, fim e tempo previsto de implantação."""
-    inicio_data: date | None = None
-    # Horas ficam como texto curto ("22:00") porque vêm assim do formulário
-    inicio_hora: str = Field("", max_length=10)
-    fim_data: date | None = None
-    fim_hora: str = Field("", max_length=10)
-    tempo: str = Field("", max_length=60, description="Tempo de implantação (ex.: 03 horas).")
+    """Janela de mudança: início e fim em texto 'dd/mm/aaaa hh:mm' (campo unificado com máscara no frontend)."""
+    inicio: str = Field("", max_length=16, description="Início no formato dd/mm/aaaa hh:mm.")
+    fim: str = Field("", max_length=16, description="Fim no formato dd/mm/aaaa hh:mm.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrar_legado(cls, dados: dict) -> dict:
+        """Migra o formato antigo (inicio_data + inicio_hora + fim_data + fim_hora) para o novo (inicio + fim)."""
+        if not isinstance(dados, dict) or "inicio" in dados:
+            return dados
+        dados = dict(dados)
+
+        def _montar(campo_data: str, campo_hora: str) -> str:
+            val_data = dados.get(campo_data)
+            val_hora = (dados.get(campo_hora) or "00:00")[:5]
+            if not val_data:
+                return ""
+            try:
+                if isinstance(val_data, str):
+                    d = date.fromisoformat(val_data)
+                elif isinstance(val_data, date):
+                    d = val_data
+                else:
+                    return ""
+                return f"{d.day:02d}/{d.month:02d}/{d.year} {val_hora}"
+            except (ValueError, TypeError):
+                return ""
+
+        dados["inicio"] = _montar("inicio_data", "inicio_hora")
+        dados["fim"] = _montar("fim_data", "fim_hora")
+        return dados
 
 
 class AtividadeExecucao(BaseModel):
@@ -212,6 +236,10 @@ class RdmLeitura(BaseModel):
     decidida_por_nome: str = ""
     motivo_reprovacao: str = ""
     tem_pdf: bool = False
+    # Nomes separados por papel para os seletores de pessoa: membros para executor/responsável,
+    # líderes para requisitante.
+    membros: list[str] = Field(default_factory=list, description="Nomes dos membros da equipe (em ordem alfabética) para o seletor de executor/responsável.")
+    lideres: list[str] = Field(default_factory=list, description="Nomes dos líderes da equipe para o seletor de requisitante.")
     # As duas permissões abaixo são calculadas pelo serviço para a pessoa que
     # fez a requisição; a tela usa para mostrar ou esconder os botões.
     pode_editar: bool = Field(..., description="Pode salvar e enviar (responsáveis com a tarefa em andamento, RDM em rascunho ou reprovada).")

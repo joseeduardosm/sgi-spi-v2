@@ -32,16 +32,18 @@
  * Situações do fluxo da tarefa: a fazer → em andamento → em validação
  * (aguarda a liderança) → concluída.
  */
-export type StatusTarefa = 'a_fazer' | 'em_andamento' | 'em_validacao' | 'concluida';
+export type StatusTarefa = 'a_fazer' | 'em_aprovacao' | 'em_andamento' | 'atrasado' | 'em_validacao' | 'concluida';
 /** Prioridades possíveis de uma tarefa. */
 export type PrioridadeTarefa = 'baixa' | 'normal' | 'alta' | 'critica';
 /** Ações que movem a tarefa no fluxo (enviadas a POST /tarefas/{numero}/mover). */
-export type AcaoPipeline = 'iniciar' | 'pausar' | 'entregar' | 'validar' | 'devolver' | 'concluir' | 'reabrir';
+export type AcaoPipeline = 'iniciar' | 'solicitar_aprovacao' | 'cancelar_aprovacao' | 'pausar' | 'pausar_atrasado' | 'entregar' | 'entregar_atrasado' | 'validar' | 'devolver' | 'concluir' | 'reabrir';
 
 /** Situações na ordem das colunas do quadro, com o texto mostrado ao usuário. */
 export const STATUS: { valor: StatusTarefa; rotulo: string }[] = [
-  { valor: 'a_fazer', rotulo: 'A fazer' },
+  { valor: 'a_fazer', rotulo: 'Não iniciado' },
+  { valor: 'em_aprovacao', rotulo: 'Em aprovação' },
   { valor: 'em_andamento', rotulo: 'Em andamento' },
+  { valor: 'atrasado', rotulo: 'Atrasado' },
   { valor: 'em_validacao', rotulo: 'Em validação' },
   { valor: 'concluida', rotulo: 'Concluída' },
 ];
@@ -309,9 +311,13 @@ const DIA_MS = 86_400_000;
 // a fazer → em validação) devolvem null e a tela desfaz o arrasto.
 export function acaoEntre(de: StatusTarefa, para: StatusTarefa, semEquipe: boolean): AcaoPipeline | null {
   const mapa: Record<string, AcaoPipeline> = {
-    'a_fazer>em_andamento': 'iniciar',
+    'a_fazer>em_andamento': 'iniciar',          // tarefa sem equipe
+    'a_fazer>em_aprovacao': 'solicitar_aprovacao', // tarefa com equipe
+    'em_aprovacao>a_fazer': 'cancelar_aprovacao',
     'em_andamento>a_fazer': 'pausar',
     'em_andamento>em_validacao': 'entregar',
+    'atrasado>em_validacao': 'entregar_atrasado',
+    'atrasado>a_fazer': 'pausar_atrasado',
     'em_validacao>concluida': 'validar',
     'em_validacao>em_andamento': 'devolver',
     'concluida>em_andamento': 'reabrir',

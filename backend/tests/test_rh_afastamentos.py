@@ -87,7 +87,7 @@ def test_aprovacao_alteracao_cancelamento_e_emails(cliente, equipe, monkeypatch)
     with FabricaSessao() as sessao:
         tarefa_notificacoes.despachar_pendentes(sessao)
     assert sorted(para[0] for _, _, para, _ in SmtpSimulado.enviadas) == ["chefe@sp.gov.br", "rh@sp.gov.br"]
-    assert SmtpSimulado.enviadas[0][0]["Subject"] == "Ana Souza agendou férias e aguarda aprovação"
+    assert SmtpSimulado.enviadas[0][0]["Subject"] == "Ana Souza agendou férias e aguarda ciência da autoridade"
     # Bia não decide; a própria Ana não decide; o chefe decide
     assert cliente.post(f"{URL}/{pedido['id']}/aprovar", headers=h["bia"]).status_code == 403
     assert cliente.post(f"{URL}/{pedido['id']}/recusar", json={"justificativa": ""}, headers=h["chefe"]).status_code == 400
@@ -110,7 +110,7 @@ def test_aprovacao_alteracao_cancelamento_e_emails(cliente, equipe, monkeypatch)
     with FabricaSessao() as sessao:
         tarefa_notificacoes.despachar_pendentes(sessao)
     assuntos = [m["Subject"] for m, _, para, _ in SmtpSimulado.enviadas if para == ["ana@sp.gov.br"]]
-    assert assuntos.count("Férias aprovada(s)") == 2 and "Afastamento cancelado: férias" in assuntos
+    assert assuntos.count("Férias: ciência da autoridade") == 2 and "Afastamento cancelado: férias" in assuntos
 
 
 def test_substituto_decide_com_o_autorizador_afastado(cliente, equipe, monkeypatch):
@@ -230,8 +230,8 @@ def test_pedido_em_duas_etapas_ciente_do_superior_e_depois_aprovacao(cliente, eq
     SmtpSimulado.enviadas.clear()
     pedido = _pedir(cliente, h["ana"], "2026-11-03", "2026-11-12").json()
     assert pedido["aguarda_ciencia"] is True
-    # Etapa 1: só o superior imediato é avisado (nem o aprovador nem a CGP)
-    assert _assuntos_enviados() == [("Ana Souza agendou férias: ciente e de acordo", ["sub@sp.gov.br"])]
+    # Etapa 1: só o líder imediato é avisado (nem a autoridade nem a CGP)
+    assert _assuntos_enviados() == [("Ana Souza agendou férias: autorização do líder imediato", ["sub@sp.gov.br"])]
     # O aprovador ainda não vê o pedido nem aprova; a Ana não dá o próprio ciente; outro colega não dá ciente
     assert cliente.get(f"{URL}/aprovacoes", headers=h["chefe"]).json() == []
     r = cliente.post(f"{URL}/{pedido['id']}/aprovar", headers=h["chefe"])
@@ -240,18 +240,18 @@ def test_pedido_em_duas_etapas_ciente_do_superior_e_depois_aprovacao(cliente, eq
     assert cliente.post(f"{URL}/{pedido['id']}/ciencia", headers=h["bia"]).status_code == 403
     pendentes = cliente.get(f"{URL}/aprovacoes", headers=h["sub"]).json()
     assert [(p["id"], p["pode_dar_ciencia"], p["pode_decidir"]) for p in pendentes] == [(pedido["id"], True, False)]
-    # Ciente e de acordo: não aprova; avisa a Ana e libera o pedido ao aprovador e à CGP
+    # Autorização do líder: não agenda; avisa a Ana e libera o pedido à autoridade e à CGP
     dado = cliente.post(f"{URL}/{pedido['id']}/ciencia", headers=h["sub"]).json()
     assert dado["status"] == "pendente" and dado["aguarda_ciencia"] is False and dado["ciencia_por_nome"] == "Sílvia Substituta"
     assert cliente.post(f"{URL}/{pedido['id']}/ciencia", headers=h["sub"]).status_code == 400  # já deu
     enviados = _assuntos_enviados()
-    assert ("Ciente e de acordo: férias", ["ana@sp.gov.br"]) in enviados
-    assert sorted(para[0] for assunto, para in enviados if "aguarda aprovação" in assunto) == ["chefe@sp.gov.br", "rh@sp.gov.br"]
+    assert ("Autorização do líder: férias", ["ana@sp.gov.br"]) in enviados
+    assert sorted(para[0] for assunto, para in enviados if "aguarda ciência da autoridade" in assunto) == ["chefe@sp.gov.br", "rh@sp.gov.br"]
     # Etapa 2
     assert [p["id"] for p in cliente.get(f"{URL}/aprovacoes", headers=h["chefe"]).json()] == [pedido["id"]]
     assert cliente.post(f"{URL}/{pedido['id']}/aprovar", headers=h["chefe"]).json()["status"] == "aprovado"
     historico = [e["justificativa"] for e in cliente.get(f"{URL}/meus", headers=h["ana"]).json()["afastamentos"][0]["eventos"]]
-    assert "Ciente e de acordo do superior imediato" in historico
+    assert "Autorização do líder imediato" in historico
 
 
 def test_superior_recusa_na_etapa_1_e_etapa_dispensada(cliente, equipe):

@@ -37,6 +37,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
+
+from app.core.banco import agora_utc
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.contratos import (
@@ -382,26 +384,50 @@ def numeros(contratos: list[Contrato]) -> NumerosCarteira:
     )
 
 
+def _contratos_visiveis(sessao: Session, usuario: Usuario, empresa_id: uuid.UUID | None, contrato_id: uuid.UUID | None) -> tuple[list, list, list]:
+    """(todos, meus, filtrados): "meus" é a carteira inteira para o administrador e, para os demais, os contratos em que é criador ou da equipe;
+    "filtrados" aplica os filtros de empresa e contrato do topo do painel."""
+    todos = carregar_contratos(sessao)
+    meus = todos if eh_administrador(sessao, usuario) else [
+        c for c in todos if c.criador_id == usuario.id or any(d.usuario_id == usuario.id for d in designacoes_vigentes(c))]
+    filtrados = [c for c in meus if (empresa_id is None or c.empresa_id == empresa_id) and (contrato_id is None or c.id == contrato_id)]
+    return todos, meus, filtrados
+
+
+def lista_do_painel(sessao: Session, usuario: Usuario, recorte: str, etapa: str | None, exercicio: int | None, empresa_id: uuid.UUID | None,
+                    contrato_id: uuid.UUID | None):
+    """Tabela por trás de um elemento do painel, com o mesmo escopo e os mesmos filtros (ver painel_fluxo.lista)."""
+    from app.services.contratos import painel_fluxo
+
+    _, _, filtrados = _contratos_visiveis(sessao, usuario, empresa_id, contrato_id)
+    return painel_fluxo.lista(filtrados, recorte, etapa, exercicio or hoje().year, hoje())
+
+
 def montar_painel(sessao: Session, usuario: Usuario, exercicio: int | None, empresa_id: uuid.UUID | None, contrato_id: uuid.UUID | None) -> Painel:
     """Monta o painel inteiro. Os filtros valem para alertas, execução e números, não para as pendências.
 
     Execução orçamentária, números e opções dos filtros só trazem os contratos do usuário (criador ou integrante vigente da equipe); o administrador de
     Contratos (controle total na ACL) e o SuperRoot veem a carteira inteira.
     """
-    todos = carregar_contratos(sessao)
-    # "meus": a carteira inteira para o administrador; para os demais, só os contratos em que é criador ou da equipe
-    meus = todos if eh_administrador(sessao, usuario) else [
-        c for c in todos if c.criador_id == usuario.id or any(d.usuario_id == usuario.id for d in designacoes_vigentes(c))]
-    filtrados = [c for c in meus if (empresa_id is None or c.empresa_id == empresa_id) and (contrato_id is None or c.id == contrato_id)]
+    todos, meus, filtrados = _contratos_visiveis(sessao, usuario, empresa_id, contrato_id)
     # Opções de empresa do filtro, sem repetição
     empresas = {c.empresa.id: c.empresa.razao_social for c in meus}
+    # Blocos de fluxo (indicadores, etapas, gargalos e atenção): ver painel_fluxo.py
+    from app.services.contratos import painel_fluxo
+
+    ano, dia = exercicio or hoje().year, hoje()
+    execucao, contagens = execucao_orcamentaria(filtrados, ano), numeros(filtrados)
+    etapas, gargalos, atencao, totais = painel_fluxo.fluxo(filtrados, ano, dia)
     return Painel(
-        hoje=hoje(),
+        hoje=dia,
+        atualizado_em=agora_utc(),
+        indicadores=painel_fluxo.indicadores(filtrados, execucao, contagens, totais, dia),
+        etapas=etapas, gargalos=gargalos, atencao=atencao,
         minhas_pendencias=pendencias_do_usuario(sessao, todos, usuario),
         alertas=alertas_da_carteira(sessao, filtrados, usuario),
-        execucao=execucao_orcamentaria(filtrados, exercicio or hoje().year),
-        numeros=numeros(filtrados),
-        orcamento=orcamento_da_carteira(filtrados, exercicio or hoje().year),
+        execucao=execucao,
+        numeros=contagens,
+        orcamento=orcamento_da_carteira(filtrados, ano),
         empresas=[OpcaoFiltro(id=i, rotulo=n) for i, n in sorted(empresas.items(), key=lambda e: e[1].lower())],
         contratos=[OpcaoFiltro(id=c.id, rotulo=f"{c.numero} · {c.apelido or c.empresa.razao_social}")
                    for c in sorted(meus, key=chave_ordem)],

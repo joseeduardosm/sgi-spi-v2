@@ -52,6 +52,14 @@ PADROES: dict = {
     "aviso_pncp_dias_uteis": 5,
     "parecer_referencial_validade_dias": 365,
     "parecer_referencial_vigencia_ate": date(2027, 2, 9),
+    # Painel: prazo de referência (dias corridos) de cada etapa da execução, do fim da etapa anterior à conclusão desta.
+    # A medição usa `dias_atraso`; a OB usa o vencimento do pagamento da competência e, sem ele, `prazo_etapa_ob_dias`
+    "prazo_etapa_avaliacao_dias": 5,
+    "prazo_etapa_nota_fiscal_dias": 10,
+    "prazo_etapa_retencao_dias": 3,
+    "prazo_etapa_checklist_cadin_dias": 5,
+    "prazo_etapa_consolidado_dias": 3,
+    "prazo_etapa_ob_dias": 30,
 }
 
 
@@ -93,6 +101,13 @@ class ParametrosContratos(Base):
     secretario_cpf: Mapped[str] = mapped_column(String(20), default=PADROES["secretario_cpf"])
     autoridade_competente_nome: Mapped[str] = mapped_column(String(200), default=PADROES["autoridade_competente_nome"])
     autoridade_competente_cargo: Mapped[str] = mapped_column(String(200), default=PADROES["autoridade_competente_cargo"])
+    # Painel: prazos de referência das etapas (gargalos e competências atrasadas)
+    prazo_etapa_avaliacao_dias: Mapped[int] = mapped_column(Integer, default=PADROES["prazo_etapa_avaliacao_dias"])
+    prazo_etapa_nota_fiscal_dias: Mapped[int] = mapped_column(Integer, default=PADROES["prazo_etapa_nota_fiscal_dias"])
+    prazo_etapa_retencao_dias: Mapped[int] = mapped_column(Integer, default=PADROES["prazo_etapa_retencao_dias"])
+    prazo_etapa_checklist_cadin_dias: Mapped[int] = mapped_column(Integer, default=PADROES["prazo_etapa_checklist_cadin_dias"])
+    prazo_etapa_consolidado_dias: Mapped[int] = mapped_column(Integer, default=PADROES["prazo_etapa_consolidado_dias"])
+    prazo_etapa_ob_dias: Mapped[int] = mapped_column(Integer, default=PADROES["prazo_etapa_ob_dias"])
     pncp_dias_uteis_licitacao: Mapped[int] = mapped_column(Integer, default=PADROES["pncp_dias_uteis_licitacao"])
     pncp_dias_uteis_direta: Mapped[int] = mapped_column(Integer, default=PADROES["pncp_dias_uteis_direta"])
     aviso_pncp_dias_uteis: Mapped[int] = mapped_column(Integer, default=PADROES["aviso_pncp_dias_uteis"])

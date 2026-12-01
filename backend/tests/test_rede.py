@@ -469,6 +469,46 @@ def test_topologia_por_camadas(cliente, admin):
     dist = t["raizes"][0]["filhos"][0]
     assert dist["nome"] == "SW-DIST" and [f["nome"] for f in dist["filhos"]] == ["SW-5A", "PP-MEIO"]
     assert [f["nome"] for f in dist["filhos"][0]["filhos"]] == ["PP-5A"] and [f["nome"] for f in dist["filhos"][1]["filhos"]] == ["SW-6A"]
+    # A subida para o core é sempre respeitada: um parâmetro antigo para trocar o topo não inverte mais a árvore
+    for url in (f"{BASE}/topologia?raiz_id={c['switch']['id']}", f"{BASE}/topologia/faces?raiz_id={c['switch']['id']}"):
+        assert cliente.get(url, headers=c["cab"]["leitor"]).json()["raizes"] == t["raizes"]
+
+
+def test_topologia_faces_traz_portas_e_todos_os_cabos(cliente, admin):
+    """Versão 02: a mesma árvore da v1, mais a face de cada equipamento e todos os cabos porta a porta (com fundo/frente no patch panel)."""
+    c = _cenario(cliente, admin)
+    pp, sw, cab, leitor = c["patch"]["portas"], c["switch"]["portas"], c["cab"]["analista"], c["cab"]["leitor"]
+    # Switch de acesso porta 5 → frente da porta 1 do patch panel; o fundo da mesma porta vai para outro switch (o cabo atravessa o patch panel)
+    cliente.post(f"{BASE}/portas/{pp[0]['id']}/conexao", json={"lado": "frente", "porta_id": sw[4]["id"]}, headers=cab)
+    outro = _novo(cliente, admin, "SW-7A", c["modelo"]["id"], "acesso", ligacao=_lig(3, pp[0]["id"], "fundo")).json()
+    # Cabo para texto não é cabo entre equipamentos
+    cliente.post(f"{BASE}/portas/{sw[2]['id']}/conexao", json={"descricao": "Impressora"}, headers=cab)
+
+    v1 = cliente.get(f"{BASE}/topologia", headers=leitor).json()
+    v2 = cliente.get(f"{BASE}/topologia/faces", headers=leitor).json()
+    # A árvore é a mesma da versão 01
+    assert v2["raizes"] == v1["raizes"] and v2["sem_ligacao"] == v1["sem_ligacao"]
+
+    # Uma face por equipamento da árvore, com modelo, posições e as portas completas
+    faces = {f["equipamento_id"]: f for f in v2["faces"]}
+    assert set(faces) == {c["switch"]["id"], c["patch"]["id"], c["dist"]["id"], c["core"]["id"], outro["id"]}
+    face_sw = faces[c["switch"]["id"]]
+    assert face_sw["modelo"]["linhas"] >= 1 and face_sw["posicoes"]["1"] == [1, 1]
+    assert [p["id"] for p in face_sw["portas"]] == [p["id"] for p in sw]
+    assert next(p for p in face_sw["portas"] if p["id"] == sw[2]["id"])["conexao"]["texto"] == "Impressora"
+
+    # Todos os cabos entre equipamentos, nos dois sentidos normalizados para um par de portas, com o lado do patch panel
+    pares = {frozenset(((x["porta_a_id"], x["lado_a"]), (x["porta_b_id"], x["lado_b"]))) for x in v2["cabos"]}
+    assert frozenset(((pp[0]["id"], "frente"), (sw[4]["id"], None))) in pares
+    assert frozenset(((pp[0]["id"], "fundo"), (outro["portas"][2]["id"], None))) in pares
+    # Cada cabo liga dois equipamentos diferentes e só portas de quem está na árvore
+    portas_dos = {p["id"]: f["equipamento_id"] for f in v2["faces"] for p in f["portas"]}
+    for x in v2["cabos"]:
+        assert x["equipamento_a_id"] != x["equipamento_b_id"]
+        assert portas_dos[x["porta_a_id"]] == x["equipamento_a_id"] and portas_dos[x["porta_b_id"]] == x["equipamento_b_id"]
+    # Sem a ACL `rede`, nada
+    criar_usuario("curioso")
+    assert cliente.get(f"{BASE}/topologia/faces", headers=cabecalho(cliente, "curioso")).status_code == 403
 
 
 def test_nucleo_pela_funcao_com_alta_disponibilidade(cliente, admin):

@@ -7,7 +7,7 @@ Segue as 13 seções da matriz (`apoio/rdm/RDM - SPI - Modelo.xlsx`), com o cabe
 "Preenchido via SGI SPI - Aprovado por [nome] - [cargo] - [setor] - dd/mm/aaaa hh:mm:ss" (decisão do usuário).
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
 from app.models.tarefas import RdmTarefa, Tarefa
@@ -33,6 +33,21 @@ def _dia_semana(valor: date | None) -> str:
     return DIAS_SEMANA[valor.weekday()] if valor else ""
 
 
+def _parse_janela_dt(texto: str) -> tuple[date | None, str]:
+    """Parseia 'dd/mm/aaaa hh:mm' → (date, 'hh:mm'); devolve (None, '') se inválido."""
+    texto = (texto or "").strip()
+    if len(texto) < 10:
+        return None, ""
+    try:
+        partes = texto.split()
+        d_str = partes[0]  # dd/mm/aaaa
+        h_str = partes[1][:5] if len(partes) > 1 else "00:00"
+        dia, mes, ano = d_str.split("/")
+        return date(int(ano), int(mes), int(dia)), h_str
+    except (ValueError, IndexError):
+        return None, ""
+
+
 def rotulo(rdm: RdmTarefa) -> str:
     """"RDM SGI 00001/2026 - Título" (sem o número enquanto a RDM não foi enviada)."""
     numero = f"RDM SGI {rdm.numero}" if rdm.numero else "RDM SGI (sem número)"
@@ -47,7 +62,8 @@ def rodape(rdm: RdmTarefa) -> str:
 def gerar(rdm: RdmTarefa, tarefa: Tarefa) -> bytes:
     """Monta o PDF da RDM aprovada e devolve os bytes."""
     f = FormularioRdm.model_validate(rdm.dados or {})
-    doc = DocumentoPdf(titulo="FORMULÁRIO DE REQUISIÇÃO DE MUDANÇA", subtitulo=" · ".join(CABECALHO_MATRIZ), rodape=rodape(rdm))
+    # paisagem=False → retrato A4; sem subtitulo (remove o cabeçalho FORM_RDM-V2.2 do PDF)
+    doc = DocumentoPdf(titulo="FORMULÁRIO DE REQUISIÇÃO DE MUDANÇA", rodape=rodape(rdm), paisagem=False)
     doc.campos([("RDM", rotulo(rdm)), ("Tarefa", f"#{tarefa.numero} {tarefa.titulo}")], colunas=2)
 
     doc.secao("1. IDENTIFICAÇÃO")
@@ -76,9 +92,24 @@ def gerar(rdm: RdmTarefa, tarefa: Tarefa) -> bytes:
 
     doc.secao("7. JANELA DE IMPLANTAÇÃO")
     j = f.janela
+    ini_data, ini_hora = _parse_janela_dt(j.inicio)
+    fim_data, fim_hora = _parse_janela_dt(j.fim)
+    # Calcula o tempo de implantação a partir da diferença entre início e fim
+    tempo_implan = ""
+    if ini_data and fim_data:
+        try:
+            h_ini = time.fromisoformat(ini_hora) if ini_hora else time(0, 0)
+            h_fim = time.fromisoformat(fim_hora) if fim_hora else time(0, 0)
+            dt_ini = datetime.combine(ini_data, h_ini)
+            dt_fim = datetime.combine(fim_data, h_fim)
+            diff = int((dt_fim - dt_ini).total_seconds())
+            if diff > 0:
+                tempo_implan = f"{diff // 3600:02d}h{(diff % 3600) // 60:02d}"
+        except (ValueError, OverflowError):
+            pass
     doc.tabela(["", "DIA DA SEMANA", "DATA", "HORA", "TEMPO DE IMPLANTAÇÃO"],
-               [["INÍCIO", _dia_semana(j.inicio_data), _data(j.inicio_data), j.inicio_hora, j.tempo],
-                ["FIM", _dia_semana(j.fim_data), _data(j.fim_data), j.fim_hora, ""]], [1, 1.4, 1.2, 1, 1.6])
+               [["INÍCIO", _dia_semana(ini_data), _data(ini_data), ini_hora, tempo_implan],
+                ["FIM", _dia_semana(fim_data), _data(fim_data), fim_hora, ""]], [1, 1.4, 1.2, 1, 1.6])
 
     doc.secao("8. PLANO DE EXECUÇÃO e VALIDAÇÃO")
     doc.tabela(["ATIVIDADE (S)", "EXECUTOR (ES)", "ETAPA"], [[l.atividade, l.executor, l.etapa] for l in f.plano_execucao] or [["—", "", ""]], [5, 1.4, 1.2])

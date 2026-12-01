@@ -116,7 +116,7 @@ const ETAPAS: { id: string; rotulo: string }[] = [
               <li><b>{{ r.categorias_itil }}</b> categoria(s) ITIL nova(s)</li><li><b>{{ r.acompanhamentos }}</b> acompanhamento(s)</li><li><b>{{ r.solucoes }}</b> solução(ões)</li>
             </ul>
             @if (r.total_avisos) {
-              <details class="avisos-andamento"><summary>{{ r.total_avisos }} aviso(s) para conferir (pessoas sem par, categorias repetidas…)</summary>
+              <details class="avisos-andamento"><summary>{{ r.total_avisos }} aviso(s) para conferir (pessoas sem par, categorias ITIL repetidas…)</summary>
                 <ul>@for (a of r.avisos; track $index) { <li>{{ a }}</li> }</ul>
                 @if (r.total_avisos > r.avisos.length) { <small>Mostrando os {{ r.avisos.length }} primeiros.</small> }
               </details>

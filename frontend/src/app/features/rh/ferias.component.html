@@ -77,7 +77,7 @@ modal-portal, acao-*) definidas em styles.scss.
       }
       @if (inicio() && !fim()) { <p class="dica-formulario">Início em {{ data(inicio()!) }}. Agora clique no último dia (Esc cancela).</p> }
       <div class="legenda-grafico legenda-afastamentos">
-        <span><i class="pendente"></i>Aguardando aprovação</span><span><i class="aprovado"></i>Aprovado</span><span><i class="selecao"></i>Seleção</span><span><i class="feriado"></i>Feriado ou ponto facultativo</span>
+        <span><i class="aguardando"></i>Aguardando líder</span><span><i class="pendente"></i>Autorizado pelo líder</span><span><i class="aprovado"></i>Com ciência da autoridade</span><span><i class="selecao"></i>Seleção</span><span><i class="feriado"></i>Feriado ou ponto facultativo</span>
       </div>
     </div>
   </section>
@@ -95,7 +95,7 @@ modal-portal, acao-*) definidas em styles.scss.
               @let fer = feriadoDo(dia.data);
               <button type="button" class="dia-calendario"
                       [class.fim-de-semana]="dia.semana >= 5" [class.passado]="dia.data < hoje" [class.hoje]="dia.data === hoje" [attr.aria-current]="dia.data === hoje ? 'date' : null" [class.selecionado]="selecionado(dia.data)"
-                      [class.pendente]="af?.status === 'pendente'" [class.aprovado]="af && af.status !== 'pendente'"
+                      [class.aguardando]="af?.status === 'pendente' && af?.aguarda_ciencia" [class.pendente]="af?.status === 'pendente' && !af?.aguarda_ciencia" [class.aprovado]="af && af.status !== 'pendente'"
                       [class.vedado]="inicioVedado(dia)" [class.feriado]="!!fer" [disabled]="dia.data < hoje || !!af"
                       [title]="af ? tipos[af.tipo] + ' · ' + status[af.status] : (fer ? fer.descricao : (inicioVedado(dia) ? 'Períodos não podem começar neste dia da semana' : ''))"
                       (click)="clicar(dia)" (mouseenter)="passando.set(dia.data)">
@@ -121,8 +121,8 @@ modal-portal, acao-*) definidas em styles.scss.
               <td>{{ data(a.inicio) }} a {{ data(a.fim) }}@if (a.substitui_id) { <small> · alteração</small> }</td>
               <td class="num">{{ a.dias }}</td>
               <td><span [class]="'selo-afastamento ' + a.status">{{ status[a.status] }}</span>
-                @if (a.aguarda_ciencia) { <small>Aguardando o ciente e de acordo do superior imediato</small> }
-                @else if (a.status === 'pendente' && a.ciencia_por_nome) { <small>Ciente: {{ a.ciencia_por_nome }}; aguardando aprovação</small> }</td>
+                @if (a.aguarda_ciencia) { <small>Aguardando a autorização do líder imediato</small> }
+                @else if (a.status === 'pendente' && a.ciencia_por_nome) { <small>Líder autorizou: {{ a.ciencia_por_nome }}; aguardando ciência da autoridade</small> }</td>
               <td>@if (a.decidido_por_nome) { {{ a.decidido_por_nome }} em {{ a.decidido_em | date: 'dd/MM/yyyy' }} }
                 @if (a.justificativa) { <small class="texto-erro" [innerHTML]="a.justificativa | linkificar"></small> }</td>
               <td class="acoes-linha">

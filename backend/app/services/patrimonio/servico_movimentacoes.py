@@ -53,9 +53,17 @@ def listar(
     return movimentacoes
 
 
-def solicitar(sessao: Session, bens_ids: list[uuid.UUID], destino_id: uuid.UUID, motivo: str, autor: Usuario, *, id_cliente: str | None = None,
-              chapas: list[str] | None = None) -> tuple[Movimentacao, bool]:
-    """Abre a solicitação. Devolve `(movimentacao, criada)`: `criada` é falsa quando o `id_cliente` já foi enviado (reenvio offline)."""
+def solicitar(
+    sessao: Session, bens_ids: list[uuid.UUID], destino_id: uuid.UUID, motivo: str, autor: Usuario, *,
+    id_cliente: str | None = None, chapas: list[str] | None = None,
+    perifericos: list[dict] | None = None,
+) -> tuple[Movimentacao, bool]:
+    """Abre a solicitação. Devolve `(movimentacao, criada)`: `criada` é falsa quando o `id_cliente` já foi enviado (reenvio offline).
+
+    ``perifericos`` é a lista de periféricos conectados aos hosts sendo movidos, com a decisão
+    de cada um: acompanha (incluído na movimentação), ou fica (recebe evento de justificativa
+    e, se informado, novo local via ajuste direto).
+    """
     if id_cliente:
         existente = sessao.scalar(select(Movimentacao.id).where(Movimentacao.id_cliente == id_cliente))
         if existente is not None:
@@ -69,13 +77,40 @@ def solicitar(sessao: Session, bens_ids: list[uuid.UUID], destino_id: uuid.UUID,
     destino = servico_localizacoes.exigir_sala(sessao, destino_id)
     if destino.responsavel_id is None:
         raise ErroPatrimonio("A sala de destino ainda não tem setor e responsável.", 409, "sala_sem_responsavel")
+    # Valida periféricos que ficam: justificativa obrigatória
+    for peri in (perifericos or []):
+        if not peri.get("acompanha") and not (peri.get("justificativa") or "").strip():
+            raise ErroPatrimonio("Informe a justificativa para cada periférico que não acompanha o host.")
     mov = Movimentacao(id=uuid.uuid4(), id_cliente=id_cliente, destino_id=destino.id, motivo=motivo.strip(), status="pendente", solicitante_id=autor.id)
     for bem_id in ids:
         bem = servico_bens.obter(sessao, bem_id)
         servico_bens.exigir_movimentavel(sessao, bem, destino)
         mov.itens.append(ItemMovimentacao(id=uuid.uuid4(), bem_id=bem.id, origem_id=bem.localizacao_id))
+    # Periféricos que acompanham o host são incluídos na mesma movimentação
+    perifericos_map = {str(p["bem_id"]): p for p in (perifericos or [])}
+    for peri_dados in (perifericos or []):
+        if not peri_dados.get("acompanha"):
+            continue
+        peri_id = peri_dados["bem_id"]
+        peri = servico_bens.obter(sessao, peri_id)
+        servico_bens.exigir_movimentavel(sessao, peri, destino)
+        mov.itens.append(ItemMovimentacao(id=uuid.uuid4(), bem_id=peri.id, origem_id=peri.localizacao_id))
     sessao.add(mov)
     sessao.flush()
+    # Periféricos que ficam: registra evento com justificativa e, se houver novo local, faz ajuste direto
+    for peri_dados in (perifericos or []):
+        if peri_dados.get("acompanha"):
+            continue
+        peri_id = peri_dados["bem_id"]
+        peri = servico_bens.obter(sessao, peri_id)
+        justificativa = (peri_dados.get("justificativa") or "").strip()
+        texto = f"Periférico ficou no local (host movimentado): {justificativa}"
+        registrar_evento(sessao, peri, "alterou", autor, campo="localizacao", texto=texto)
+        # Se um local diferente foi informado, aplica ajuste direto
+        novo_local_id = peri_dados.get("localizacao_destino_id")
+        if novo_local_id and novo_local_id != peri.localizacao_id:
+            novo_local = servico_localizacoes.exigir_sala(sessao, novo_local_id)
+            servico_bens.mover_para(sessao, peri, novo_local, autor, "ajustou_local", texto, {"motivo": justificativa})
     avisar(sessao, ids_controle_total(sessao), "Movimentação de bens aguardando autorização",
            f"{autor.nome_completo or autor.login} pediu para levar {len(ids)} bem(ns) para a sala {destino.codigo}.", f"patrimonio-mov-{mov.id}", autor, f"/patrimonio/movimentacoes/{mov.id}", categoria="pendencia", evento="patrimonio.movimentacao_pendente")
     sessao.commit()

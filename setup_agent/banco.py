@@ -79,6 +79,7 @@ def inicializar_banco():
     import setup_agent.models.pipeline  # noqa: F401
     import setup_agent.models.wizard  # noqa: F401
     import setup_agent.models.ambiente  # noqa: F401
+    import setup_agent.models.banco  # noqa: F401
 
     Base.metadata.create_all(bind=obter_engine())
 

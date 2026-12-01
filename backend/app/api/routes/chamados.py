@@ -139,7 +139,7 @@ class _Montador:
 
     def resumo(self, c: Chamado) -> dict:
         self.carregar_nomes({c.responsavel_id, c.solicitante_id})
-        sigiloso = parametros.efetiva(c.servico).sigilosa and not acesso.atende(self.a, self.p, c)
+        sigiloso = (c.servico is not None and parametros.efetiva(c.servico).sigilosa) and not acesso.atende(self.a, self.p, c)
         # Nome e cor do status pelos Parâmetros; o sub-status (se for do status atual) aparece no lugar do nome
         nome_status, cor_status = self.apresentacao[c.status_base]
         sub = self.substatus.get(c.substatus_id) if c.substatus_id else None
@@ -150,7 +150,7 @@ class _Montador:
         return dict(
             status_nome=nome_status, status_cor=cor_status, substatus_id=sub.id if sub else None,
             id=c.id, numero=c.numero, titulo=TITULO_RESTRITO if sigiloso else c.titulo, tipo=c.tipo, status_base=c.status_base, prioridade=c.prioridade,
-            prioridade_origem=c.prioridade_origem, servico_id=c.servico_id, servico_caminho=c.servico.caminho, setor_id=c.setor_id, setor_nome=c.setor_nome,
+            prioridade_origem=c.prioridade_origem, servico_id=c.servico_id, servico_caminho=c.servico.caminho if c.servico else "Tarefa cíclica", setor_id=c.setor_id, setor_nome=c.setor_nome,
             responsavel_id=c.responsavel_id, responsavel_nome=self.nomes.get(c.responsavel_id, ""), solicitante_id=c.solicitante_id,
             solicitante_nome=self.nomes.get(c.solicitante_id, c.solicitante_externo or ""), aberto_em=c.aberto_em, solucionado_em=c.solucionado_em,
             atendimento=self.prazo(c.sla_tto_id, c.aberto_em, c.prazo_tto, c.tomado_em, c.tto_estourado_em),
@@ -185,7 +185,7 @@ class _Montador:
         ]
         itens.sort(key=lambda i: _utc(i.criado_em))
         aberto = c.status_base != STATUS_SOLUCIONADO and not c.importado
-        sigiloso = parametros.efetiva(c.servico).sigilosa and not atende
+        sigiloso = (c.servico is not None and parametros.efetiva(c.servico).sigilosa) and not atende
         setor_sol = self.sessao.get(Setor, c.setor_solicitante_id) if c.setor_solicitante_id else None
         do_solicitante = self.usuario.id == c.solicitante_id or (c.setor_solicitante_id is not None and c.setor_solicitante_id in self.a.setores_membro)
         reabrir = (c.status_base == STATUS_SOLUCIONADO and not c.importado and do_solicitante and c.reabrir_ate is not None
@@ -242,7 +242,7 @@ class _Montador:
             fcr=c.fcr, reincidencias=servico.reincidencias(self.sessao, c),
             tipo_relacao=c.tipo_relacao,
             problema=(_prob_resumo(c.problema) if c.problema else None),
-            exige_patrimonio=c.servico.exige_patrimonio and _rec_exige_patrimonio(self.sessao, c),
+            exige_patrimonio=(c.servico is not None and c.servico.exige_patrimonio) and _rec_exige_patrimonio(self.sessao, c),
         )
 
 
@@ -817,13 +817,28 @@ def salvar_setor_atendimento(setor_id: int, corpo: GravacaoSetorAtendimento, _: 
     return SetorAtendimentoLeitura(setor_id=s.id, nome=s.nome, caminho=c, ve_todos=v)
 
 
+def _dados_recorrente(corpo: GravacaoRecorrente) -> configuracao.DadosRecorrente:
+    dests = [configuracao.DadosRecorrenteDestinatario(usuario_id=d.usuario_id, setor_id=d.setor_id) for d in corpo.destinatarios]
+    return configuracao.DadosRecorrente(
+        nome=corpo.nome, titulo=corpo.titulo, descricao=corpo.descricao,
+        periodicidade_quantidade=corpo.periodicidade_quantidade, periodicidade_unidade=corpo.periodicidade_unidade,
+        antecedencia_min=corpo.antecedencia_min, so_dias_uteis=corpo.so_dias_uteis,
+        proxima_em=corpo.proxima_em, fim_em=corpo.fim_em, ativo=corpo.ativo,
+        necessita_patrimonio=corpo.necessita_patrimonio, solicitante_id=corpo.solicitante_id,
+        destinatarios=dests,
+    )
+
+
 def _recorrente(sessao: Session, r) -> RecorrenteLeitura:
+    from app.schemas.chamados import DestinatarioRecorrente
     pessoa = sessao.get(Usuario, r.solicitante_id)
+    destinatarios = [DestinatarioRecorrente(usuario_id=d.usuario_id, setor_id=d.setor_id) for d in r.destinatarios]
     return RecorrenteLeitura(
-        id=r.id, nome=r.nome, servico_id=r.servico_id, titulo=r.titulo, descricao=r.descricao, periodicidade_quantidade=r.periodicidade_quantidade,
+        id=r.id, nome=r.nome, titulo=r.titulo, descricao=r.descricao, periodicidade_quantidade=r.periodicidade_quantidade,
         periodicidade_unidade=r.periodicidade_unidade, antecedencia_min=r.antecedencia_min, so_dias_uteis=r.so_dias_uteis, proxima_em=r.proxima_em,
-        fim_em=r.fim_em, ativo=r.ativo, necessita_patrimonio=r.necessita_patrimonio, solicitante_id=r.solicitante_id, servico_caminho=r.servico.caminho,
+        fim_em=r.fim_em, ativo=r.ativo, necessita_patrimonio=r.necessita_patrimonio, solicitante_id=r.solicitante_id,
         solicitante_nome=(pessoa.nome_completo or pessoa.login) if pessoa else "", ultima_geracao_em=r.ultima_geracao_em,
+        destinatarios=destinatarios,
     )
 
 
@@ -839,7 +854,7 @@ def recorrentes(_: Usuario = Depends(administrador), sessao: Session = Depends(o
                responses={**INVALIDO, **SEM_ACESSO})
 def criar_recorrente(corpo: GravacaoRecorrente, usuario: Usuario = Depends(administrador), sessao: Session = Depends(obter_sessao)) -> RecorrenteLeitura:
     with _traduzir(sessao):
-        r = configuracao.salvar_recorrente(sessao, None, configuracao.DadosRecorrente(**corpo.model_dump()), usuario)
+        r = configuracao.salvar_recorrente(sessao, None, _dados_recorrente(corpo), usuario)
         sessao.commit()
     return _recorrente(sessao, r)
 
@@ -849,7 +864,7 @@ def criar_recorrente(corpo: GravacaoRecorrente, usuario: Usuario = Depends(admin
 def alterar_recorrente(recorrente_id: uuid.UUID, corpo: GravacaoRecorrente, usuario: Usuario = Depends(administrador),
                        sessao: Session = Depends(obter_sessao)) -> RecorrenteLeitura:
     with _traduzir(sessao):
-        r = configuracao.salvar_recorrente(sessao, recorrente_id, configuracao.DadosRecorrente(**corpo.model_dump()), usuario)
+        r = configuracao.salvar_recorrente(sessao, recorrente_id, _dados_recorrente(corpo), usuario)
         sessao.commit()
     return _recorrente(sessao, r)
 
@@ -1018,7 +1033,7 @@ def atualizar_marcadores(numero: int, corpo: _MarcadoresChamado, ctx: tuple[Usua
             raise ErroChamado("Só quem atende o chamado gerencia os marcadores.", 403, "acesso_negado")
         # Validar que todos os IDs pertencem ao serviço deste chamado
         if corpo.marcadores:
-            validos = {m.id for m in chamado.servico.marcadores}
+            validos = {m.id for m in chamado.servico.marcadores} if chamado.servico else set()
             invalidos = set(corpo.marcadores) - validos
             if invalidos:
                 raise ErroChamado("Um ou mais marcadores não pertencem ao serviço deste chamado.", 400, "marcador_invalido")
@@ -1037,7 +1052,7 @@ def marcadores_disponiveis_do_chamado(numero: int, ctx: tuple[Usuario, Papeis] =
         chamado, a = servico.obter(sessao, usuario, p, numero)
         if not acesso.atende(a, p, chamado):
             raise ErroChamado("Só quem atende o chamado gerencia os marcadores.", 403, "acesso_negado")
-    return [_marcador_admin(m) for m in chamado.servico.marcadores]
+    return [_marcador_admin(m) for m in (chamado.servico.marcadores if chamado.servico else [])]
 
 
 @roteador.get("/{numero}/responsaveis", response_model=list[PessoaResumo], summary="Quem pode ser o responsável",

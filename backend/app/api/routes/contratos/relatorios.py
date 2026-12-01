@@ -21,7 +21,8 @@ from app.core.erros import ErroApi
 from app.models.usuario import Papel, Usuario
 from app.schemas.contratos.autenticacao import VerificacaoDocumento
 from app.schemas.contratos.calendario import Calendario
-from app.schemas.contratos.painel import Painel, PainelVigencias
+from app.schemas.comum import RespostaErro
+from app.schemas.contratos.painel import ListaPainel, Painel, PainelVigencias
 from app.services.contratos import servico_autenticacao, servico_calendario, servico_orcamento, servico_painel, servico_relatorios
 
 roteador = APIRouter(prefix="/contratos/relatorios", tags=["Contratos: relatórios"], responses=RESPOSTAS_AUTENTICADAS)
@@ -115,6 +116,30 @@ def painel_vigencias(
 ) -> PainelVigencias:
     """Vigências da carteira, para a aba "Vigências"."""
     return servico_painel.vigencias_da_carteira(sessao, empresa_id)
+
+
+@roteador_painel.get("/painel/lista", response_model=ListaPainel, summary="Dados de um elemento do painel",
+                     description="A tabela por trás de cada elemento do painel de contratos, com o mesmo escopo (contratos em que sou criador ou integrante vigente da "
+                     "equipe; o administrador e o SuperRoot veem todos) e os mesmos filtros (`exercicio`, `empresa_id`, `contrato_id`). `recorte`: `andamento` "
+                     "(competências em andamento), `atrasadas`, `etapa` (competências na etapa `etapa`), `gargalo` (competências que concluíram a etapa `etapa` no "
+                     "exercício, com os dias que levaram), `execucao` (previsto, medido e pago por contrato) e `a_vencer` (contratos vencendo em 90 dias). "
+                     "`etapa`: `medicao`, `avaliacao`, `nota_fiscal`, `retencao`, `checklist`, `cadin`, `consolidado` ou `ordem_bancaria` (obrigatória em `etapa` e "
+                     "`gargalo`; sem ela, `400`). Exige ACL `contratos` ≥ LEITURA.",
+                     responses={status.HTTP_400_BAD_REQUEST: {"model": RespostaErro, "description": "Etapa ausente ou inválida."}})
+def lista_painel(
+    recorte: Literal["andamento", "atrasadas", "etapa", "gargalo", "execucao", "a_vencer"] = Query(..., description="Elemento do painel."),
+    etapa: Literal["medicao", "avaliacao", "nota_fiscal", "retencao", "checklist", "cadin", "consolidado", "ordem_bancaria"] | None = Query(None),
+    exercicio: int | None = Query(None, ge=2000, le=2100),
+    empresa_id: uuid.UUID | None = Query(None),
+    contrato_id: uuid.UUID | None = Query(None),
+    sessao: Session = Depends(obter_sessao),
+    usuario: Usuario = Depends(pode_ler),
+) -> ListaPainel:
+    """Lista do elemento escolhido; etapa inválida vira 400 com a mensagem."""
+    try:
+        return servico_painel.lista_do_painel(sessao, usuario, recorte, etapa, exercicio, empresa_id, contrato_id)
+    except ValueError as erro:
+        raise ErroApi(400, str(erro), "invalido") from erro
 
 
 @roteador_painel.get("/painel", response_model=Painel, summary="Painel de contratos",

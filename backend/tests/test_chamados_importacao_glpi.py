@@ -7,7 +7,7 @@ import csv
 from sqlalchemy import func, select
 
 from app.core.banco import FabricaSessao
-from app.models.chamados import AcompanhamentoChamado, AnexoChamado, AtorChamado, CategoriaChamados, CategoriaItilChamados, Chamado, SolucaoChamado, TarefaChamado, ValidacaoChamado
+from app.models.chamados import AcompanhamentoChamado, AnexoChamado, AtorChamado, ServicoChamados, CategoriaItilChamados, Chamado, SolucaoChamado, TarefaChamado, ValidacaoChamado
 from app.services.chamados import importacao_glpi, parametros
 from tests.conftest import criar_usuario
 from tests.test_chamados import BASE, _preparar
@@ -234,7 +234,7 @@ def test_preparar_e_carregar_o_historico(cliente, admin, tmp_path):
         assert (ch.solucionado_em.hour, ch.solucionado_em.minute) == (17, 0)
         # A categoria do GLPI vira categoria ITIL (classificação técnica); o assunto é o "Importados do GLPI" (inativo)
         assert sessao.get(CategoriaItilChamados, ch.categoria_itil_id).caminho == "Hardware > Impressora"
-        assert sessao.get(CategoriaChamados, ch.categoria_id).nome == "Importados do GLPI" and not sessao.get(CategoriaChamados, ch.categoria_id).ativa
+        assert sessao.get(ServicoChamados, ch.servico_id).nome == "Importados do GLPI" and not sessao.get(ServicoChamados, ch.servico_id).ativa
         solucoes = {s.texto: s.status for s in sessao.scalars(select(SolucaoChamado).where(SolucaoChamado.chamado_id == ch.id))}
         assert solucoes == {"<p>Primeira</p>": "substituida", "<p>Trocado o toner</p>": "vigente"}
         assert sessao.scalar(select(TarefaChamado)).estado == "feita"
@@ -246,7 +246,7 @@ def test_preparar_e_carregar_o_historico(cliente, admin, tmp_path):
         # Sem par no SGI: solicitante externo pelo e-mail; etiqueta LINUX → responsável joao; sem categoria → categoria inativa
         ex = sessao.scalar(select(Chamado).where(Chamado.numero == 1501))
         assert ex.solicitante_externo == "fulano@exemplo.com" and ex.responsavel_id == c["ids"]["tecnico"] and ex.tipo == "requisicao"
-        assert ex.categoria_itil_id is None and ex.categoria_id == ch.categoria_id
+        assert ex.categoria_itil_id is None and ex.servico_id == ch.servico_id
         assert sessao.scalar(select(Chamado).where(Chamado.numero == 1502)).excluido_em is not None
         assert parametros.obter_inteiro(sessao, "proximo_numero") == 1503
 
@@ -258,7 +258,7 @@ def test_preparar_e_carregar_o_historico(cliente, admin, tmp_path):
     # O importado é só leitura; o próximo chamado aberto continua depois do maior
     r = cliente.post(f"{BASE}/1500/acompanhamentos", data={"dados": '{"texto": "<p>oi</p>"}'}, headers=admin)
     assert r.status_code == 409
-    novo = cliente.post(BASE, data={"dados": f'{{"titulo": "Novo depois da carga", "descricao": "<p>x</p>", "categoria_id": "{c["ids"]["categoria"]}"}}'},
+    novo = cliente.post(BASE, data={"dados": f'{{"titulo": "Novo depois da carga", "descricao": "<p>x</p>", "servico_id": "{c["ids"]["categoria"]}"}}'},
                         headers=c["cab"]["solicitante"])
     assert novo.json()["numero"] == 1503
 

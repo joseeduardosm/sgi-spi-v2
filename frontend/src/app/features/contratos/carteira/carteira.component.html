@@ -20,6 +20,7 @@
     <input type="search" name="busca" [(ngModel)]="busca" (ngModelChange)="aoDigitar()" aria-label="Buscar contratos"
            placeholder="Buscar por número, empresa, apelido ou objeto" />
     <label class="opcao-meus"><input type="checkbox" name="meus" [ngModel]="meus()" (ngModelChange)="alternarMeus($event)" /> Meus contratos</label>
+    <label class="opcao-meus" title="Só os contratos com OB achada no SIGEO esperando a conferência da equipe"><input type="checkbox" name="ob-para-conferir" [ngModel]="obParaConferir()" (ngModelChange)="alternarObParaConferir($event)" /> OB para conferir</label>
     <button type="submit" class="acao-secundaria">Buscar</button>
     <!-- Relatório da lista atual (mesma busca, filtro e ordem): nº, apelido, empresa, base mensal e vigência -->
     <button type="button" class="acao-secundaria" (click)="exportar('pdf')">Exportar PDF</button>

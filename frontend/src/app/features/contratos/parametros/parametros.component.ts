@@ -128,6 +128,19 @@ const GRUPOS: GrupoParametros[] = [
       { nome: 'parecer_referencial_vigencia_ate', rotulo: 'Parecer Referencial vale até', tipo: 'data', ajuda: 'Depois desta data o enquadramento avisa que é preciso um parecer novo (NLC nº 1/2026: até 09/02/2027).' },
     ],
   },
+  {
+    id: 'prazos-etapas',
+    titulo: 'Prazos das etapas (painel)',
+    subtitulo: 'Quantos dias corridos cada etapa da execução deve levar, contados do fim da etapa anterior. O painel usa estes prazos nos gargalos e para dizer que uma competência está atrasada. A medição usa o prazo de "Medição atrasada".',
+    campos: [
+      { nome: 'prazo_etapa_avaliacao_dias', rotulo: 'Avaliação (dias)', min: 1, max: 365, ajuda: 'Desde a conclusão da medição.' },
+      { nome: 'prazo_etapa_nota_fiscal_dias', rotulo: 'Nota fiscal (dias)', min: 1, max: 365, ajuda: 'Desde a avaliação (ou a medição, quando não há avaliação).' },
+      { nome: 'prazo_etapa_retencao_dias', rotulo: 'Retenção de tributos (dias)', min: 1, max: 365, ajuda: 'Desde a nota fiscal; é a etapa do Financeiro.' },
+      { nome: 'prazo_etapa_checklist_cadin_dias', rotulo: 'Checklist e CADIN (dias)', min: 1, max: 365, ajuda: 'Checklist desde a nota fiscal; CADIN desde a retenção e o checklist.' },
+      { nome: 'prazo_etapa_consolidado_dias', rotulo: 'Documento consolidado (dias)', min: 1, max: 365, ajuda: 'Desde o CADIN.' },
+      { nome: 'prazo_etapa_ob_dias', rotulo: 'Ordem Bancária (dias)', min: 1, max: 365, ajuda: 'Desde o consolidado. Quando a competência tem vencimento do pagamento (data da NF + prazo), vale o vencimento.' },
+    ],
+  },
 ];
 
 /** Parâmetros de Contratos (só controle total ou SuperRoot grava): nenhum prazo, corte ou limite fica fixo no código. */

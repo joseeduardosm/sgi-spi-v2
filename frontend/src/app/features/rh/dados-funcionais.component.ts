@@ -57,14 +57,14 @@ function dataBr(texto: string): string {
             <a class="link-arquivo" [routerLink]="['/rh/validacoes']" [queryParams]="{ usuario: c.usuario_id }">Analisar</a></p>
         }
         <div class="grade-formulario">
-          <div><label [for]="id('autorizador')">Autorizador de férias e LP</label>
+          <div><label [for]="id('autorizador')">Ciência da autoridade</label>
             <app-seletor-usuarios [idCampo]="id('autorizador')" [multiplo]="false" [(selecionados)]="autorizador" [fonte]="usuariosApi.opcoesGestor"
-                                  textoAjuda="Pesquisar autorizador" />
-            @if (!c.funcionais.autorizador_id && c.funcionais.autorizador_sugerido_id) { <small class="dica-formulario">Sugestão: o superior imediato.</small> }</div>
-          <div><label [for]="id('substituto')">Substituto do autorizador</label>
+                                  textoAjuda="Pesquisar autoridade" />
+            @if (!c.funcionais.autorizador_id && c.funcionais.autorizador_sugerido_id) { <small class="dica-formulario">Sugestão: o líder imediato (superior).</small> }</div>
+          <div><label [for]="id('substituto')">Substituto da autoridade</label>
             <app-seletor-usuarios [idCampo]="id('substituto')" [multiplo]="false" [(selecionados)]="substituto" [fonte]="usuariosApi.opcoesGestor"
                                   textoAjuda="Pesquisar substituto" />
-            <small class="dica-formulario">Aprova quando este usuário, como autorizador, estiver afastado.</small></div>
+            <small class="dica-formulario">Dá ciência quando a autoridade estiver afastada.</small></div>
           <div><label [for]="id('inicio')">Início do período aquisitivo (dd/mm)</label>
             <input [id]="id('inicio')" inputmode="numeric" maxlength="5" placeholder="dd/mm" [class.invalido]="!inicioValido()"
                    [ngModel]="inicio()" (ngModelChange)="digitarInicio($event)" [ngModelOptions]="{ standalone: true }" />

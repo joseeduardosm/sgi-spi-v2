@@ -17,16 +17,16 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.chamados import TIPOS_CAMPO, CampoChamados, CategoriaChamados, Chamado, ValorCampoChamado
-from app.services.chamados.parametros import ErroParametro, obter_categoria
+from app.models.chamados import TIPOS_CAMPO, CampoChamados, Chamado, ServicoChamados, ValorCampoChamado
+from app.services.chamados.parametros import ErroParametro, obter_servico
 
 TAMANHO_MAXIMO = 4000
 
 
-def herdados(categoria: CategoriaChamados) -> list[CampoChamados]:
-    """Campos ativos da categoria e das categorias acima dela, dos mais gerais (raiz) para os mais específicos; em cada nível, pela `ordem` e depois pela ordem de cadastro."""
+def herdados(servico: ServicoChamados) -> list[CampoChamados]:
+    """Campos ativos do serviço e dos serviços acima dele, dos mais gerais (raiz) para os mais específicos; em cada nível, pela `ordem` e depois pela ordem de cadastro."""
     linha = []
-    atual: CategoriaChamados | None = categoria
+    atual: ServicoChamados | None = servico
     while atual is not None:
         linha.append(atual)
         atual = atual.pai
@@ -47,11 +47,11 @@ def visivel(campo: CampoChamados, respostas: dict[uuid.UUID, str]) -> bool:
     return (respostas.get(outro) or "").strip().lower() == str(campo.condicao.get("igual", "")).strip().lower()
 
 
-def validar_respostas(categoria: CategoriaChamados, brutas: dict[str, object]) -> dict[uuid.UUID, str]:
+def validar_respostas(servico: ServicoChamados, brutas: dict[str, object]) -> dict[uuid.UUID, str]:
     """Confere as respostas da abertura e devolve só as dos campos visíveis, já normalizadas em texto."""
     from app.services.chamados.servico import ErroChamado
 
-    campos = herdados(categoria)
+    campos = herdados(servico)
     por_id = {c.id: c for c in campos}
     respostas: dict[uuid.UUID, str] = {}
     for chave, valor in (brutas or {}).items():
@@ -60,7 +60,7 @@ def validar_respostas(categoria: CategoriaChamados, brutas: dict[str, object]) -
         except ValueError:
             raise ErroChamado("Campo adicional inválido.") from None
         if campo_id not in por_id:
-            raise ErroChamado("Há um campo que não pertence a esta categoria. Recarregue a página e tente de novo.")
+            raise ErroChamado("Há um campo que não pertence a este serviço. Recarregue a página e tente de novo.")
         texto = "" if valor is None else str(valor).strip()
         if texto:
             respostas[campo_id] = texto
@@ -134,8 +134,8 @@ def obter_campo(sessao: Session, campo_id: uuid.UUID) -> CampoChamados:
     return campo
 
 
-def salvar_campo(sessao: Session, categoria_id: uuid.UUID, campo_id: uuid.UUID | None, dados: DadosCampo) -> CampoChamados:
-    categoria = obter_categoria(sessao, categoria_id)
+def salvar_campo(sessao: Session, servico_id: uuid.UUID, campo_id: uuid.UUID | None, dados: DadosCampo) -> CampoChamados:
+    servico = obter_servico(sessao, servico_id)
     if not dados.rotulo.strip():
         raise ErroParametro("Informe o rótulo do campo.")
     if dados.tipo not in TIPOS_CAMPO:
@@ -148,10 +148,10 @@ def salvar_campo(sessao: Session, categoria_id: uuid.UUID, campo_id: uuid.UUID |
             alvo = uuid.UUID(str(dados.condicao.get("campo_id")))
         except ValueError:
             raise ErroParametro("Condição inválida: escolha o campo.") from None
-        if alvo == campo_id or alvo not in {c.id for c in herdados(categoria)}:
-            raise ErroParametro("A condição precisa apontar para outro campo desta categoria (ou de uma categoria acima).")
-    campo = obter_campo(sessao, campo_id) if campo_id else CampoChamados(categoria_id=categoria.id)
-    if campo_id and campo.categoria_id != categoria.id:
+        if alvo == campo_id or alvo not in {c.id for c in herdados(servico)}:
+            raise ErroParametro("A condição precisa apontar para outro campo deste serviço (ou de um serviço acima).")
+    campo = obter_campo(sessao, campo_id) if campo_id else CampoChamados(servico_id=servico.id)
+    if campo_id and campo.servico_id != servico.id:
         raise ErroParametro("Campo não encontrado.", 404, "nao_encontrado")
     campo.rotulo, campo.tipo, campo.obrigatorio, campo.dado_pessoal = dados.rotulo.strip(), dados.tipo, dados.obrigatorio, dados.dado_pessoal
     campo.ajuda = (dados.ajuda or "").strip() or None
@@ -164,10 +164,10 @@ def salvar_campo(sessao: Session, categoria_id: uuid.UUID, campo_id: uuid.UUID |
     return campo
 
 
-def excluir_campo(sessao: Session, categoria_id: uuid.UUID, campo_id: uuid.UUID) -> None:
+def excluir_campo(sessao: Session, servico_id: uuid.UUID, campo_id: uuid.UUID) -> None:
     """Exclui o campo que nenhum chamado respondeu; respondido, recusa (o histórico guarda a resposta): desative."""
     campo = obter_campo(sessao, campo_id)
-    if campo.categoria_id != categoria_id:
+    if campo.servico_id != servico_id:
         raise ErroParametro("Campo não encontrado.", 404, "nao_encontrado")
     if sessao.scalar(select(ValorCampoChamado.chamado_id).where(ValorCampoChamado.campo_id == campo.id).limit(1)) is not None:
         raise ErroParametro("Este campo já foi respondido em chamados e faz parte do histórico deles. Desative-o em vez de excluir.", 409, "em_uso")

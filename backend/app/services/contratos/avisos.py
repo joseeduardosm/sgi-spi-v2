@@ -12,6 +12,9 @@ Chaves:
 - `retencao:{competencia}`: pendência do Financeiro, encerrada ao salvar a retenção;
 - `finais:{competencia}`: pendência da equipe (CADIN e checklist), encerrada ao gerar o consolidado;
 - `prorrogacao:{id}`, `reajuste:{id}`, `alteracao:{id}`: informativos à equipe;
+- `ob-sigeo:{competencia}:{codigo da OB}`: pendência da equipe, uma por OB sugerida pela conferência do SIGEO (a mesma OB
+  nunca avisa de novo); encerrada quando a competência recebe a OB (`ob_concluida`);
+- `ob-sigeo-resumo:{contrato}:{AAAAMMDD}`: resumo diário à equipe das OBs que continuam para conferir; o do dia anterior é encerrado;
 - `atraso:{competencia}` e `vencimento:{contrato}:{AAAAMMDD}:{marco}`: gerados pelos lembretes diários
   (`app.tarefas.notificacoes`), encerrados ao concluir a medição e ao registrar a prorrogação.
 """
@@ -143,3 +146,55 @@ def alteracao_concluida(sessao: Session, contrato: Contrato, tipo: str, registro
         sessao, contrato, f"{_identificacao(contrato)}: {descricao}",
         f"{autor.nome_completo or autor.login} concluiu: {descricao}.", chave=f"{tipo}:{registro_id}",
         link=f"/contratos/{contrato.id}", autor=autor, evento="contratos.alteracao_concluida")
+
+
+def _moeda(valor) -> str:
+    """R$ 1.234,56 (padrão brasileiro) a partir do texto ou número gravado na sugestão."""
+    from decimal import Decimal
+
+    return "R$ " + f"{Decimal(str(valor)):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def ob_para_conferir(sessao: Session, contrato: Contrato, competencia: Competencia, sugeridas: list[dict]) -> bool:
+    """Pendência da equipe: a conferência do SIGEO achou OB(s) que podem ser desta competência e não pôde juntar sozinha.
+
+    Um aviso por OB (chave com o código): se a mesma OB continua pendente no dia seguinte, não repete; se surgir outra, avisa de novo.
+    Competência anterior ao corte de alertas (retroativa) não avisa. Devolve True se algum aviso novo saiu (o resumo diário pula essa competência).
+    """
+    if _sem_aviso(competencia) or not sugeridas:
+        return False
+    novo = False
+    for ob in sugeridas:
+        aviso = notificacoes.notificar(
+            sessao, ids_da_equipe(contrato),
+            f"{_identificacao(contrato)}: OB do SIGEO para conferir ({competencia.numero_competencia})",
+            f"O SIGEO tem uma OB que pode ser da competência {competencia.numero_competencia}: {ob['numero']}, {_moeda(ob['valor'])}, "
+            f"lançada em {ob['lancamento'][8:10]}/{ob['lancamento'][5:7]}/{ob['lancamento'][:4]} (\"{ob.get('descricao', '')}\").\n\n"
+            f"Motivo: {competencia.ob_sigeo_pendencia}\n\nConfira e, se for dela, junte com um clique na etapa \"Ordem Bancária\".",
+            chave=f"ob-sigeo:{competencia.id}:{ob['codigo']}", categoria="pendencia", prioridade="alta",
+            link=_rota_competencia(contrato, competencia, "ordem_bancaria"), contrato_id=contrato.id, evento="contratos.ob_para_conferir")
+        novo = novo or aviso is not None
+    return novo
+
+
+def resumo_obs_para_conferir(sessao: Session, contrato: Contrato, competencias: list[Competencia], dia) -> None:
+    """Resumo diário à equipe: as competências do contrato que continuam com OB para conferir (encerra o resumo do dia anterior)."""
+    notificacoes.encerrar(sessao, prefixo=f"ob-sigeo-resumo:{contrato.id}:")
+    competencias = [c for c in competencias if not _sem_aviso(c)]
+    if not competencias:
+        return
+    linhas = []
+    for c in competencias:
+        obs = ", ".join(f"{o['numero']} ({_moeda(o['valor'])})" for o in c.ob_sigeo_sugestoes or []) or "veja o motivo na etapa"
+        linhas.append(f"- {c.numero_competencia}: {obs}")
+    avisar_equipe(
+        sessao, contrato, f"{_identificacao(contrato)}: {len(competencias)} competência(s) com OB do SIGEO para conferir",
+        "Estas competências continuam esperando a conferência da OB achada no SIGEO:\n\n" + "\n".join(linhas)
+        + "\n\nAbra a etapa \"Ordem Bancária\" de cada uma, confira e junte a OB com um clique.",
+        chave=f"ob-sigeo-resumo:{contrato.id}:{dia:%Y%m%d}", link=_rota_competencia(contrato, competencias[0], "ordem_bancaria"),
+        categoria="pendencia", evento="contratos.ob_para_conferir_resumo")
+
+
+def ob_concluida(sessao: Session, competencia: Competencia) -> None:
+    """A competência recebeu a OB (anexada, achada no SIGEO ou juntada pela sugestão): encerra os avisos de OB para conferir dela."""
+    notificacoes.encerrar(sessao, prefixo=f"ob-sigeo:{competencia.id}:")

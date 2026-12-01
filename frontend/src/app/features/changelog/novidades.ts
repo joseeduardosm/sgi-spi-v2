@@ -72,6 +72,208 @@ export interface DiaNovidades {
 /** Lista de dias com novidade, do mais recente (primeiro) para o mais antigo. */
 export const NOVIDADES: DiaNovidades[] = [
   {
+    data: '2026-11-26',
+    resumo: 'Chamados: marcadores por serviço e layout do detalhe corrigido',
+    novidades: [
+      {
+        modulo: 'Chamados',
+        titulo: 'Marcadores nos serviços',
+        texto: 'Cada serviço do catálogo de chamados pode ter marcadores coloridos para organizar o atendimento. O chamado já nasce com o marcador padrão do serviço; durante o atendimento, a equipe pode adicionar ou remover marcadores.\n\nOs marcadores aparecem no painel ao vivo. Quando o chamado está pendente (aguardando resposta do solicitante), o painel exibe apenas "Pendente"; ao retomar, os marcadores voltam.',
+        itens: [
+          'Administradores criam e editam marcadores na tela de Parâmetros, dentro de cada serviço.',
+          'Um marcador pode ser marcado como "padrão": todo chamado aberto naquele serviço já nasce com ele.',
+          'Atendentes adicionam ou removem marcadores na tela do chamado, na seção Classificação.',
+          'Os marcadores aparecem como selos coloridos no painel ao vivo.',
+        ],
+      },
+    ],
+  },
+  {
+    data: '2026-11-25',
+    resumo: 'Tarefas: Em Aprovação, coluna Atrasado e feed de equipe para todos os membros',
+    novidades: [
+      {
+        modulo: 'Tarefas',
+        titulo: 'Novo status: Em Aprovação — tarefa de equipe precisa de RDM antes de começar',
+        texto: 'Toda tarefa vinculada a uma equipe agora passa pela etapa "Em Aprovação" antes de ir para "Em Andamento". O responsável preenche e envia a RDM; a liderança aprova ou reprova direto no sistema. Enquanto a RDM estiver com a liderança, o responsável pode corrigi-la e reenviar quantas vezes precisar (o número da RDM é o mesmo).\n\nTarefa sem equipe (pessoal) continua como antes: você inicia diretamente, sem precisar preencher RDM.',
+        itens: [
+          'Botão "Solicitar aprovação (RDM)" aparece no lugar de "Iniciar" para tarefas de equipe.',
+          'Botão "Cancelar pedido" retorna a tarefa para Não Iniciado sem precisar de motivo.',
+          'A liderança aprova ou reprova direto na página da RDM; a reprovação pede motivo.',
+          'Aprovação move a tarefa para Em Andamento; reprovação mantém em Em Aprovação para nova tentativa.',
+        ],
+      },
+      {
+        modulo: 'Tarefas',
+        titulo: 'Nova coluna no quadro: Atrasado',
+        texto: 'Tarefas em "Em Andamento" que passam do prazo são movidas automaticamente para a coluna "Atrasado" (todo dia, pelo sistema). Assim a liderança vê exatamente quais estão com o prazo vencido, separadas das que ainda estão no prazo.\n\nProrrogar o prazo para hoje ou para o futuro move a tarefa de volta para "Em Andamento" automaticamente.',
+      },
+      {
+        modulo: 'Tarefas',
+        titulo: 'Feed de equipe agora visível para todos os membros',
+        texto: 'A aba "Atividade" (◷) da equipe — que mostra tudo o que aconteceu nas tarefas dia a dia — antes era exclusiva da liderança. Agora qualquer membro da equipe pode acompanhar o feed.\n\nO filtro "RDMs" foi adicionado para ver só os eventos de envio, aprovação e reprovação de RDMs.',
+      },
+      {
+        modulo: 'Tarefas',
+        titulo: 'Formulário da RDM: busca de pessoas, janela unificada e subtarefas automáticas',
+        texto: 'O formulário da RDM foi reformulado para facilitar o preenchimento. Os campos de executor, responsável e requisitante agora têm busca com dropdown dos colegas da equipe — sem precisar digitar o nome completo. O requisitante mostra só os líderes da equipe; os demais campos mostram todos os membros.\n\nA janela de implantação virou dois campos únicos (início e fim, no formato dd/mm/aaaa hh:mm) com a duração calculada automaticamente. Ao aprovar a RDM, a tarefa ganha o prazo de fim da janela e o sistema cria subtarefas automáticas para os planos de comunicação, rollback, gestão do conhecimento e informações complementares, já atribuídas aos responsáveis indicados.',
+        itens: [
+          'Clicar em "Preencher RDM" não muda o status da tarefa; a transição para "Em Aprovação" só acontece ao enviar.',
+          'Duração do cronograma e do tempo de implantação calculados automaticamente ao preencher as datas.',
+          '"Em que momento" do plano de comunicação virou um menu com as etapas da mudança.',
+          'PDF gerado em modo retrato (folha A4 vertical), sem o cabeçalho interno da Prodesp.',
+          'Ao aprovar, o prazo da tarefa é atualizado para o fim da janela de implantação.',
+        ],
+      },
+    ],
+  },
+  {
+    data: '2026-11-24',
+    resumo: 'Patrimônio: agente de inventário automático + contratos com saldo acumulado de meses anteriores',
+    novidades: [
+      {
+        modulo: 'Patrimônio',
+        titulo: 'Agente de inventário: hardware registrado e atualizado automaticamente',
+        texto: 'O SGI SPI Alertas (programa instalado nos computadores do domínio) agora também funciona como agente de inventário. Ao instalar ou abrir o menu "Inventário Patrimônio" na bandeja do sistema, o próprio computador detecta o processador, a memória, o armazenamento, o IP e o endereço MAC e registra esses dados no bem do Patrimônio.\n\nDepois do primeiro registro, os dados de rede (IP e MAC) são atualizados a cada hora e o hardware completo a cada 24 horas, em segundo plano, sem intervenção do usuário. Cada atualização aparece como "via agente" na linha do tempo do bem.',
+        itens: [
+          'Na bandeja do sistema, clique em "Inventário Patrimônio → Configurar / Atualizar…".',
+          'Informe a chapa do bem (da etiqueta do equipamento) e clique em "Buscar no SGI".',
+          'Se a chapa não existir ainda, o agente cria o bem com os dados detectados (é necessário informar a sala).',
+          'Monitores e impressoras locais detectados são exibidos para vincular como periféricos do bem.',
+          'Toda atualização automática fica registrada na linha do tempo do bem no Patrimônio.',
+        ],
+      },
+      {
+        modulo: 'Contratos',
+        titulo: 'Medir acima do previsto do mês usando saldo acumulado de meses anteriores',
+        texto: 'Quando um contrato tem meses concluídos em que o serviço foi medido abaixo do previsto, o saldo não medido se acumula e fica disponível para o mês atual. Agora é possível medir um item acima da previsão mensal, desde que a medição caiba dentro desse saldo acumulado.\n\nO saldo acumulado aparece na coluna "Saldo líquido" da tabela de medição, ao lado do valor do mês. Sempre que a medição ultrapassar o previsto do mês, o sistema pede uma justificativa — que fica registrada na competência para auditoria.',
+        itens: [
+          'O saldo acumulado considera todos os meses regulares concluídos anteriores a este, dentro da mesma vigência do contrato.',
+          'Só itens contínuos acumulam saldo; itens sob demanda mantêm o comportamento atual.',
+          'A justificativa é obrigatória: o sistema não deixa salvar a medição sem ela quando o saldo acumulado está sendo usado.',
+          'O fiscal responsável pelo lançamento fica registrado junto com a justificativa.',
+        ],
+      },
+    ],
+  },
+  {
+    data: '2026-11-23',
+    resumo: 'Rede: scan MAC nos switches; Patrimônio: equipamentos de TI com IP, MAC, hardware por categoria e conexão entre periféricos',
+    novidades: [
+      {
+        modulo: 'Rede',
+        titulo: 'Scan MAC: descubra quais bens estão ligados em quais portas',
+        texto: 'Na tela de cada switch, quem tem a permissão de scan vê a seção "Acesso SSH". Ao clicar em "Scan MAC", o sistema se conecta ao switch por SSH (somente leitura — sem nenhuma configuração) e compara os endereços MAC lidos com os bens cadastrados no Patrimônio.',
+        itens: [
+          'O scan só aparece em switches (não em patch panels ou roteadores) e só se o usuário SSH estiver configurado.',
+          'O resultado mostra as "Propostas de ligação": bens encontrados em portas livres, prontos para confirmar com um clique.',
+          'Conflitos (porta já ligada a outro bem) ficam destacados para o analista resolver manualmente na face do equipamento.',
+          'Ao confirmar as propostas selecionadas, o SGI cria as ligações porta ↔ bem no cadastro — sem digitar uma a uma.',
+          'As credenciais SSH (usuário, senha e porta TCP) são configuradas na mesma seção, pelo administrador da rede.',
+          'Permissão nova "Scan MAC" (em Administração › ACL): concede o acesso ao scan sem abrir o controle total do módulo Rede.',
+        ],
+      },
+      {
+        modulo: 'Patrimônio',
+        titulo: 'Equipamentos de TI: IP, MAC e conexão com periféricos',
+        texto: 'Os equipamentos de tecnologia da informação (notebooks, desktops, servidores, monitores, nobreaks e outros) passam a ter campos específicos e podem ser conectados entre si — por exemplo, vincular um monitor a um notebook.',
+        itens: [
+          'No cadastro do bem, um novo campo "Categoria TI" identifica o tipo do equipamento. A categoria define se o bem precisa de IP e MAC e se pode ser ligado a outro como periférico.',
+          'Os campos de IP e MAC aparecem no formulário quando a categoria exige, e são obrigatórios nesses casos.',
+          'Na página do bem, a seção TI mostra a categoria, o IP e o MAC. Equipamentos principais (como notebooks) exibem a lista de periféricos conectados.',
+          'Botão "Conectar periférico": busque o bem pelo número de patrimônio e clique em Conectar. Se o periférico já está ligado a outro equipamento, o sistema avisa e pede confirmação antes de transferir a conexão.',
+          'Botão "Desconectar": remove a ligação entre o periférico e o host, com evento no histórico dos dois.',
+          'Ao solicitar a movimentação de um equipamento com periféricos, o sistema lista os periféricos e pergunta quais acompanham o host e quais ficam. Os que ficam exigem uma justificativa.',
+          'Em Parâmetros › Categorias TI: lista e cria as categorias (Notebook, Desktop, Monitor etc.) e ajusta as regras de cada uma.',
+          'Na lista de bens, novo filtro rápido "Equipamentos TI" para ver só os equipamentos de TI.',
+          'Campos de hardware por categoria: Notebooks e Desktops podem exigir RAM (tipo e quantidade), processador e armazenamento (tipo e capacidade) no cadastro. Os campos só aparecem quando a categoria os exige.',
+        ],
+      },
+    ],
+  },
+  {
+    data: '2026-11-21',
+    resumo: 'Rede: nova versão da Topologia, com a frente dos equipamentos e os cabos de porta a porta',
+    novidades: [
+      {
+        modulo: 'Rede',
+        titulo: 'Topologia versão 02: a frente dos equipamentos e os cabos de porta a porta',
+        texto: 'O botão "Topologia" agora abre um menu com duas versões. A versão 01 é a árvore de sempre. A versão 02 desenha a frente real de cada equipamento, com as portas no lugar delas, e cada cabo como uma linha que sai da porta exata de um equipamento e chega à porta exata do outro.',
+        itens: [
+          'Cabo verde e com brilho: as duas portas estão ligadas. Vermelho: uma delas está desligada. Tracejado: sem informação.',
+          'Cada ponta do cabo tem uma etiqueta em forma de porta (menor que a porta), com o número da própria porta: embaixo do equipamento quando o cabo desce e em cima quando sobe. O cabo sai da etiqueta, então dá para saber qual porta vai em qual equipamento também na imagem baixada.',
+          'No patch panel, o cabo do fundo chega por cima e o da frente sai por baixo, como no rack.',
+          'Clique numa porta para acender o caminho dela até o core; o resto fica apagado. Depois, use "Abrir porta" para ver a porta ou "Limpar" para voltar.',
+          'Passe o mouse numa porta para ver a configuração dela e num cabo para ver as duas pontas.',
+          'Zoom, arrasto, "Ajustar" e o "+" que abre cada nível funcionam como na versão 01.',
+          'O campo "Núcleo" virou "Focar em", nas duas versões: escolha um equipamento para ver só o ramo dele (a subida até o core e o que fica abaixo dele). O core fica sempre no topo e a subida nunca aparece invertida. Na versão 02, a porta de subida do equipamento escolhido já vem selecionada, com o caminho até o core aceso.',
+          'Botão "Baixar" (ao lado do zoom): gera a imagem da topologia com fundo branco, o título, a data, o foco e a legenda, do jeito que está na tela (níveis abertos, foco e caminho aceso). Os equipamentos "Sem ligação" ficam fora.',
+          'Três formatos: folha A4 em paisagem ou retrato (JPEG, bom para um ramo com "Focar em") e "Tamanho real" (PNG do tamanho da árvore, para ver a rede inteira porta por porta com zoom ou imprimir em tamanho grande).',
+          'A versão 02 é para tela grande; no celular, use a versão 01.',
+        ],
+      },
+    ],
+  },
+  {
+    data: '2026-11-19',
+    resumo: 'Contratos: painel novo, ao vivo e em tela cheia',
+    novidades: [
+      {
+        modulo: 'Contratos',
+        titulo: 'Painel de contratos ao vivo',
+        texto: 'O Painel de contratos foi redesenhado: cabe inteiro na tela, sem rolar, e se atualiza sozinho a cada minuto, com o relógio e a hora da última atualização no topo. Os blocos passam sozinhos, como slides (dá para pausar), e o botão "Tela cheia" deixa só o painel na tela, com letras maiores, para acompanhar numa TV.',
+        itens: [
+          'Tudo no painel é clicável: cada número, barra e gráfico abre uma tabela com os contratos ou competências que formam aquele número, e cada linha abre o contrato ou a competência.',
+          'Indicadores no topo: contratos ativos, execução do exercício (com a marca do que já devia estar pago), competências em andamento, atrasadas, contratos vencendo em 90 dias e OBs para conferir.',
+          '"Onde estão as competências": quantas estão em cada etapa, no prazo ou atrasadas, e o valor em cada uma.',
+          '"Gargalos": quantos dias, em média, cada etapa levou no ano, comparado ao prazo esperado.',
+          'Execução acumulada do ano (previsto × pago), os principais alertas e a lista das competências que exigem atenção, da mais atrasada para a menos.',
+          'Os prazos esperados de cada etapa podem ser ajustados em Contratos > Parâmetros > "Prazos das etapas (painel)".',
+        ],
+      },
+      {
+        modulo: 'Contratos',
+        titulo: 'Aba "Eventos" só para a administração de Contratos',
+        texto: 'A aba "Eventos" do contrato (o histórico completo, com a opção de tornar sem efeito) agora só aparece para quem tem controle total no módulo Contratos. Antes ela aparecia para toda a equipe do contrato, mas não abria.',
+      },
+    ],
+  },
+  {
+    data: '2026-11-18',
+    resumo: 'Contratos: OB do SIGEO pela nota fiscal e com um clique; Chamados: "Categorias" viram "Serviços"',
+    novidades: [
+      {
+        modulo: 'Contratos',
+        titulo: 'OB do SIGEO reconhecida pelo número da nota fiscal',
+        texto: 'A conferência diária do SIGEO procurava o mês da competência no texto da OB ("REF SET/26"). Quando o Financeiro escrevia só a nota (ex.: "NF 1101 DE 06/10/26"), a OB ficava esperando conferência manual. Agora, se o texto citar o número de uma nota fiscal que só existe numa competência do contrato e o valor bater com o líquido a pagar, a competência é concluída sozinha.',
+        itens: [
+          'Vale "NF 1101", "NF:4947", "NF. 2214416", "NF 2.285.493", "NOTA FISCAL: 1914" e parecidos; zeros à esquerda não importam.',
+          'Se a mesma nota estiver em mais de uma competência, o sistema não decide sozinho.',
+        ],
+      },
+      {
+        modulo: 'Contratos',
+        titulo: 'Juntar a OB sugerida com um clique',
+        texto: 'Quando a conferência acha uma OB do processo mas não tem certeza de que é desta competência, a etapa da Ordem Bancária mostra a OB (número, valor, data e texto do Financeiro) com o botão "Juntar esta OB". Depois de conferir, um clique conclui a competência, sem baixar o PDF e anexar.',
+      },
+      {
+        modulo: 'Contratos',
+        titulo: 'Aviso e marcador de "OB para conferir"',
+        texto: 'Quando o SIGEO tem uma OB que precisa da sua conferência, a equipe do contrato recebe um aviso (uma vez por OB) e, a cada manhã, um resumo das que continuam pendentes. Na carteira, a competência ganha o marcador amarelo "OB para conferir", e a caixa "OB para conferir", ao lado de "Meus contratos", mostra só esses contratos.',
+      },
+      {
+        modulo: 'Chamados',
+        titulo: '"Categorias" agora se chamam "Serviços"',
+        texto: 'O tipo de chamado que você escolhe ao abrir um chamado (ex.: Impressoras, Rede e Internet), e que define a equipe que atende, o prazo e as perguntas do formulário, passou a se chamar Serviço. Assim fica separado da Categoria ITIL, a classificação técnica que só quem atende usa e que continua com o mesmo nome.',
+        itens: [
+          'Na abertura do chamado: "Buscar serviço" e "Trocar serviço".',
+          'Nos Parâmetros: aba "Serviços"; nos Relatórios: quadro "Por serviço".',
+          'Nada muda nos chamados já abertos nem na forma de trabalhar.',
+        ],
+      },
+    ],
+  },
+  {
     data: '2026-11-17',
     resumo: 'Rede: switches em cascata e cadastro de equipamento com rack e portas clicáveis',
     novidades: [

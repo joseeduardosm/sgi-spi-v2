@@ -26,6 +26,7 @@ interface RascunhoMedicao {
   acertos: Record<string, string>;
   marcadas: Record<string, boolean>;
   notasIds: string[];
+  justificativa_excedente: string;
 }
 
 @Component({
@@ -54,6 +55,8 @@ export class EtapaMedicaoComponent implements OnChanges {
   protected marcadas: Record<string, boolean> = {};
   protected readonly notas = signal<NotaSelecionada[]>([]);
   protected notaParaAdicionar = '';
+  /** Justificativa quando algum item usa saldo acumulado de meses anteriores. */
+  protected readonly justificativa_excedente = signal('');
   // Houve alteração não salva (mostra o aviso para salvar)
   protected readonly alterado = signal(false);
   protected readonly reenviando = signal(false);
@@ -70,6 +73,7 @@ export class EtapaMedicaoComponent implements OnChanges {
     this.acertos = Object.fromEntries(d.itens.map((i) => [i.id, Number(i.acerto) ? paraDecimalTela(i.acerto) : '']));
     this.marcadas = Object.fromEntries(d.itens.map((i) => [i.id, !!i.despesa_variavel]));
     this.notas.set(d.notas_selecionadas);
+    this.justificativa_excedente.set(d.excedente_justificativa ?? '');
     this.alterado.set(false);
     this.base = this.retratoDaMedicao();
     this.restaurarRascunho();
@@ -90,13 +94,13 @@ export class EtapaMedicaoComponent implements OnChanges {
   }
 
   private retratoDaMedicao(): string {
-    return JSON.stringify([this.medidas, this.acertos, this.marcadas, this.notas().map((n) => n.id)]);
+    return JSON.stringify([this.medidas, this.acertos, this.marcadas, this.notas().map((n) => n.id), this.justificativa_excedente()]);
   }
 
   /** Só há rascunho quando se pode editar e algo difere do que está salvo. */
   private estadoDoRascunho(): RascunhoMedicao | null {
     if (!this.editavel() || this.detalhe().medicao_concluida_em || this.retratoDaMedicao() === this.base) return null;
-    return { base: this.base, medidas: this.medidas, acertos: this.acertos, marcadas: this.marcadas, notasIds: this.notas().map((n) => n.id) };
+    return { base: this.base, medidas: this.medidas, acertos: this.acertos, marcadas: this.marcadas, notasIds: this.notas().map((n) => n.id), justificativa_excedente: this.justificativa_excedente() };
   }
 
   /** Preenche de novo o que foi digitado e não salvo, se a medição gravada continua a mesma; senão descarta o rascunho velho. */
@@ -112,6 +116,7 @@ export class EtapaMedicaoComponent implements OnChanges {
     this.medidas = { ...this.medidas, ...guardado.dados.medidas };
     this.acertos = { ...this.acertos, ...guardado.dados.acertos };
     this.marcadas = { ...this.marcadas, ...guardado.dados.marcadas };
+    if (guardado.dados.justificativa_excedente) this.justificativa_excedente.set(guardado.dados.justificativa_excedente);
     // As NEs voltam na ordem guardada, só as que continuam disponíveis
     const conhecidas = new Map([...d.notas_selecionadas, ...d.notas_disponiveis].map((n) => [n.id, n]));
     this.notas.set(guardado.dados.notasIds.map((id) => conhecidas.get(id)).filter((n): n is NotaSelecionada => !!n));
@@ -239,14 +244,27 @@ export class EtapaMedicaoComponent implements OnChanges {
     return this.detalhe().tipo === 'regular' || this.detalhe().tipo === 'adicional';
   }
 
-  /** A medição digitada passa do saldo líquido do item? Na medição adicional, o item contínuo não tem teto (o servidor só avisa). */
+  /** A medição digitada passa do teto do item (saldo líquido + acumulado)? Na medição adicional, o item contínuo não tem teto. */
   protected acimaDoSaldo(itemId: string, saldoLiquido: string): boolean {
     if (this.detalhe().tipo === 'adicional' && this.detalhe().itens.find((i) => i.id === itemId)?.tipo === 'continuo') return false;
+    const item = this.detalhe().itens.find((i) => i.id === itemId);
+    const teto = Number(saldoLiquido) + Number(item?.saldo_acumulado_anterior ?? 0);
     const medida = Number(paraDecimalApi(this.medidas[itemId]));
-    return Number.isFinite(medida) && medida > Number(saldoLiquido) + 1e-9;
+    return Number.isFinite(medida) && medida > teto + 1e-9;
   }
 
-  /** Itens digitados acima do saldo líquido (a API também recusa). */
+  /** O item está sendo medido acima do saldo líquido mas dentro do teto com o acumulado (usa saldo de meses anteriores). */
+  protected usandoAcumulado(itemId: string): boolean {
+    const item = this.detalhe().itens.find((i) => i.id === itemId);
+    if (!item || Number(item.saldo_acumulado_anterior) <= 0) return false;
+    const medida = Number(paraDecimalApi(this.medidas[itemId]));
+    return Number.isFinite(medida) && medida > Number(item.saldo_liquido) + 1e-9 && !this.acimaDoSaldo(itemId, item.saldo_liquido);
+  }
+
+  /** Algum item está usando saldo acumulado de meses anteriores (exige justificativa). */
+  protected readonly temItemComAcumulado = computed(() => this.detalhe().itens.some((i) => this.usandoAcumulado(i.id)));
+
+  /** Itens digitados acima do teto (a API também recusa). */
   protected excedentes(): string[] {
     return this.detalhe().itens.filter((i) => this.acimaDoSaldo(i.id, i.saldo_liquido)).map((i) => i.descricao);
   }
@@ -266,8 +284,9 @@ export class EtapaMedicaoComponent implements OnChanges {
     const d = this.detalhe();
     const falta: string[] = [];
     if (!this.notas().length) falta.push('Selecione ao menos uma NE');
-    if (this.excedentes().length) falta.push('Há item medido acima do saldo líquido');
+    if (this.excedentes().length) falta.push('Há item medido acima do teto disponível');
     if (this.acertosInvalidos()) falta.push('Há acerto de centavos inválido');
+    if (this.temItemComAcumulado() && !this.justificativa_excedente().trim()) falta.push('Informe a justificativa para usar o saldo acumulado de meses anteriores');
     if (!this.temAvaliacao() && !this.retroativa() && !this.prepostosIds()?.length) falta.push('Escolha ao menos um preposto para receber a medição');
     if (!this.temAvaliacao() && !this.retroativa() && !this.prazoValido(this.prazoContestacao())) falta.push('Informe o prazo de contestação (1 a 60 dias úteis)');
     if (this.alterado()) falta.push('Salve a medição antes de registrar ciência ou concluir');
@@ -337,7 +356,7 @@ export class EtapaMedicaoComponent implements OnChanges {
       if (!ok) return;
     }
     const itens = d.itens.map((i) => ({ id: i.id, quantidade_medida: paraDecimalApi(this.medidas[i.id]), acerto: this.acertoDe(i.id).toFixed(2), despesa_variavel: !!this.marcadas[i.id] }));
-    this.api.salvarMedicao(d.contrato_id, d.id, itens, this.notas().map((n) => n.id)).subscribe({
+    this.api.salvarMedicao(d.contrato_id, d.id, itens, this.notas().map((n) => n.id), this.justificativa_excedente()).subscribe({
       next: (novo) => {
         // Medição gravada de verdade: o rascunho da equipe não serve mais
         this.rascunhoDaEquipe()?.apagar();

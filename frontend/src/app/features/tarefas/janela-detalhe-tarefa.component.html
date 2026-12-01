@@ -300,18 +300,25 @@
             <span class="selo-status grande" [attr.data-status]="t.status">{{ rotulosStatus[t.status] }}</span>
             <div class="acoes-pipeline">
               @if (pode('iniciar')) { <button type="button" class="acao-primaria" (click)="executar('iniciar')">Iniciar</button> }
+              @if (pode('solicitar_aprovacao')) {
+                <!-- Move para Em Aprovação e abre o formulário da RDM (a RDM só é editável com o status correto) -->
+                <button type="button" class="acao-primaria" (click)="solicitarAprovacao()">Preencher RDM</button>
+              }
+              @if (pode('cancelar_aprovacao')) { <button type="button" class="acao-secundaria" (click)="executar('cancelar_aprovacao')">Cancelar pedido</button> }
               @if (pode('entregar')) { <button type="button" class="acao-positiva" (click)="executar('entregar')">{{ t.equipe ? 'Entregar para validação' : 'Concluir' }}</button> }
+              @if (pode('entregar_atrasado')) { <button type="button" class="acao-positiva" (click)="executar('entregar_atrasado')">Entregar para validação</button> }
+              @if (pode('pausar_atrasado')) { <button type="button" class="acao-secundaria" (click)="executar('pausar_atrasado')">Voltar para A fazer</button> }
               @if (pode('validar')) { <button type="button" class="acao-positiva" (click)="executar('validar')">Validar</button> }
               @if (pode('devolver')) { <button type="button" class="acao-recusar" (click)="executar('devolver')">Devolver</button> }
               @if (pode('concluir')) { <button type="button" class="acao-positiva" (click)="executar('concluir')">Concluir</button> }
               @if (pode('pausar')) { <button type="button" class="acao-secundaria" (click)="executar('pausar')">Voltar para A fazer</button> }
               @if (pode('reabrir')) { <button type="button" class="acao-secundaria" (click)="executar('reabrir')">Reabrir</button> }
-              <!-- RDM (Requisição de Mudança): preencher/enviar e, para a liderança, analisar (aprovar ou reprovar) na página da RDM -->
+              <!-- RDM: botão em Em aprovação abre o formulário para preencher/reenviar; liderança clica para analisar -->
               @if (pode('gerar_rdm')) {
-                <a class="acao-secundaria" [routerLink]="['/tarefas', t.numero, 'rdm']" (click)="fechar.emit()">{{ t.rdm?.situacao === 'reprovada' ? 'Corrigir e reenviar RDM' : t.rdm ? 'Continuar RDM' : 'Gerar RDM' }}</a>
+                <a class="acao-secundaria" [routerLink]="['/tarefas', t.numero, 'rdm']" (click)="irParaRdm()">{{ t.rdm?.situacao === 'reprovada' ? 'Corrigir e reenviar RDM' : t.rdm ? 'Continuar RDM' : 'Preencher RDM' }}</a>
               }
               @if (pode('aprovar_rdm')) {
-                <a class="acao-primaria" [routerLink]="['/tarefas', t.numero, 'rdm']" (click)="fechar.emit()">Analisar RDM (aprovar ou reprovar)</a>
+                <a class="acao-primaria" [routerLink]="['/tarefas', t.numero, 'rdm']" (click)="irParaRdm()">Analisar RDM (aprovar ou reprovar)</a>
               }
             </div>
             @if (t.rdm; as r) {

@@ -35,6 +35,7 @@ from app.core.erros import (
 )
 from app.services.agendador_aniversarios import AgendadorParabens
 from app.services.agendador_ldap import AgendadorSincronizacaoLdap
+from app.services.chamados.tempo_real import sinalizar_encerramento
 from app.services.servico_usuarios import garantir_conta_admin
 
 config = obter_configuracao()
@@ -55,7 +56,8 @@ async def ciclo_de_vida(_: FastAPI) -> AsyncIterator[None]:
     for agendador in agendadores:
         agendador.iniciar()
     yield
-    # Encerramento: para as rotinas em segundo plano
+    # Encerramento: avisa os fluxos SSE abertos para saírem no próximo ping (≤ 20 s), depois para os agendadores
+    sinalizar_encerramento()
     for agendador in agendadores:
         agendador.parar()
 

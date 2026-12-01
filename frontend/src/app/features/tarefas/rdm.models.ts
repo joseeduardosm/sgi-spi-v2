@@ -50,7 +50,7 @@ export interface FormularioRdm {
   categorizacao: { acao: string; finalidade: string; prioridade: string; risco: string; impacto: string };
   abrangencia: { departamentos: string; usuarios_internos: string; usuarios_externos: string; ics: string; indisponibilidade: string; tempo_indisponibilidade: string };
   cronograma: LinhaCronograma[];
-  janela: { inicio_data: string | null; inicio_hora: string; fim_data: string | null; fim_hora: string; tempo: string };
+  janela: { inicio: string; fim: string };
   plano_execucao: AtividadeExecucao[];
   comunicacao: LinhaComunicacao[];
   rollback: AtividadeRollback[];
@@ -73,7 +73,11 @@ export interface FormularioRdm {
 export interface RdmLeitura {
   tarefa_numero: number; tarefa_titulo: string; existe: boolean; numero: string; rotulo: string; situacao: SituacaoRdm; formulario: FormularioRdm;
   enviada_em: string | null; enviada_por_nome: string; decidida_em: string | null; decidida_por_nome: string; motivo_reprovacao: string;
-  tem_pdf: boolean; pode_editar: boolean; pode_decidir: boolean;
+  tem_pdf: boolean;
+  /** Nomes dos membros da equipe (executor/responsável) e dos líderes (requisitante). */
+  membros: string[];
+  lideres: string[];
+  pode_editar: boolean; pode_decidir: boolean;
 }
 
 /** Resumo da RDM mostrado junto da tarefa (rótulo e situação). */
@@ -105,6 +109,9 @@ export const ACOES_CONHECIMENTO_RDM = ['CRIAÇÃO', 'ALTERAÇÃO', 'EXCLUSÃO', 
 // Do formulário de inspiração (vão no anexo complementar)
 export const CATEGORIAS_RDM = ['Infraestrutura', 'Rede', 'Servidores', 'Segurança', 'Sistemas', 'Banco de dados', 'Telefonia', 'Outros'];
 export const IMPACTOS_PREVISTOS_RDM = ['Baixo', 'Médio', 'Alto', 'Crítico'];
+/** Opções do campo "Em que momento" do plano de comunicação. */
+export const MOMENTOS_COMUNICACAO_RDM = ['INÍCIO DA MUDANÇA', 'HOMOLOGAÇÃO', 'EXECUÇÃO', 'VALIDAÇÃO', 'CONCLUSÃO', 'EM CASO DE INCIDENTE'];
+
 export const PRE_REQUISITOS_RDM = [
   'Backup realizado e validado, quando aplicável', 'Configurações atuais registradas', 'Acessos e permissões disponíveis',
   'Equipes envolvidas comunicadas', 'Plano de execução validado', 'Plano de rollback definido', 'Janela de mudança acordada',

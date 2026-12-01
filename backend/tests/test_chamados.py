@@ -40,8 +40,8 @@ def _setor(cliente, admin, nome, membros) -> int:
     return r.json()["id"]
 
 
-def _abrir(cliente, cab, categoria_id, titulo="Impressora não imprime", descricao="<p>A impressora do 3º andar parou.</p>", arquivos=None, **extras):
-    dados = {"titulo": titulo, "descricao": descricao, "categoria_id": categoria_id, **extras}
+def _abrir(cliente, cab, servico_id, titulo="Impressora não imprime", descricao="<p>A impressora do 3º andar parou.</p>", arquivos=None, **extras):
+    dados = {"titulo": titulo, "descricao": descricao, "servico_id": servico_id, **extras}
     return cliente.post(BASE, data={"dados": json.dumps(dados)}, files=arquivos or [], headers=cab)
 
 
@@ -64,10 +64,10 @@ def _preparar(cliente, admin) -> dict:
     tto = cliente.post(f"{BASE}/parametros/slas", json={"nome": "Atendimento", "tipo": "tto", "tempo": 15, "unidade": "minuto", "expediente_id": expediente}, headers=admin)
     ttr = cliente.post(f"{BASE}/parametros/slas", json={"nome": "Solução", "tipo": "ttr", "tempo": 4, "unidade": "hora", "expediente_id": expediente}, headers=admin)
     assert tto.status_code == ttr.status_code == 201, tto.text + ttr.text
-    raiz = cliente.post(f"{BASE}/parametros/categorias", json={"nome": "Informática", "setor_id": ids["setor_ti"], "sla_tto_id": tto.json()["id"],
-                                                               "sla_ttr_id": ttr.json()["id"]}, headers=admin)
+    raiz = cliente.post(f"{BASE}/parametros/servicos", json={"nome": "Informática", "setor_id": ids["setor_ti"], "sla_tto_id": tto.json()["id"],
+                                                              "sla_ttr_id": ttr.json()["id"]}, headers=admin)
     assert raiz.status_code == 201, raiz.text
-    filha = cliente.post(f"{BASE}/parametros/categorias", json={"nome": "Impressoras", "pai_id": raiz.json()["id"]}, headers=admin)
+    filha = cliente.post(f"{BASE}/parametros/servicos", json={"nome": "Impressoras", "pai_id": raiz.json()["id"]}, headers=admin)
     assert filha.status_code == 201, filha.text
     ids.update(raiz=raiz.json()["id"], categoria=filha.json()["id"], expediente=expediente)
     cab = {k: cabecalho(cliente, login) for k, login in (("solicitante", "maria"), ("tecnico", "joao"), ("outro", "pedro"))}
@@ -88,7 +88,7 @@ def test_modulo_fechado_ate_haver_regras(cliente, admin):
 def test_parametros_impedem_configuracao_errada(cliente, admin):
     c = _preparar(cliente, admin)
     # Categoria raiz ativa sem setor responsável
-    r = cliente.post(f"{BASE}/parametros/categorias", json={"nome": "Sem dono"}, headers=admin)
+    r = cliente.post(f"{BASE}/parametros/servicos", json={"nome": "Sem dono"}, headers=admin)
     assert r.status_code == 400 and r.json()["codigo"] == "categoria_sem_setor"
     # SLA sem expediente não passa nem na validação
     r = cliente.post(f"{BASE}/parametros/slas", json={"nome": "24x7", "tipo": "ttr", "tempo": 4, "unidade": "hora"}, headers=admin)
@@ -97,14 +97,14 @@ def test_parametros_impedem_configuracao_errada(cliente, admin):
     r = cliente.post(f"{BASE}/parametros/expedientes", json={"nome": "Vazio", "faixas": []}, headers=admin)
     assert r.status_code == 422
     # Nome repetido no mesmo nível
-    r = cliente.post(f"{BASE}/parametros/categorias", json={"nome": "impressoras", "pai_id": c["ids"]["raiz"]}, headers=admin)
+    r = cliente.post(f"{BASE}/parametros/servicos", json={"nome": "impressoras", "pai_id": c["ids"]["raiz"]}, headers=admin)
     assert r.status_code == 409
     # Tirar o setor da raiz deixaria a filha sem setor herdado
-    r = cliente.put(f"{BASE}/parametros/categorias/{c['ids']['raiz']}", json={"nome": "Informática", "setor_id": None}, headers=admin)
+    r = cliente.put(f"{BASE}/parametros/servicos/{c['ids']['raiz']}", json={"nome": "Informática", "setor_id": None}, headers=admin)
     assert r.status_code == 400 and r.json()["codigo"] == "categoria_sem_setor"
     # Só quem administra mexe nos Parâmetros
-    assert cliente.get(f"{BASE}/parametros/categorias", headers=c["cab"]["tecnico"]).status_code == 403
-    lista = cliente.get(f"{BASE}/parametros/categorias", headers=admin).json()
+    assert cliente.get(f"{BASE}/parametros/servicos", headers=c["cab"]["tecnico"]).status_code == 403
+    lista = cliente.get(f"{BASE}/parametros/servicos", headers=admin).json()
     filha = next(x for x in lista if x["nome"] == "Impressoras")
     assert filha["caminho"] == "Informática > Impressoras" and filha["herda_setor"] and filha["setor_efetivo_nome"] == "Suporte TI"
 
@@ -257,7 +257,7 @@ def test_excluir_sla_so_quando_ninguem_usa(cliente, admin):
     assert r.status_code == 409 and r.json()["codigo"] == "em_uso" and "Informática" in r.json()["detalhe"]
     # Tirado da categoria, mas já usado num chamado: continua recusado (é histórico)
     _abrir(cliente, c["cab"]["solicitante"], c["ids"]["categoria"])
-    cliente.put(f"{BASE}/parametros/categorias/{c['ids']['raiz']}", json={"nome": "Informática", "setor_id": c["ids"]["setor_ti"]}, headers=admin)
+    cliente.put(f"{BASE}/parametros/servicos/{c['ids']['raiz']}", json={"nome": "Informática", "setor_id": c["ids"]["setor_ti"]}, headers=admin)
     r = cliente.delete(f"{BASE}/parametros/slas/{slas['Solução']}", headers=admin)
     assert r.status_code == 409 and "chamado" in r.json()["detalhe"]
     # Um SLA novo, sem uso, sai de verdade
@@ -269,14 +269,14 @@ def test_excluir_sla_so_quando_ninguem_usa(cliente, admin):
 
 def test_excluir_categoria_so_sem_subcategorias_e_sem_chamados(cliente, admin):
     c = _preparar(cliente, admin)
-    r = cliente.delete(f"{BASE}/parametros/categorias/{c['ids']['raiz']}", headers=admin)
-    assert r.status_code == 409 and "subcategorias" in r.json()["detalhe"]
+    r = cliente.delete(f"{BASE}/parametros/servicos/{c['ids']['raiz']}", headers=admin)
+    assert r.status_code == 409 and "subserviços" in r.json()["detalhe"]
     _abrir(cliente, c["cab"]["solicitante"], c["ids"]["categoria"])
-    r = cliente.delete(f"{BASE}/parametros/categorias/{c['ids']['categoria']}", headers=admin)
+    r = cliente.delete(f"{BASE}/parametros/servicos/{c['ids']['categoria']}", headers=admin)
     assert r.status_code == 409 and "chamado" in r.json()["detalhe"]
-    nova = cliente.post(f"{BASE}/parametros/categorias", json={"nome": "Monitores", "pai_id": c["ids"]["raiz"]}, headers=admin).json()["id"]
-    assert cliente.delete(f"{BASE}/parametros/categorias/{nova}", headers=admin).status_code == 204
-    assert "Informática > Monitores" not in [x["caminho"] for x in cliente.get(f"{BASE}/parametros/categorias", headers=admin).json()]
+    nova = cliente.post(f"{BASE}/parametros/servicos", json={"nome": "Monitores", "pai_id": c["ids"]["raiz"]}, headers=admin).json()["id"]
+    assert cliente.delete(f"{BASE}/parametros/servicos/{nova}", headers=admin).status_code == 204
+    assert "Informática > Monitores" not in [x["caminho"] for x in cliente.get(f"{BASE}/parametros/servicos", headers=admin).json()]
 
 
 def test_listas_ordenam_pela_coluna_clicada(cliente, admin):

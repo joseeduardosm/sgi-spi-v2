@@ -33,6 +33,7 @@ const FIXAS = ['chapa', 'descricao'];
 const col = (id: string, rotulo: string, padrao = false, ordenavel = true, direita = false): ColunaBens => ({ id, rotulo, padrao, ordenavel, direita });
 const COLUNAS: ColunaBens[] = [
   col('chapa', 'Chapa', true), col('descricao', 'Descrição', true), col('numero_serie', 'Número de série'), col('marca', 'Marca'), col('modelo', 'Modelo'),
+  col('ip', 'Endereço IP'), col('mac', 'Endereço MAC'),
   col('sala', 'Sala', true), col('andar', 'Andar', false, false), col('setor', 'Setor da sala', false, false), col('responsavel', 'Responsável'),
   col('situacao', 'Situação', true), col('conservacao', 'Conservação', true), col('origem', 'Origem'), col('grupo', 'Grupo de material'),
   col('valor_aquisicao', 'Valor de aquisição', false, true, true), col('valor_atual', 'Valor atual', true, true, true), col('valor_efetivo', 'Valor efetivo', false, false, true),
@@ -72,6 +73,11 @@ function gravarLocal(chave: string, valor: unknown): void {
         </div>
         @if (visao() === 'lista') { <button type="button" class="acao-secundaria pat-botao-grande" [attr.aria-expanded]="colunasAbertas()" (click)="colunasAbertas.set(!colunasAbertas())">Colunas</button> }
         <button type="button" class="acao-secundaria pat-botao-grande" (click)="filtrosAbertos.set(!filtrosAbertos())">{{ filtrosAbertos() ? 'Esconder filtros' : 'Filtros' }}</button>
+      </div>
+
+      <!-- Filtros rápidos: um clique filtra sem abrir o painel de filtros -->
+      <div class="chips-filtro">
+        <button type="button" [class.ativo]="soTI()" (click)="toggleFiltroTi()">Equipamentos TI</button>
       </div>
 
       @if (filtrosAbertos()) {
@@ -242,8 +248,15 @@ export class BensComponent implements OnInit {
   protected readonly visaoEdicao = signal<VisaoColunas>('pessoal');
   protected readonly arrastando = signal<string | null>(null);
   protected novaColuna = '';
+  protected readonly soTI = signal(false);
   protected readonly colunasEscolhidas = computed(() => this.sanear(this.pessoal() ?? this.global() ?? PADRAO));
-  protected readonly colunasMostradas = computed(() => this.colunasEscolhidas().map((id) => COLUNAS.find((c) => c.id === id)!));
+  /** Com filtro TI ativo, IP e MAC aparecem automaticamente no final (se o usuário não os tiver já adicionado). */
+  protected readonly colunasMostradas = computed(() => {
+    const base = this.colunasEscolhidas().map((id) => COLUNAS.find((c) => c.id === id)!);
+    if (!this.soTI()) return base;
+    const extras = (['ip', 'mac'] as const).filter((id) => !this.colunasEscolhidas().includes(id)).map((id) => COLUNAS.find((c) => c.id === id)!);
+    return extras.length ? [...base, ...extras] : base;
+  });
   /** Colunas da visão que está sendo editada na janela (as fixas vêm marcadas). */
   protected readonly colunasEditadas = computed(() => this.idsEditados().map((id) => ({ ...COLUNAS.find((c) => c.id === id)!, fixa: FIXAS.includes(id) })));
   protected readonly colunasDisponiveis = computed(() => COLUNAS.filter((c) => !this.idsEditados().includes(c.id)));
@@ -342,11 +355,18 @@ export class BensComponent implements OnInit {
   /** Texto simples das colunas que não pedem formatação própria. */
   protected valorTexto(b: Bem, coluna: string): string {
     const v: Record<string, string | null> = {
-      descricao: b.descricao, sala: b.sala_rotulo, grupo: b.grupo_nome, responsavel: b.responsavel_nome, marca: b.marca, modelo: b.modelo, numero_serie: b.numero_serie,
+      descricao: b.descricao, sala: b.sala_rotulo, grupo: b.grupo_nome, responsavel: b.responsavel_nome, marca: b.marca, modelo: b.modelo, numero_serie: b.numero_serie, ip: b.ip, mac: b.mac,
       uge: b.uge, ua: b.ua, divisao: b.divisao, nota_fiscal: b.nota_fiscal, fornecedor: b.fornecedor, observacoes: b.observacoes, andar: b.andar === null ? null : b.andar === -1 ? 'Subsolo' : b.andar === 0 ? 'Térreo' : `${b.andar}º`,
       setor: b.setor_nome, criado_por: b.criado_por_nome, origem: b.origem === 'terceiros' ? 'Terceiros' : 'Próprio', garantia_meses: b.garantia_meses === null ? null : String(b.garantia_meses),
     };
     return v[coluna] || '—';
+  }
+
+  protected toggleFiltroTi(): void {
+    const ativo = !this.soTI();
+    this.soTI.set(ativo);
+    this.filtros.so_ti = ativo || undefined;
+    this.carregar(1);
   }
 
   protected limpar(): void {

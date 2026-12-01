@@ -8,8 +8,9 @@ import { Observable } from 'rxjs';
 import { ambiente } from '../../../environments/ambiente';
 import {
   BemResumo, CaminhoRede, EquipamentoDetalhe, EquipamentoResumo, GravacaoEquipamento, GravacaoModelo, GravacaoPonto, GravacaoPorta, GravacaoRack, ModeloFace, PontoRede, PortaDetalhe,
-  ParametrosRede, PortaDoBem, Rack, SalaResumo, TopologiaRede, Vlan,
+  ParametrosRede, PortaDoBem, Rack, SalaResumo, TopologiaFaces, TopologiaRede, Vlan,
   AplicacaoLeitura, CriacaoEquipamento, DestinoCadastro, FuncaoEquipamento, IndicadoresRede, LadoPatch, PortaListada, ResultadoTesteLeitura, ResumoLeitura, TipoEquipamento,
+  ResultadoScanMac,
 } from './rede.models';
 
 @Injectable({ providedIn: 'root' })
@@ -30,9 +31,14 @@ export class RedeApiService {
     return this.http.get<EquipamentoResumo[]>(`${this.base}/equipamentos`, { params });
   }
 
-  /** Árvore da rede montada pelas conexões; `raizId` troca o núcleo do grupo dele. */
-  topologia(raizId: string | null = null): Observable<TopologiaRede> {
-    return this.http.get<TopologiaRede>(`${this.base}/topologia`, { params: raizId ? { raiz_id: raizId } : {} });
+  /** Árvore da rede montada pelas conexões, sempre com o core no topo (o "Focar em" recorta na própria tela). */
+  topologia(): Observable<TopologiaRede> {
+    return this.http.get<TopologiaRede>(`${this.base}/topologia`);
+  }
+
+  /** Topologia v2: a mesma árvore, com a face de cada equipamento e todos os cabos porta a porta. */
+  topologiaFaces(): Observable<TopologiaFaces> {
+    return this.http.get<TopologiaFaces>(`${this.base}/topologia/faces`);
   }
 
   /** Parâmetros do módulo (intervalo do ping); só Controle total. */
@@ -182,5 +188,20 @@ export class RedeApiService {
   /** Lista de um card: `alteradas` (últimos 7 dias) ou `patch-um-lado` (portas de patch panel com um lado só ligado). */
   portasListadas(filtro: 'alteradas' | 'patch-um-lado'): Observable<PortaListada[]> {
     return this.http.get<PortaListada[]>(`${this.base}/${filtro === 'alteradas' ? 'portas-alteradas' : 'portas-patch-um-lado'}`);
+  }
+
+  /** Atualiza as credenciais SSH do equipamento (senha em texto, cifrada no backend; vazia = mantém a gravada). */
+  atualizarAcessoSsh(id: string, dados: { acesso_usuario: string; acesso_senha?: string | null; acesso_porta: number }): Observable<EquipamentoResumo> {
+    return this.http.put<EquipamentoResumo>(`${this.base}/equipamentos/${id}/acesso-ssh`, dados);
+  }
+
+  /** Lê a tabela MAC do switch por SSH e devolve propostas e conflitos (somente leitura, nada é gravado). */
+  scanMac(id: string): Observable<ResultadoScanMac> {
+    return this.http.post<ResultadoScanMac>(`${this.base}/equipamentos/${id}/scan-mac`, {});
+  }
+
+  /** Confirma as propostas selecionadas (cria ligações porta ↔ bem). `portaBem` mapeia porta_id → bem_id. */
+  aplicarScanMac(id: string, portaBem: Record<string, string>): Observable<EquipamentoDetalhe> {
+    return this.http.post<EquipamentoDetalhe>(`${this.base}/equipamentos/${id}/scan-mac/aplicar`, { porta_bem: portaBem });
   }
 }

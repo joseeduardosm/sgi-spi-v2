@@ -39,14 +39,16 @@ import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto
 import { DialogosService } from '../../shared/servicos/dialogos.service';
 import { CabecalhoTarefasComponent } from './cabecalho-tarefas.component';
 import {
-  ACOES_CONHECIMENTO_RDM, ACOES_RDM, CATEGORIAS_RDM, ETAPAS_RDM, FINALIDADES_RDM, FormularioRdm, IMPACTOS_PREVISTOS_RDM, NIVEIS_RDM, PRE_REQUISITOS_RDM,
-  PRIORIDADES_RDM, RdmLeitura, SITUACOES_RDM, TIPOS_RDM,
+  ACOES_CONHECIMENTO_RDM, ACOES_RDM, CATEGORIAS_RDM, ETAPAS_RDM, FINALIDADES_RDM, FormularioRdm, IMPACTOS_PREVISTOS_RDM,
+  MOMENTOS_COMUNICACAO_RDM, NIVEIS_RDM, PRE_REQUISITOS_RDM, PRIORIDADES_RDM, RdmLeitura, SITUACOES_RDM, TIPOS_RDM,
 } from './rdm.models';
+import { MascaraDataHoraDirective, MascaraHoraDirective } from './mascara-data-hora.directive';
+import { SeletorPessoasRdmComponent } from './seletor-pessoas-rdm.component';
 import { TarefasApiService } from './tarefas-api.service';
 
 @Component({
   selector: 'app-rdm-tarefa',
-  imports: [DatePipe, EsqueletoComponent, FormsModule, RouterLink, CabecalhoTarefasComponent],
+  imports: [DatePipe, EsqueletoComponent, FormsModule, RouterLink, CabecalhoTarefasComponent, SeletorPessoasRdmComponent, MascaraDataHoraDirective, MascaraHoraDirective],
   styles: [`
     /* Linhas repetíveis (atividades, comunicação, rollback): campos lado a lado e o "Remover" no fim */
     .linha-rdm { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px 12px; align-items: end; margin-bottom: 10px;
@@ -89,7 +91,8 @@ import { TarefasApiService } from './tarefas-api.service';
               <div><label for="rdm-tipo">Tipo *</label>
                 <select id="rdm-tipo" name="tipo" [(ngModel)]="f.identificacao.tipo"><option value="">Escolha</option>@for (o of tipos; track o) { <option [value]="o">{{ o }}</option> }</select></div>
               <div><label for="rdm-data">Data da solicitação</label><input id="rdm-data" name="data" type="date" [(ngModel)]="f.identificacao.data_solicitacao" /></div>
-              <div><label for="rdm-solicitante">Requisitante</label><input id="rdm-solicitante" name="solicitante" maxlength="300" [(ngModel)]="f.identificacao.solicitante" /></div>
+              <div><label for="rdm-solicitante">Requisitante</label>
+                <app-seletor-pessoas-rdm idCampo="rdm-solicitante" nomeCampo="solicitante" [multiplo]="false" [fonte]="r.lideres" [(valor)]="f.identificacao.solicitante" [desabilitado]="!r.pode_editar" /></div>
               <div><label for="rdm-area">Área / departamento</label><input id="rdm-area" name="area" maxlength="300" [(ngModel)]="f.identificacao.area" placeholder="Ex.: CAS1" /></div>
             </div>
           </section>
@@ -104,12 +107,23 @@ import { TarefasApiService } from './tarefas-api.service';
 
           <section class="secao-tarefa">
             <h3><span>3</span> Categorização</h3>
-            <div class="grade-formulario tres-colunas">
-              <div><label for="rdm-acao">Ação</label><select id="rdm-acao" name="acao" [(ngModel)]="f.categorizacao.acao"><option value="">—</option>@for (o of acoes; track o) { <option [value]="o">{{ o }}</option> }</select></div>
-              <div><label for="rdm-finalidade">Finalidade</label><select id="rdm-finalidade" name="finalidade" [(ngModel)]="f.categorizacao.finalidade"><option value="">—</option>@for (o of finalidades; track o) { <option [value]="o">{{ o }}</option> }</select></div>
-              <div><label for="rdm-prioridade">Prioridade</label><select id="rdm-prioridade" name="prioridade" [(ngModel)]="f.categorizacao.prioridade"><option value="">—</option>@for (o of prioridades; track o) { <option [value]="o">{{ o }}</option> }</select></div>
-              <div><label for="rdm-risco">Risco</label><select id="rdm-risco" name="risco" [(ngModel)]="f.categorizacao.risco"><option value="">—</option>@for (o of niveis; track o) { <option [value]="o">{{ o }}</option> }</select></div>
-              <div><label for="rdm-impacto">Impacto</label><select id="rdm-impacto" name="impacto" [(ngModel)]="f.categorizacao.impacto"><option value="">—</option>@for (o of niveis; track o) { <option [value]="o">{{ o }}</option> }</select></div>
+            <!-- Comboboxes compactos na mesma linha; quebram em mobile pelo flex-wrap -->
+            <div style="display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-end;">
+              <div style="display: flex; flex-direction: column; gap: 4px; min-width: 130px;">
+                <label for="rdm-acao" style="font-size: var(--spi-texto-legenda); font-weight: 600; color: var(--spi-rotulo);">Ação</label>
+                <select id="rdm-acao" name="acao" style="width: auto; min-width: 130px; margin-bottom: 0;" [(ngModel)]="f.categorizacao.acao"><option value="">—</option>@for (o of acoes; track o) { <option [value]="o">{{ o }}</option> }</select></div>
+              <div style="display: flex; flex-direction: column; gap: 4px; min-width: 130px;">
+                <label for="rdm-finalidade" style="font-size: var(--spi-texto-legenda); font-weight: 600; color: var(--spi-rotulo);">Finalidade</label>
+                <select id="rdm-finalidade" name="finalidade" style="width: auto; min-width: 130px; margin-bottom: 0;" [(ngModel)]="f.categorizacao.finalidade"><option value="">—</option>@for (o of finalidades; track o) { <option [value]="o">{{ o }}</option> }</select></div>
+              <div style="display: flex; flex-direction: column; gap: 4px; min-width: 110px;">
+                <label for="rdm-prioridade" style="font-size: var(--spi-texto-legenda); font-weight: 600; color: var(--spi-rotulo);">Prioridade</label>
+                <select id="rdm-prioridade" name="prioridade" style="width: auto; min-width: 110px; margin-bottom: 0;" [(ngModel)]="f.categorizacao.prioridade"><option value="">—</option>@for (o of prioridades; track o) { <option [value]="o">{{ o }}</option> }</select></div>
+              <div style="display: flex; flex-direction: column; gap: 4px; min-width: 100px;">
+                <label for="rdm-risco" style="font-size: var(--spi-texto-legenda); font-weight: 600; color: var(--spi-rotulo);">Risco</label>
+                <select id="rdm-risco" name="risco" style="width: auto; min-width: 100px; margin-bottom: 0;" [(ngModel)]="f.categorizacao.risco"><option value="">—</option>@for (o of niveis; track o) { <option [value]="o">{{ o }}</option> }</select></div>
+              <div style="display: flex; flex-direction: column; gap: 4px; min-width: 100px;">
+                <label for="rdm-impacto" style="font-size: var(--spi-texto-legenda); font-weight: 600; color: var(--spi-rotulo);">Impacto</label>
+                <select id="rdm-impacto" name="impacto" style="width: auto; min-width: 100px; margin-bottom: 0;" [(ngModel)]="f.categorizacao.impacto"><option value="">—</option>@for (o of niveis; track o) { <option [value]="o">{{ o }}</option> }</select></div>
             </div>
           </section>
 
@@ -127,26 +141,41 @@ import { TarefasApiService } from './tarefas-api.service';
 
           <section class="secao-tarefa">
             <h3><span>5</span> Cronograma</h3>
-            <div class="tabela-fixa" aria-hidden="true"><span></span><small>Início</small><small>Duração</small><small>Término</small></div>
+            <div class="tabela-fixa" aria-hidden="true"><span></span><small>Início</small><small>Término</small><small>Duração (calculada)</small></div>
             @for (l of f.cronograma; track l.etapa; let i = $index) {
               <div class="tabela-fixa">
                 <span class="rotulo-linha">{{ l.etapa }}</span>
-                <input [name]="'cr-ini-' + i" maxlength="60" [(ngModel)]="l.inicio" [attr.aria-label]="'Início da ' + l.etapa" placeholder="dd/mm/aaaa hh:mm" />
-                <input [name]="'cr-dur-' + i" maxlength="60" [(ngModel)]="l.duracao" [attr.aria-label]="'Duração da ' + l.etapa" placeholder="Ex.: 2 horas" />
-                <input [name]="'cr-fim-' + i" maxlength="60" [(ngModel)]="l.termino" [attr.aria-label]="'Término da ' + l.etapa" placeholder="dd/mm/aaaa hh:mm" />
+                <input appMascaraDataHora [name]="'cr-ini-' + i" maxlength="16" [(ngModel)]="l.inicio" [attr.aria-label]="'Início da ' + l.etapa" placeholder="dd/mm/aaaa hh:mm" />
+                <input appMascaraDataHora [name]="'cr-fim-' + i" maxlength="16" [(ngModel)]="l.termino" [attr.aria-label]="'Término da ' + l.etapa" placeholder="dd/mm/aaaa hh:mm" />
+                <!-- Duração calculada a partir de início e término (somente leitura) -->
+                <span style="font-size: 13px; color: var(--spi-apagado); align-self: center;">
+                  {{ calcularDuracao(l.inicio, l.termino) || '—' }}
+                </span>
               </div>
             }
           </section>
 
           <section class="secao-tarefa">
             <h3><span>6</span> Janela de implantação</h3>
-            <div class="grade-formulario tres-colunas">
-              <div><label for="rdm-ini-data">Início: data *</label><input id="rdm-ini-data" name="ini_data" type="date" [(ngModel)]="f.janela.inicio_data" /></div>
-              <div><label for="rdm-ini-hora">Início: hora</label><input id="rdm-ini-hora" name="ini_hora" type="time" [(ngModel)]="f.janela.inicio_hora" /></div>
-              <div><label for="rdm-tempo">Tempo de implantação</label><input id="rdm-tempo" name="tempo" maxlength="60" [(ngModel)]="f.janela.tempo" placeholder="Ex.: 03 horas" /></div>
-              <div><label for="rdm-fim-data">Fim: data *</label><input id="rdm-fim-data" name="fim_data" type="date" [(ngModel)]="f.janela.fim_data" /></div>
-              <div><label for="rdm-fim-hora">Fim: hora</label><input id="rdm-fim-hora" name="fim_hora" type="time" [(ngModel)]="f.janela.fim_hora" /></div>
+            <!-- Dois campos dd/mm/aaaa hh:mm lado a lado; tempo calculado à direita -->
+            <div style="display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-end;">
+              <div style="display: flex; flex-direction: column; gap: 4px;">
+                <label for="rdm-janela-ini" style="font-size: var(--spi-texto-legenda); font-weight: 600; color: var(--spi-rotulo);">Início *</label>
+                <input appMascaraDataHora id="rdm-janela-ini" name="janela_ini" maxlength="16" [(ngModel)]="f.janela.inicio" placeholder="dd/mm/aaaa hh:mm" style="width: 160px; margin-bottom: 0;" />
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 4px;">
+                <label for="rdm-janela-fim" style="font-size: var(--spi-texto-legenda); font-weight: 600; color: var(--spi-rotulo);">Fim *</label>
+                <input appMascaraDataHora id="rdm-janela-fim" name="janela_fim" maxlength="16" [(ngModel)]="f.janela.fim" placeholder="dd/mm/aaaa hh:mm" style="width: 160px; margin-bottom: 0;" />
+              </div>
+              <!-- Tempo calculado (somente leitura) -->
+              <div style="display: flex; flex-direction: column; gap: 4px; justify-content: flex-end; padding-bottom: 2px;">
+                <small style="color: var(--spi-rotulo);">Duração</small>
+                <span style="font-size: 14px; font-weight: 600; color: var(--spi-apagado);">{{ calcularTempoJanela() || '—' }}</span>
+              </div>
             </div>
+            @if (janelafimInvalido()) {
+              <p class="aviso-bloco erro" style="margin: 6px 0 0">O fim não pode ser anterior ao início.</p>
+            }
           </section>
 
           <section class="secao-tarefa">
@@ -154,7 +183,8 @@ import { TarefasApiService } from './tarefas-api.service';
             @for (l of f.plano_execucao; track $index; let i = $index) {
               <div class="linha-rdm">
                 <div><label [for]="'pe-at-' + i">Atividade</label><input [id]="'pe-at-' + i" [name]="'pe-at-' + i" maxlength="1000" [(ngModel)]="l.atividade" /></div>
-                <div><label [for]="'pe-ex-' + i">Executor(es)</label><input [id]="'pe-ex-' + i" [name]="'pe-ex-' + i" maxlength="300" [(ngModel)]="l.executor" /></div>
+                <div><label [for]="'pe-ex-' + i">Executor(es)</label>
+                  <app-seletor-pessoas-rdm [idCampo]="'pe-ex-' + i" [nomeCampo]="'pe-ex-' + i" [fonte]="r.membros" [(valor)]="l.executor" [desabilitado]="!r.pode_editar" /></div>
                 <div><label [for]="'pe-et-' + i">Etapa</label><select [id]="'pe-et-' + i" [name]="'pe-et-' + i" [(ngModel)]="l.etapa">@for (o of etapas; track o) { <option [value]="o">{{ o }}</option> }</select></div>
                 @if (r.pode_editar) { <button type="button" class="acao-perigo acao-pequena" (click)="f.plano_execucao.splice(i, 1)">Remover</button> }
               </div>
@@ -166,10 +196,17 @@ import { TarefasApiService } from './tarefas-api.service';
             <h3><span>8</span> Plano de comunicação</h3>
             @for (l of f.comunicacao; track $index; let i = $index) {
               <div class="linha-rdm quatro">
-                <div><label [for]="'co-q-' + i">Quem será comunicado / área</label><input [id]="'co-q-' + i" [name]="'co-q-' + i" maxlength="300" [(ngModel)]="l.quem" /></div>
-                <div><label [for]="'co-m-' + i">Em que momento</label><input [id]="'co-m-' + i" [name]="'co-m-' + i" maxlength="300" [(ngModel)]="l.momento" placeholder="Ex.: Início da atividade" /></div>
+                <div><label [for]="'co-q-' + i">Quem será comunicado / área</label>
+                  <!-- Texto livre: pode ser qualquer stakeholder, não só membros da equipe -->
+                  <input [id]="'co-q-' + i" [name]="'co-q-' + i" maxlength="300" [(ngModel)]="l.quem" placeholder="Ex.: Área de Redes" /></div>
+                <div><label [for]="'co-m-' + i">Em que momento</label>
+                  <!-- Combobox com as etapas do pipeline de mudança -->
+                  <select [id]="'co-m-' + i" [name]="'co-m-' + i" [(ngModel)]="l.momento">
+                    <option value="">—</option>@for (o of momentos; track o) { <option [value]="o">{{ o }}</option> }
+                  </select></div>
                 <div><label [for]="'co-meio-' + i">Meio</label><input [id]="'co-meio-' + i" [name]="'co-meio-' + i" maxlength="300" [(ngModel)]="l.meio" placeholder="Ex.: E-mail" /></div>
-                <div><label [for]="'co-r-' + i">Responsável</label><input [id]="'co-r-' + i" [name]="'co-r-' + i" maxlength="300" [(ngModel)]="l.responsavel" /></div>
+                <div><label [for]="'co-r-' + i">Responsável</label>
+                  <app-seletor-pessoas-rdm [idCampo]="'co-r-' + i" [nomeCampo]="'co-r-' + i" [multiplo]="false" [fonte]="r.membros" [(valor)]="l.responsavel" [desabilitado]="!r.pode_editar" /></div>
                 @if (r.pode_editar) { <button type="button" class="acao-perigo acao-pequena" (click)="f.comunicacao.splice(i, 1)">Remover</button> }
               </div>
             } @empty { <p class="dica-formulario">Ninguém a comunicar ainda.</p> }
@@ -181,8 +218,9 @@ import { TarefasApiService } from './tarefas-api.service';
             @for (l of f.rollback; track $index; let i = $index) {
               <div class="linha-rdm">
                 <div><label [for]="'rb-at-' + i">Atividade</label><input [id]="'rb-at-' + i" [name]="'rb-at-' + i" maxlength="1000" [(ngModel)]="l.atividade" /></div>
-                <div><label [for]="'rb-t-' + i">Tempo estimado</label><input [id]="'rb-t-' + i" [name]="'rb-t-' + i" maxlength="60" [(ngModel)]="l.tempo" placeholder="Ex.: 00:30" /></div>
-                <div><label [for]="'rb-ex-' + i">Executor(es)</label><input [id]="'rb-ex-' + i" [name]="'rb-ex-' + i" maxlength="300" [(ngModel)]="l.executor" /></div>
+                <div><label [for]="'rb-t-' + i">Tempo estimado</label><input appMascaraHora [id]="'rb-t-' + i" [name]="'rb-t-' + i" maxlength="5" [(ngModel)]="l.tempo" placeholder="hh:mm" /></div>
+                <div><label [for]="'rb-ex-' + i">Executor(es)</label>
+                  <app-seletor-pessoas-rdm [idCampo]="'rb-ex-' + i" [nomeCampo]="'rb-ex-' + i" [fonte]="r.membros" [(valor)]="l.executor" [desabilitado]="!r.pode_editar" /></div>
                 @if (r.pode_editar) { <button type="button" class="acao-perigo acao-pequena" (click)="f.rollback.splice(i, 1)">Remover</button> }
               </div>
             } @empty { <p class="dica-formulario">Nenhuma atividade de retorno ainda.</p> }
@@ -199,7 +237,7 @@ import { TarefasApiService } from './tarefas-api.service';
               <div class="tabela-fixa">
                 <span class="rotulo-linha">{{ l.tipo_documento }}</span>
                 <select [name]="'gc-a-' + i" [(ngModel)]="l.acao" [attr.aria-label]="'Ação para ' + l.tipo_documento"><option value="">—</option>@for (o of acoesConhecimento; track o) { <option [value]="o">{{ o }}</option> }</select>
-                <input [name]="'gc-r-' + i" maxlength="300" [(ngModel)]="l.responsavel" [attr.aria-label]="'Responsável por ' + l.tipo_documento" />
+                <app-seletor-pessoas-rdm [idCampo]="'gc-r-' + i" [nomeCampo]="'gc-r-' + i" [multiplo]="false" [fonte]="r.membros" [(valor)]="l.responsavel" [desabilitado]="!r.pode_editar" />
                 <span></span>
               </div>
             }
@@ -211,7 +249,8 @@ import { TarefasApiService } from './tarefas-api.service';
             <div class="grade-formulario">
               <div><label for="rdm-categoria">Categoria</label><select id="rdm-categoria" name="categoria" [(ngModel)]="f.complementares.categoria"><option value="">—</option>@for (o of categorias; track o) { <option [value]="o">{{ o }}</option> }</select></div>
               <div><label for="rdm-impacto-prev">Impacto previsto</label><select id="rdm-impacto-prev" name="impacto_prev" [(ngModel)]="f.complementares.impacto_previsto"><option value="">—</option>@for (o of impactos; track o) { <option [value]="o">{{ o }}</option> }</select></div>
-              <div><label for="rdm-resp-exec">Responsável pela execução</label><input id="rdm-resp-exec" name="resp_exec" maxlength="300" [(ngModel)]="f.complementares.responsavel_execucao" /></div>
+              <div><label for="rdm-resp-exec">Responsável pela execução</label>
+                <app-seletor-pessoas-rdm idCampo="rdm-resp-exec" nomeCampo="resp_exec" [multiplo]="false" [fonte]="r.membros" [(valor)]="f.complementares.responsavel_execucao" [desabilitado]="!r.pode_editar" /></div>
               <div><label for="rdm-equipes">Equipes envolvidas</label><input id="rdm-equipes" name="equipes" maxlength="300" [(ngModel)]="f.complementares.equipes_envolvidas" placeholder="Ex.: Servidores, Redes e Segurança" /></div>
               <div class="ocupa-duas"><label for="rdm-escopo">Descrição técnica / escopo</label><textarea id="rdm-escopo" name="escopo" rows="3" maxlength="4000" [(ngModel)]="f.complementares.descricao_tecnica"></textarea></div>
               <div class="ocupa-duas"><label for="rdm-riscos">Riscos identificados</label><textarea id="rdm-riscos" name="riscos" rows="2" maxlength="4000" [(ngModel)]="f.complementares.riscos"></textarea></div>
@@ -224,7 +263,8 @@ import { TarefasApiService } from './tarefas-api.service';
                     <label><input type="checkbox" [name]="'pr-' + i" [checked]="f.complementares.pre_requisitos.includes(p)" (change)="alternarPreRequisito(p)" /> {{ p }}</label>
                   }
                 </div></div>
-              <div><label for="rdm-analise">Responsável pela análise técnica</label><input id="rdm-analise" name="analise" maxlength="300" [(ngModel)]="f.complementares.responsavel_analise_tecnica" /></div>
+              <div><label for="rdm-analise">Responsável pela análise técnica</label>
+                <app-seletor-pessoas-rdm idCampo="rdm-analise" nomeCampo="analise" [multiplo]="false" [fonte]="r.membros" [(valor)]="f.complementares.responsavel_analise_tecnica" [desabilitado]="!r.pode_editar" /></div>
               <div class="ocupa-duas"><label for="rdm-obs">Observações adicionais</label><textarea id="rdm-obs" name="obs" rows="2" maxlength="4000" [(ngModel)]="f.complementares.observacoes_adicionais"></textarea></div>
             </div>
           </section>
@@ -302,6 +342,48 @@ export class RdmTarefaComponent implements OnInit {
   protected readonly categorias = CATEGORIAS_RDM;
   protected readonly impactos = IMPACTOS_PREVISTOS_RDM;
   protected readonly preRequisitos = PRE_REQUISITOS_RDM;
+  protected readonly momentos = MOMENTOS_COMUNICACAO_RDM;
+
+  /**
+   * Parseia 'dd/mm/aaaa hh:mm' para um Date. Retorna null se o texto for
+   * inválido ou incompleto (menos de 16 caracteres).
+   */
+  private parseDt(texto: string): Date | null {
+    if (!texto || texto.length < 16) return null;
+    try {
+      const d = +texto.slice(0, 2), m = +texto.slice(3, 5), y = +texto.slice(6, 10);
+      const h = +texto.slice(11, 13), min = +texto.slice(14, 16);
+      const dt = new Date(y, m - 1, d, h, min);
+      return isNaN(dt.getTime()) ? null : dt;
+    } catch { return null; }
+  }
+
+  /** Calcula o tempo entre início e fim da janela no formato 'hh:mm'. Retorna '' se inválido. */
+  protected calcularTempoJanela(): string {
+    const ini = this.parseDt(this.f?.janela?.inicio ?? '');
+    const fim = this.parseDt(this.f?.janela?.fim ?? '');
+    if (!ini || !fim) return '';
+    const diff = Math.round((fim.getTime() - ini.getTime()) / 60000); // minutos
+    if (diff <= 0) return '';
+    return `${Math.floor(diff / 60).toString().padStart(2, '0')}:${(diff % 60).toString().padStart(2, '0')}`;
+  }
+
+  /** Verifica se fim da janela é anterior ao início (para mostrar aviso). */
+  protected janelafimInvalido(): boolean {
+    const ini = this.parseDt(this.f?.janela?.inicio ?? '');
+    const fim = this.parseDt(this.f?.janela?.fim ?? '');
+    return !!(ini && fim && fim <= ini);
+  }
+
+  /** Calcula a duração entre dois textos 'dd/mm/aaaa hh:mm' no formato 'hh:mm'. */
+  protected calcularDuracao(inicio: string, termino: string): string {
+    const ini = this.parseDt(inicio);
+    const fim = this.parseDt(termino);
+    if (!ini || !fim) return '';
+    const diff = Math.round((fim.getTime() - ini.getTime()) / 60000);
+    if (diff <= 0) return '';
+    return `${Math.floor(diff / 60).toString().padStart(2, '0')}:${(diff % 60).toString().padStart(2, '0')}`;
+  }
 
   /**
    * Ao abrir a página, busca a RDM da tarefa. `subscribe` dispara a requisição
@@ -361,7 +443,7 @@ export class RdmTarefaComponent implements OnInit {
   protected async enviar(): Promise<void> {
     const ok = await this.dialogos.confirmar({
       titulo: 'Enviar a RDM para aprovação?',
-      mensagem: 'A tarefa vai para Em validação e a liderança da equipe é avisada. No primeiro envio, a RDM recebe o número do Protocolo (RDM SGI 00000/AAAA).',
+      mensagem: 'A tarefa vai para Em aprovação e a liderança da equipe é avisada. No primeiro envio, a RDM recebe o número do Protocolo (ex.: RDM SGI 00001/2026).',
       rotuloConfirmar: 'Enviar',
     });
     if (ok) this.executar('enviar', this.api.enviarRdm(this.numero, this.f), 'Não foi possível enviar a RDM');

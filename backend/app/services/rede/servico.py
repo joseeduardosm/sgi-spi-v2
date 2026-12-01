@@ -1244,7 +1244,7 @@ class NoTopologia:
     porta_no_pai_id: uuid.UUID | None = None
 
 
-def topologia(sessao: Session, raiz_id: uuid.UUID | None = None) -> tuple[list[NoTopologia], list[NoTopologia]]:
+def topologia(sessao: Session) -> tuple[list[NoTopologia], list[NoTopologia]]:
     """A rede como árvore, sem nada desenhado à mão: os equipamentos ativos são os nós e os cabos entre portas de equipamentos diferentes, as arestas.
 
     - Cada grupo de equipamentos ligados entre si (uma "rede ligada") é arrumado à parte; os grupos maiores vêm primeiro.
@@ -1256,7 +1256,8 @@ def topologia(sessao: Session, raiz_id: uuid.UUID | None = None) -> tuple[list[N
     - **Organizada por camadas (decisão do usuário):** Core → Distribuição → Acesso → demais. Um equipamento só fica embaixo de alguém de
       camada mais alta; o patch panel aparece entre duas camadas quando o cabo passa por ele, e no fim do ramo quando só serve aquele switch.
       Quem só se liga a equipamentos da mesma camada ou de baixo (cadastro incompleto) fica embaixo do primeiro a que se liga.
-    - `raiz_id` (o campo "Núcleo" da tela) só muda a visão: põe aquele equipamento como raiz única do grupo dele.
+    - **A subida para o core é sempre respeitada (decisão do usuário):** não há como pôr outro equipamento no topo. O "Focar em" das telas
+      só recorta a árvore (o ramo do equipamento escolhido), sem mudar a orientação.
     - Cada equipamento aparece uma vez na árvore.
       Um cabo a mais para outro ramo (uplink redundante, o outro core) aparece em `tambem_ligado`, sem repetir o equipamento.
     - Filhos em ordem de camada (distribuição, acesso, sem função), com os patch panels por último; depois o nome.
@@ -1337,9 +1338,7 @@ def topologia(sessao: Session, raiz_id: uuid.UUID | None = None) -> tuple[list[N
     raizes: list[NoTopologia] = []
     for grupo in grupos:
         cores = sorted((i for i in grupo if equipamentos[i].funcao in FUNCOES_CORE), key=ordem_core)
-        if raiz_id in grupo:
-            topo = [raiz_id]
-        elif cores:
+        if cores:
             topo = cores
             primario_fora = any(equipamentos[i].funcao == "core_primario" and equipamentos[i].ping_situacao == "fora" for i in cores)
             if primario_fora and equipamentos[cores[0]].funcao == "core_secundario":
@@ -1392,6 +1391,36 @@ def topologia(sessao: Session, raiz_id: uuid.UUID | None = None) -> tuple[list[N
         raizes.extend(nos[i] for i in topo)
     sem_ligacao = [nos[i] for i in sorted(nos, key=ordem) if not vizinhos[i]]
     return raizes, sem_ligacao
+
+
+@dataclass
+class CaboTopologia:
+    """Um cabo entre portas de dois equipamentos ativos diferentes (o que a Topologia v2 desenha como linha porta a porta)."""
+    id: uuid.UUID
+    porta_a_id: uuid.UUID
+    lado_a: str | None
+    equipamento_a_id: uuid.UUID
+    porta_b_id: uuid.UUID
+    lado_b: str | None
+    equipamento_b_id: uuid.UUID
+
+
+def cabos_da_topologia(sessao: Session) -> list[CaboTopologia]:
+    """Todos os cabos entre portas de equipamentos **ativos e diferentes**, com o lado de cada ponta (fundo/frente no patch panel).
+
+    É o mesmo filtro que `topologia()` usa para montar a árvore: cabo para bem, para texto, para equipamento desativado ou entre duas portas do
+    mesmo equipamento não entra. A diferença é que aqui vêm **todos** os cabos (a árvore guarda só o primeiro entre pai e filho).
+    """
+    # Equipamento dono de cada porta, só dos equipamentos ativos
+    dono = dict(sessao.execute(select(PortaRede.id, PortaRede.equipamento_id).join(EquipamentoRede, EquipamentoRede.id == PortaRede.equipamento_id)
+                               .where(EquipamentoRede.ativo.is_(True))).all())
+    cabos: list[CaboTopologia] = []
+    for c in sessao.scalars(select(ConexaoRede).where(ConexaoRede.porta_b_id.is_not(None)).order_by(ConexaoRede.criado_em, ConexaoRede.id)):
+        a, b = dono.get(c.porta_a_id), dono.get(c.porta_b_id)
+        if a is None or b is None or a == b:
+            continue
+        cabos.append(CaboTopologia(c.id, c.porta_a_id, c.lado_a, a, c.porta_b_id, c.lado_b, b))
+    return cabos
 
 
 # ---------------------------------------------------------------------------------------------

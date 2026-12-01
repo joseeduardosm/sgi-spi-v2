@@ -251,6 +251,16 @@
   margin: 0 auto;
   padding: 30px clamp(18px, 2.4vw, 38px) 40px;
   outline: none;
+
+  // Application Shell: a tela controla seu próprio layout interno sem scroll de página
+  &.sem-padding {
+    padding: 0;
+    overflow: hidden;
+    width: 100%;
+    max-width: 100%;
+    height: calc(100dvh - 76px);
+    flex: 0 0 auto;
+  }
 }
 
 .portal-rodape {

@@ -151,7 +151,7 @@ def alterar(sessao: Session, usuario: Usuario, p: Papeis, numero: int, versao: i
         if categoria is None or categoria not in catalogo(sessao, p):
             raise ErroChamado("Escolha um serviço disponível.", 400, "categoria_invalida")
         efetiva = parametros.efetiva(categoria)
-        antiga = chamado.servico.caminho
+        antiga = chamado.servico.caminho if chamado.servico else "Tarefa cíclica"
         chamado.servico_id, chamado.servico = categoria.id, categoria
         feriados = parametros.feriados_do_sla(sessao)
         chamado.sla_tto_id, chamado.prazo_tto = _prazo(sessao, efetiva.sla_tto_id, chamado.aberto_em, feriados)

@@ -1,23 +1,25 @@
 # Criado por José Eduardo Santana Martins
 # Este arquivo serve para a RDM (Requisição de Mudança) das tarefas: rascunho, envio com número do Protocolo, aprovação com PDF e e-mail, reprovação.
-"""RDM digital das tarefas (decisões do usuário, 06/11/2026).
+"""RDM digital das tarefas (decisões do usuário, 06/11/2026 + Em Aprovação 25/11/2026).
 
 | Situação da tarefa | Ação | Quem | Efeito |
 |---|---|---|---|
-| Em andamento | salvar rascunho / **enviar** | responsáveis (e liderança) | Enviar reserva o número no Protocolo (tipo "RDM SGI", só na 1ª vez), RDM **pendente** e a tarefa vai a Em validação |
-| Em validação, RDM pendente | **aprovar** | liderança | RDM **aprovada**; tarefa volta a Em andamento; PDF anexado à tarefa e ao Protocolo; e-mail "RDM Tarefa #N - aprovada" com o PDF |
-| Em validação, RDM pendente | **reprovar** (motivo) | liderança | RDM **reprovada**, sem PDF; tarefa volta a Em andamento com o motivo |
-| Em andamento, RDM reprovada | corrigir e reenviar | responsáveis | Mesmo número; volta a pendente |
+| Em aprovação | salvar rascunho / **enviar** | responsáveis (e liderança) | Enviar reserva o número no Protocolo (tipo "RDM SGI", só na 1ª vez), RDM **pendente**; tarefa permanece em Em aprovação |
+| Em aprovação, RDM pendente | **aprovar** | liderança | RDM **aprovada**; tarefa vai a Em andamento; PDF anexado; e-mail com o PDF |
+| Em aprovação, RDM pendente | **reprovar** (motivo) | liderança | RDM **reprovada**, sem PDF; tarefa permanece em Em aprovação; executor corrige e reenvia |
+| Em andamento (legado) | salvar rascunho / **enviar** | responsáveis (e liderança) | Mesmo fluxo anterior: tarefa vai a Em validação |
+| Em validação, RDM pendente | **aprovar** | liderança | RDM **aprovada**; tarefa volta a Em andamento |
+| Em validação, RDM pendente | **reprovar** (motivo) | liderança | RDM **reprovada**; tarefa volta a Em andamento |
 | Tarefa concluída | — | — | RDM aprovada vira **concluída** |
 
-Uma RDM por tarefa; só tarefa com equipe (é a liderança da equipe que decide). Com a RDM pendente, a validação da tarefa mostra só
-aprovar/reprovar RDM (não "Validar"/"Devolver").
+Uma RDM por tarefa; só tarefa com equipe. Com a RDM pendente, a validação mostra só aprovar/reprovar RDM.
 """
 
 import io
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.banco import agora_utc, hoje_sao_paulo
@@ -25,6 +27,7 @@ from app.models.protocolo import SequenciaProtocolo, TipoProtocolo
 from app.models.tarefas import AnexoEventoTarefa, RdmTarefa, Tarefa
 from app.models.usuario import Usuario
 from app.schemas.tarefas_rdm import DOCUMENTOS_CONHECIMENTO, FormularioRdm, LinhaConhecimento, LinhaCronograma
+from app.services.tarefas.servico_tarefas import DadosTarefa
 from app.services import notificacoes, servico_anexos, servico_protocolo
 from app.services.servico_auditoria import auditar
 from app.services.tarefas import pdf_rdm
@@ -35,6 +38,7 @@ NOME_TIPO = "RDM SGI"
 CHAVE_TIPO = "rdm sgi"
 # Faixa criada a cada ano; ampliada sozinha quando acaba
 TAMANHO_FAIXA = 500
+_SP_TZ = ZoneInfo("America/Sao_Paulo")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -61,8 +65,8 @@ def formulario_inicial(tarefa: Tarefa, autor: Usuario) -> FormularioRdm:
 
 
 def pode_editar(sessao: Session, usuario: Usuario, tarefa: Tarefa, rdm: RdmTarefa | None) -> bool:
-    """Responsáveis e liderança, com a tarefa em andamento (e com equipe), RDM ainda não enviada ou reprovada."""
-    if tarefa.equipe is None or tarefa.status != "em_andamento" or tarefa.controlada_externamente:
+    """Responsáveis e liderança, com a tarefa ainda a fazer, em aprovação ou em andamento (e com equipe), RDM ainda não enviada ou reprovada."""
+    if tarefa.equipe is None or tarefa.status not in ("a_fazer", "em_aprovacao", "em_andamento") or tarefa.controlada_externamente:
         return False
     if rdm is not None and rdm.situacao not in ("rascunho", "reprovada"):
         return False
@@ -70,7 +74,12 @@ def pode_editar(sessao: Session, usuario: Usuario, tarefa: Tarefa, rdm: RdmTaref
 
 
 def pode_decidir(sessao: Session, usuario: Usuario, tarefa: Tarefa, rdm: RdmTarefa | None) -> bool:
-    return rdm is not None and rdm.situacao == "pendente" and tarefa.status == "em_validacao" and tarefas.eh_lider(sessao, usuario, tarefa)
+    # Aprova/reprova em Em aprovação (novo fluxo) ou Em validação (fluxo legado)
+    if rdm is None or rdm.situacao != "pendente":
+        return False
+    if tarefa.status not in ("em_aprovacao", "em_validacao"):
+        return False
+    return tarefas.eh_lider(sessao, usuario, tarefa)
 
 
 def pendente(sessao: Session, tarefa: Tarefa) -> bool:
@@ -101,6 +110,15 @@ def salvar(sessao: Session, autor: Usuario, tarefa: Tarefa, formulario: Formular
     return rdm
 
 
+def _parse_dt_janela(texto: str) -> datetime | None:
+    """Converte 'dd/mm/aaaa hh:mm' (SP) para datetime aware. Retorna None se inválido."""
+    try:
+        naive = datetime.strptime(texto.strip(), "%d/%m/%Y %H:%M")
+        return naive.replace(tzinfo=_SP_TZ)
+    except (ValueError, AttributeError):
+        return None
+
+
 def faltas(formulario: FormularioRdm) -> list[str]:
     """Campos obrigatórios para enviar (o restante é opcional)."""
     f = formulario
@@ -113,10 +131,12 @@ def faltas(formulario: FormularioRdm) -> list[str]:
         falta.append("objetivo")
     if not f.justificativa.strip():
         falta.append("justificativa")
-    if f.janela.inicio_data is None or f.janela.fim_data is None:
-        falta.append("janela de implantação (data de início e de fim)")
-    elif f.janela.fim_data < f.janela.inicio_data:
-        falta.append("janela de implantação (o fim é antes do início)")
+    inicio_dt = _parse_dt_janela(f.janela.inicio)
+    fim_dt = _parse_dt_janela(f.janela.fim)
+    if not inicio_dt or not fim_dt:
+        falta.append("janela de implantação (data/hora de início e de fim no formato dd/mm/aaaa hh:mm)")
+    elif fim_dt <= inicio_dt:
+        falta.append("janela de implantação (o fim é anterior ou igual ao início)")
     if not any(a.atividade.strip() for a in f.plano_execucao):
         falta.append("ao menos uma atividade no plano de execução")
     if not any(a.atividade.strip() for a in f.rollback):
@@ -159,14 +179,19 @@ def formatar(numero: int, exercicio: int) -> str:
 
 
 def enviar(sessao: Session, autor: Usuario, tarefa: Tarefa, formulario: FormularioRdm) -> RdmTarefa:
-    """Salva, confere os obrigatórios, numera (1ª vez) e leva a tarefa a Em validação, avisando a liderança."""
+    """Salva, confere os obrigatórios, numera (1ª vez) e encaminha para aprovação ou validação conforme o status da tarefa."""
     rdm = da_tarefa(sessao, tarefa)
     if tarefa.equipe is None:
         raise ErroTarefa("A RDM é aprovada pela liderança da equipe: coloque a tarefa numa equipe antes.")
     if not pode_editar(sessao, autor, tarefa, rdm):
-        raise ErroTarefa("Só os responsáveis enviam a RDM, com a tarefa em andamento.", 403, "sem_permissao")
-    if "entregar" not in tarefas.acoes(sessao, autor, tarefa) and not tarefas.eh_lider(sessao, autor, tarefa):
-        raise ErroTarefa("Você não pode entregar esta tarefa para validação.", 403, "sem_permissao")
+        raise ErroTarefa("Só os responsáveis enviam a RDM, com a tarefa ainda a fazer, em aprovação ou em andamento.", 403, "sem_permissao")
+    # Se a tarefa ainda está em "A fazer", move para "Em aprovação" ao enviar
+    if tarefa.status == "a_fazer":
+        tarefas.mover(sessao, autor, tarefa, "solicitar_aprovacao", "RDM enviada: tarefa movida para Em aprovação.")
+    # Fluxo novo (em_aprovacao): não exige "entregar" nas ações; fluxo legado (em_andamento): exige
+    elif tarefa.status == "em_andamento":
+        if "entregar" not in tarefas.acoes(sessao, autor, tarefa) and not tarefas.eh_lider(sessao, autor, tarefa):
+            raise ErroTarefa("Você não pode entregar esta tarefa para validação.", 403, "sem_permissao")
     falta = faltas(formulario)
     if falta:
         raise ErroTarefa("Preencha antes de enviar: " + "; ".join(falta) + ".")
@@ -182,8 +207,18 @@ def enviar(sessao: Session, autor: Usuario, tarefa: Tarefa, formulario: Formular
     rdm.situacao, rdm.enviada_em, rdm.enviada_por_id, rdm.enviada_por_nome = "pendente", agora_utc(), autor.id, tarefas._nome(autor)
     rdm.motivo_reprovacao = rdm.motivo_reprovacao if reenvio else ""
     auditar(sessao, autor.login, "tarefas.rdm.enviar", rotulo(rdm), autor_id=autor.id, alvo_tipo="tarefa_rdm", alvo_id=rdm.id, dados={"tarefa": tarefa.numero, "reenvio": reenvio})
-    # Leva a tarefa a Em validação pelo pipeline normal (avisos de validação à liderança, estágio, histórico); o `mover` grava tudo
-    tarefas.mover(sessao, autor, tarefa, "entregar", f"{rotulo(rdm)} enviada para aprovação" + (" (corrigida e reenviada)" if reenvio else "") + ".")
+    texto_evento = f"{rotulo(rdm)} enviada para aprovação" + (" (corrigida e reenviada)" if reenvio else "") + "."
+    if tarefa.status == "em_aprovacao":
+        # Fluxo novo: tarefa permanece em Em aprovação; apenas registra o evento e avisa a liderança
+        tarefas._evento(sessao, tarefa, "rdm", autor, texto_evento, "", acao="enviada", numero=rdm.numero)
+        lideres = tarefas.lideranca(sessao, tarefa.equipe)
+        tarefas._avisar(sessao, lideres, f"RDM enviada: {tarefas._rotulo(tarefa)}",
+                        f"{tarefas._nome(autor)} enviou a {rotulo(rdm)} da tarefa {tarefas._rotulo(tarefa)}. Analise e aprove ou reprove.",
+                        tarefa, f"tarefa-rdm-enviada:{tarefa.id}:{tarefa.versao}", autor=autor, categoria="pendencia", prioridade="alta", evento="tarefas.aguardando_validacao")
+        sessao.commit()
+    else:
+        # Fluxo legado (em_andamento): tarefa vai a Em validação pelo pipeline normal
+        tarefas.mover(sessao, autor, tarefa, "entregar", texto_evento)
     return rdm
 
 
@@ -207,9 +242,65 @@ def _voltar_para_andamento(sessao: Session, autor: Usuario, tarefa: Tarefa, tipo
     return evento
 
 
+def _buscar_usuario_por_nome(sessao: Session, nome: str) -> Usuario | None:
+    """Busca usuário ativo pelo nome completo ou login (case-insensitive); usa o primeiro nome se vier CSV."""
+    if not nome:
+        return None
+    nome_limpo = nome.strip().split(",")[0].strip().lower()
+    if not nome_limpo:
+        return None
+    return sessao.scalar(
+        select(Usuario).where(
+            (func.lower(Usuario.nome_completo) == nome_limpo) | (func.lower(Usuario.login) == nome_limpo),
+            Usuario.ativo.is_(True),
+        )
+    )
+
+
+def _criar_subtarefas_rdm(sessao: Session, autor: Usuario, tarefa: Tarefa, formulario: FormularioRdm) -> None:
+    """Cria subtarefas para as seções 8 (comunicação), 9 (rollback), 10 (conhecimento) e 11 (complementares) da RDM."""
+    prazo = tarefa.prazo or agora_utc() + timedelta(days=7)
+
+    def _sub(titulo: str, responsavel_nome: str) -> None:
+        titulo = titulo.strip()[:300]
+        if not titulo:
+            return
+        resp = _buscar_usuario_por_nome(sessao, responsavel_nome)
+        tarefas.criar(sessao, autor, DadosTarefa(
+            titulo=titulo, descricao="", prazo=prazo,
+            equipe_id=tarefa.equipe_id,
+            responsaveis_ids=(resp.id,) if resp else (),
+            tarefa_pai_id=tarefa.id, automatica=True,
+        ))
+
+    # Seção 8 — Plano de comunicação
+    for l in formulario.comunicacao:
+        if l.quem.strip():
+            partes = [p for p in [l.quem, l.momento, l.meio] if p.strip()]
+            titulo = "Comunicar: " + " — ".join(partes)
+            _sub(titulo, l.responsavel)
+
+    # Seção 9 — Rollback (cada atividade de remediação)
+    for l in formulario.rollback:
+        if l.atividade.strip():
+            _sub(l.atividade.strip() + " (Rollback)", l.executor)
+
+    # Seção 10 — Gestão do conhecimento (ações que não são NÃO SE APLICA)
+    for l in formulario.conhecimento:
+        if l.acao.strip() and l.acao != "NÃO SE APLICA":
+            _sub(f"{l.acao}: {l.tipo_documento}", l.responsavel)
+
+    # Seção 11 — Complementares: responsável pela execução e pela análise técnica
+    x = formulario.complementares
+    if x.responsavel_execucao.strip():
+        _sub(f"Executar mudança: {formulario.titulo}", x.responsavel_execucao)
+    if x.responsavel_analise_tecnica.strip():
+        _sub(f"Análise técnica: {formulario.titulo}", x.responsavel_analise_tecnica)
+
+
 def _exigir_decisao(sessao: Session, autor: Usuario, tarefa: Tarefa) -> RdmTarefa:
     rdm = da_tarefa(sessao, tarefa)
-    if rdm is None or rdm.situacao != "pendente" or tarefa.status != "em_validacao":
+    if rdm is None or rdm.situacao != "pendente" or tarefa.status not in ("em_aprovacao", "em_validacao"):
         raise ErroTarefa("Esta tarefa não tem RDM aguardando aprovação.", 409, "conflito")
     if not tarefas.eh_lider(sessao, autor, tarefa):
         raise ErroTarefa(f"Só a liderança da equipe ({tarefa.equipe.nome if tarefa.equipe else ''}) aprova ou reprova a RDM.", 403, "sem_permissao")
@@ -255,7 +346,7 @@ def _enviar_email(sessao: Session, rdm: RdmTarefa, tarefa: Tarefa, aprovador: Us
 
 
 def aprovar(sessao: Session, autor: Usuario, tarefa: Tarefa) -> RdmTarefa:
-    """Aprova: PDF (anexado à tarefa e ao número do Protocolo), e-mail com o PDF, tarefa de volta a Em andamento."""
+    """Aprova: PDF, e-mail e tarefa vai para Em andamento (de Em aprovação ou Em validação)."""
     rdm = _exigir_decisao(sessao, autor, tarefa)
     _decidir(rdm, autor)
     rdm.situacao, rdm.motivo_reprovacao = "aprovada", ""
@@ -263,15 +354,43 @@ def aprovar(sessao: Session, autor: Usuario, tarefa: Tarefa) -> RdmTarefa:
     anexo = servico_anexos.guardar_pdf_gerado(sessao, pdf, pdf_rdm.nome_arquivo(rdm), "tarefa-rdm", autor.id)
     rdm.pdf_anexo_id = anexo.id
     resultado_email = _enviar_email(sessao, rdm, tarefa, autor, pdf)
-    evento = _voltar_para_andamento(sessao, autor, tarefa, "status", f"{rotulo(rdm)} aprovada",
-                                    f"RDM aprovada: a tarefa voltou para Em andamento para a execução da mudança. E-mail: {resultado_email}.")
+    formulario = FormularioRdm.model_validate(rdm.dados or {})
+    if tarefa.status == "em_aprovacao":
+        # Novo fluxo: Em aprovação → Em andamento (a tarefa é aprovada e começa a execução)
+        agora = agora_utc()
+        de = tarefa.status
+        tarefa.em_aprovacao_desde = None
+        tarefa.em_andamento_desde = agora
+        tarefa.iniciada_em = tarefa.iniciada_em or agora
+        tarefa.status, tarefa.versao = "em_andamento", tarefa.versao + 1
+        tarefa.estagio_id = tarefas.estagio_da_categoria(sessao, tarefa.equipe_id, "em_andamento")
+        tarefas.reavaliar_marco(sessao, tarefa.marco_id)
+        # Prazo da tarefa = fim da janela de implantação da RDM
+        prazo_janela = _parse_dt_janela(formulario.janela.fim)
+        if prazo_janela:
+            tarefa.prazo = prazo_janela
+        notificacoes.encerrar(sessao, prefixo=f"tarefa-aprovacao:{tarefa.id}:")
+        notificacoes.encerrar(sessao, prefixo=f"tarefa-rdm-enviada:{tarefa.id}:")
+        evento = tarefas._evento(sessao, tarefa, "rdm", autor, f"{rotulo(rdm)} aprovada",
+                                  f"RDM aprovada: a tarefa foi para Em andamento. E-mail: {resultado_email}.", de=de, para="em_andamento", acao="aprovada")
+        tarefas.registrar_nas_subtarefas(sessao, tarefa, autor, f"{tarefas.ROTULOS_STATUS[de]} → {tarefas.ROTULOS_STATUS['em_andamento']}", de=de, para="em_andamento")
+    else:
+        # Fluxo legado (em_validacao): volta para Em andamento pelo helper existente
+        evento = _voltar_para_andamento(sessao, autor, tarefa, "rdm", f"{rotulo(rdm)} aprovada",
+                                        f"RDM aprovada: a tarefa voltou para Em andamento para a execução da mudança. E-mail: {resultado_email}.")
     sessao.flush()
     sessao.add(AnexoEventoTarefa(evento_id=evento.id, anexo_id=anexo.id))
     tarefas._avisar(sessao, tarefas.envolvidos(tarefa), f"RDM aprovada: {tarefas._rotulo(tarefa)}",
-                    f"{tarefas._nome(autor)} aprovou a {rotulo(rdm)}. A tarefa voltou para Em andamento; o PDF está anexado à tarefa.",
+                    f"{tarefas._nome(autor)} aprovou a {rotulo(rdm)}. A tarefa foi para Em andamento; o PDF está anexado à tarefa.",
                     tarefa, f"tarefa-rdm-aprovada:{tarefa.id}:{tarefa.versao}", autor=autor, categoria="comunicado", evento="tarefas.entrega_validada")
     auditar(sessao, autor.login, "tarefas.rdm.aprovar", rotulo(rdm), autor_id=autor.id, alvo_tipo="tarefa_rdm", alvo_id=rdm.id,
             dados={"tarefa": tarefa.numero, "email": resultado_email})
+    # Subtarefas para seções 8-11 (criadas na mesma transação, antes do commit)
+    if tarefa.status == "em_andamento":
+        try:
+            _criar_subtarefas_rdm(sessao, autor, tarefa, formulario)
+        except Exception:
+            pass  # Falha na criação de subtarefas não desfaz a aprovação
     sessao.commit()
     # O PDF também vai para o número do Protocolo, que passa a "utilizado" (o `anexar` grava por conta própria)
     if rdm.numero_protocolo_id is not None:
@@ -280,17 +399,26 @@ def aprovar(sessao: Session, autor: Usuario, tarefa: Tarefa) -> RdmTarefa:
 
 
 def reprovar(sessao: Session, autor: Usuario, tarefa: Tarefa, motivo: str) -> RdmTarefa:
-    """Reprova com motivo: sem PDF; tarefa de volta a Em andamento; a RDM pode ser corrigida e reenviada com o mesmo número."""
+    """Reprova com motivo: sem PDF. Em aprovação: tarefa permanece em aprovação. Em validação: tarefa volta a Em andamento."""
     rdm = _exigir_decisao(sessao, autor, tarefa)
     motivo = (motivo or "").strip()
     if not motivo:
         raise ErroTarefa("Informe o motivo da reprovação.")
     _decidir(rdm, autor)
     rdm.situacao, rdm.motivo_reprovacao = "reprovada", motivo[:4000]
-    _voltar_para_andamento(sessao, autor, tarefa, "devolvida", f"{rotulo(rdm)} reprovada", motivo)
-    tarefas._avisar(sessao, tarefas.envolvidos(tarefa), f"RDM reprovada: {tarefas._rotulo(tarefa)}",
-                    f"{tarefas._nome(autor)} reprovou a {rotulo(rdm)}.\n\nMotivo: {motivo}\n\nCorrija a RDM e envie de novo (o número continua o mesmo).",
-                    tarefa, f"tarefa-rdm-reprovada:{tarefa.id}:{tarefa.versao}", autor=autor, categoria="pendencia", prioridade="alta", evento="tarefas.entrega_devolvida")
+    if tarefa.status == "em_aprovacao":
+        # Novo fluxo: tarefa permanece em Em aprovação; apenas registra o evento e avisa o executor
+        tarefa.versao += 1
+        tarefas._evento(sessao, tarefa, "rdm", autor, f"{rotulo(rdm)} reprovada", motivo, acao="reprovada")
+        tarefas._avisar(sessao, tarefas.envolvidos(tarefa), f"RDM reprovada: {tarefas._rotulo(tarefa)}",
+                        f"{tarefas._nome(autor)} reprovou a {rotulo(rdm)}.\n\nMotivo: {motivo}\n\nCorrija a RDM e envie de novo (o número continua o mesmo).",
+                        tarefa, f"tarefa-rdm-reprovada:{tarefa.id}:{tarefa.versao}", autor=autor, categoria="pendencia", prioridade="alta", evento="tarefas.entrega_devolvida")
+    else:
+        # Fluxo legado (em_validacao): volta para Em andamento
+        _voltar_para_andamento(sessao, autor, tarefa, "devolvida", f"{rotulo(rdm)} reprovada", motivo)
+        tarefas._avisar(sessao, tarefas.envolvidos(tarefa), f"RDM reprovada: {tarefas._rotulo(tarefa)}",
+                        f"{tarefas._nome(autor)} reprovou a {rotulo(rdm)}.\n\nMotivo: {motivo}\n\nCorrija a RDM e envie de novo (o número continua o mesmo).",
+                        tarefa, f"tarefa-rdm-reprovada:{tarefa.id}:{tarefa.versao}", autor=autor, categoria="pendencia", prioridade="alta", evento="tarefas.entrega_devolvida")
     auditar(sessao, autor.login, "tarefas.rdm.reprovar", rotulo(rdm), autor_id=autor.id, alvo_tipo="tarefa_rdm", alvo_id=rdm.id,
             dados={"tarefa": tarefa.numero, "motivo": motivo})
     sessao.commit()

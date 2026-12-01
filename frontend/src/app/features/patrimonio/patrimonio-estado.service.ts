@@ -23,6 +23,8 @@ export class PatrimonioEstadoService {
 
   readonly podeOperar = computed(() => this.acesso()?.pode_operar ?? false);
   readonly podeAdministrar = computed(() => this.acesso()?.pode_administrar ?? false);
+  /** SuperRoot ou quem tem a ACL `patrimonio-excluir-bem` pode excluir bens permanentemente. */
+  readonly podeExcluirBem = computed(() => this.acesso()?.pode_excluir_bem ?? false);
   /** Salas em ordem de andar e código (o subsolo, andar -1, vem primeiro). */
   readonly salas = computed<OpcaoSala[]>(() => this.localizacoes().filter((l) => l.tipo === 'sala').map((l) => ({
     id: l.id, codigo: l.codigo, rotulo: l.rotulo, andar: l.andar, ativo: l.ativo, deposito: l.deposito_inservivel, semResponsavel: l.responsavel_id === null || l.setor_id === null,

@@ -57,4 +57,19 @@ describe('marcadoresCompetencia', () => {
     expect(m[0].map((x) => x.texto)).toEqual(['08/2026 · CADIN']);
     expect(m[1].map((x) => x.texto)).toEqual(['09/2026 · Retenção de tributos + Checklist', 'Atrasada']);
   });
+
+  // OB do SIGEO esperando conferência: chip "OB para conferir" na linha da competência, ou linha própria se ela não aparece
+  it('OB para conferir na linha da competência e em linha própria', () => {
+    const andamento = [{ identificador: '2026-09', rotulo: '09/2026', situacao: 'em_andamento' as const, etapas: ['ordem_bancaria'], atrasada: false }];
+    const m = marcadoresCompetencia({ ...base, competencia_atual: andamento[0], competencias_em_andamento: andamento,
+      obs_para_conferir: [{ identificador: '2026-09', rotulo: '09/2026' }, { identificador: '2026-01-dif', rotulo: '01/2026 · Diferença' }] });
+    expect(m[0].map((x) => x.texto)).toEqual(['09/2026 · Ordem Bancária', 'OB para conferir']);
+    expect(m[1].map((x) => x.texto)).toEqual(['01/2026 · Diferença', 'OB para conferir']);
+    expect(m[1][1].rota).toEqual(['/contratos', 'c1', 'execucao', '2026-01-dif']);
+  });
+
+  it('OB para conferir substitui o "Em dia"', () => {
+    const m = marcadoresCompetencia({ ...base, competencia_atual: null, obs_para_conferir: [{ identificador: '2026-01-dif', rotulo: '01/2026' }] });
+    expect(m.flat().map((x) => x.texto)).toEqual(['01/2026', 'OB para conferir']);
+  });
 });

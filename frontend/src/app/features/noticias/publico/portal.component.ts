@@ -9,7 +9,6 @@ import { AutenticacaoService } from '../../../core/autenticacao/autenticacao.ser
 import { NoticiasApiService } from '../noticias-api.service';
 import { Portal } from '../noticias.models';
 import { PainelExecutivoComponent } from '../../painel-executivo/painel-executivo.component';
-import { AniversariantesComponent } from '../../diretorio/aniversariantes.component';
 import { CartaoNoticiaComponent } from './cartao-noticia.component';
 import { SliderNoticiasComponent } from './slider-noticias.component';
 
@@ -17,7 +16,7 @@ import { EsqueletoComponent } from '../../../shared/componentes/esqueleto/esquel
 /** Página inicial (pública). Tudo o que aparece aqui é configurado em Notícias › Configurar portal. */
 @Component({
   selector: 'app-portal',
-  imports: [EsqueletoComponent, RouterLink, SliderNoticiasComponent, CartaoNoticiaComponent, AniversariantesComponent, PainelExecutivoComponent],
+  imports: [EsqueletoComponent, RouterLink, SliderNoticiasComponent, CartaoNoticiaComponent, PainelExecutivoComponent],
   template: `
     @if (acesso() === 'negado') {
       <div class="alert alert-warning" role="status">Você não possui acesso ao módulo solicitado. Solicite a revisão da ACL a um administrador do sistema.</div>
@@ -31,7 +30,6 @@ import { EsqueletoComponent } from '../../../shared/componentes/esqueleto/esquel
         </div>
       </div>
       @if (permissoes.painelExecutivo()) { <app-painel-executivo [compacto]="true" /> }
-      @if (autenticacao.usuario()) { <app-aniversariantes /> }
       <div class="grade-portal" [class.sem-atalhos]="!p.atalhos.length">
         <div class="coluna-noticias">
           @if (p.slides.length) {

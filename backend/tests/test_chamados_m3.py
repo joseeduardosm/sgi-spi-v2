@@ -84,7 +84,7 @@ def test_prazo_de_solucao_estourado_vira_urgente_e_avisa_por_email(cliente, admi
 def test_recorrente_gera_um_chamado_por_ocorrencia_e_pula_fim_de_semana(cliente, admin):
     c = _preparar(cliente, admin)
     agora = datetime.now(UTC)
-    corpo = {"nome": "Validar backups", "categoria_id": c["ids"]["categoria"], "titulo": "Validar os backups do dia", "descricao": "<p>Conferir o PBS.</p>",
+    corpo = {"nome": "Validar backups", "servico_id": c["ids"]["categoria"], "titulo": "Validar os backups do dia", "descricao": "<p>Conferir o PBS.</p>",
              "periodicidade_quantidade": 1, "periodicidade_unidade": "dia", "antecedencia_min": 0, "so_dias_uteis": False,
              "proxima_em": (agora - timedelta(minutes=1)).isoformat()}
     r = cliente.post(f"{BASE}/parametros/recorrentes", json=corpo, headers=admin)

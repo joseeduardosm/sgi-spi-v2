@@ -3,6 +3,7 @@
 
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
@@ -14,12 +15,12 @@ import { FaceRedeComponent } from './face-rede.component';
 import { RedeApiService } from './rede-api.service';
 import {
   AplicacaoLeitura, COR_STATUS_PORTA, ehPassivo, EquipamentoDetalhe, LEITURA_SSH_ATIVA, Porta, ResumoLeitura, ROTULOS_FUNCAO_EQUIPAMENTO, ROTULOS_PING, ROTULOS_STATUS_PORTA, ROTULOS_TIPO_EQUIPAMENTO, textoVlanPorta,
-  TipoEquipamento, velocidade,
+  TipoEquipamento, velocidade, PropostaScanMac, ConflitScanMac, ResultadoScanMac,
 } from './rede.models';
 
 @Component({
   selector: 'app-equipamento-rede',
-  imports: [DatePipe, NgTemplateOutlet, RouterLink, CabecalhoRedeComponent, EsqueletoComponent, FaceRedeComponent],
+  imports: [DatePipe, FormsModule, NgTemplateOutlet, RouterLink, CabecalhoRedeComponent, EsqueletoComponent, FaceRedeComponent],
   styles: [`
     .titulo-lista-portas { margin: 8px 0 10px; font-size: var(--spi-texto-destaque); font-weight: 700; }
     /* Dados do equipamento: pares rótulo/valor em colunas que se ajustam à largura (empilham no celular) */
@@ -41,6 +42,24 @@ import {
       li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; } small { color: var(--spi-apagado); } }
     .apagada { opacity: .55; }
     .aviso-leitura { color: var(--spi-alerta); margin: 0; }
+    /* Scan MAC: credenciais SSH e painel de propostas */
+    .secao-ssh { margin: var(--spi-espaco-16) 0; padding: var(--spi-espaco-16); border: 1px solid var(--spi-borda); border-radius: var(--spi-raio-g); }
+    .secao-ssh h2 { font-size: var(--spi-texto-destaque); font-weight: 700; margin: 0 0 var(--spi-espaco-12); }
+    .credenciais-ssh { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spi-espaco-8) var(--spi-espaco-16); color: var(--spi-apagado); font-size: var(--spi-texto-legenda); }
+    .credenciais-ssh strong { color: var(--spi-texto); font-family: var(--fonte-codigo); }
+    .acoes-ssh { display: flex; flex-wrap: wrap; gap: var(--spi-espaco-8); margin-top: var(--spi-espaco-12); }
+    .form-ssh { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--spi-espaco-8) var(--spi-espaco-12); align-items: end; margin-top: var(--spi-espaco-12); }
+    @media (max-width: 600px) { .form-ssh { grid-template-columns: 1fr; } }
+    .form-ssh label { display: grid; gap: var(--spi-espaco-4); font-size: var(--spi-texto-legenda); font-weight: 600; }
+    .form-ssh .acoes-formulario { align-self: end; gap: var(--spi-espaco-8); }
+    /* Scan: propostas e conflitos */
+    .proposta-item { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--spi-espaco-8); padding: var(--spi-espaco-8) 0; border-bottom: 1px solid var(--spi-borda); }
+    .proposta-item:last-child { border-bottom: none; }
+    .proposta-item label { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: var(--spi-espaco-8); cursor: pointer; }
+    .proposta-info { display: grid; gap: 2px; }
+    .proposta-info small { color: var(--spi-apagado); }
+    .conflito-item { padding: var(--spi-espaco-8) 0; border-bottom: 1px solid var(--spi-borda); }
+    .conflito-item:last-child { border-bottom: none; }
   `],
   template: `
     <div class="modulo-chamados">
@@ -118,6 +137,93 @@ import {
           } @else if (ultima(); as u) {
             <p class="dica-formulario">Última leitura do equipamento em <span class="texto-codigo">{{ u.lido_em | date: 'dd/MM/yyyy HH:mm' }}</span>.
               <button type="button" class="acao-secundaria acao-pequena" (click)="abrirResumo(u)">Ver o resumo</button></p>
+          }
+          <!-- Scan MAC: acesso SSH + descoberta de bens por endereço MAC (só switch com permissão de scan) -->
+          @if (!passivo(e.tipo) && podeScan()) {
+            <section class="secao-ssh" aria-labelledby="re-ssh">
+              <h2 id="re-ssh">Acesso SSH</h2>
+              @if (e.tem_acesso) {
+                <div class="credenciais-ssh">
+                  <span>Usuário: <strong>{{ e.acesso_usuario }}</strong></span>
+                  <span>Porta: <strong>{{ e.acesso_porta }}</strong></span>
+                  <span class="selo-status" data-chamado="sucesso">Configurado</span>
+                </div>
+              } @else {
+                <p class="dica-formulario">Nenhuma credencial SSH configurada. Configure abaixo para habilitar o scan MAC.</p>
+              }
+              @if (papeis()?.administrar) {
+                @if (!editandoSsh()) {
+                  <div class="acoes-ssh">
+                    <button type="button" class="acao-secundaria acao-pequena" (click)="abrirFormSsh(e)">{{ e.tem_acesso ? 'Alterar credenciais' : 'Configurar acesso SSH' }}</button>
+                    @if (e.tem_acesso) {
+                      <button type="button" class="acao-primaria acao-pequena" [class.carregando]="escaneando()" [disabled]="escaneando()" (click)="escanear()">Scan MAC</button>
+                    }
+                  </div>
+                } @else {
+                  <!-- Formulário inline de credenciais SSH (só o administrador da rede altera) -->
+                  <form class="form-ssh" (ngSubmit)="salvarSsh()" #fSsh="ngForm">
+                    <label>Usuário SSH<input type="text" name="ssh_usuario" autocomplete="off" [(ngModel)]="ssh.usuario" /></label>
+                    <label>Senha <small>(vazio = manter)</small><input type="password" name="ssh_senha" autocomplete="new-password" [(ngModel)]="ssh.senha" /></label>
+                    <label>Porta<input type="number" name="ssh_porta" min="1" max="65535" [(ngModel)]="ssh.porta" required /></label>
+                    <footer class="acoes-formulario">
+                      <button type="button" class="acao-secundaria" (click)="editandoSsh.set(false)">Cancelar</button>
+                      <button type="submit" class="acao-primaria" [class.carregando]="salvandoSsh()" [disabled]="salvandoSsh()">Salvar</button>
+                    </footer>
+                  </form>
+                }
+              } @else if (e.tem_acesso) {
+                <!-- Usuário com apenas scan: só vê o botão se o acesso já estiver configurado -->
+                <div class="acoes-ssh">
+                  <button type="button" class="acao-primaria acao-pequena" [class.carregando]="escaneando()" [disabled]="escaneando()" (click)="escanear()">Scan MAC</button>
+                </div>
+              }
+              <!-- Resultado do scan: esqueleto durante o scan, propostas e conflitos depois -->
+              @if (escaneando()) {
+                <app-esqueleto tipo="lista" />
+              } @else if (resultadoScan(); as res) {
+                @if (!res.propostas.length && !res.conflitos.length) {
+                  <p class="dica-formulario">Nenhum bem do Patrimônio foi encontrado na tabela MAC deste switch.
+                    @if (res.sem_correspondencia) { <small>({{ res.sem_correspondencia }} endereço(s) MAC lido(s) sem bem correspondente)</small> }</p>
+                } @else {
+                  @if (res.propostas.length) {
+                    <h3 class="rotulo-cartao" style="margin-top: var(--spi-espaco-16)">Propostas de ligação ({{ res.propostas.length }})</h3>
+                    <small class="dica-formulario">O SGI identificou bens do Patrimônio pelas portas do switch. Marque os que deseja conectar.</small>
+                    @for (p of res.propostas; track p.porta_id) {
+                      <div class="proposta-item">
+                        <label>
+                          <input type="checkbox" [checked]="propostasSelecionadas().has(p.porta_id)" (change)="alternarProposta(p)" />
+                          <div class="proposta-info">
+                            <span><strong>{{ p.bem.chapa || '—' }}</strong> — {{ p.bem.descricao }}</span>
+                            <small>Porta <span class="texto-codigo">{{ p.porta_nome }}</span>@if (p.vlan) { · VLAN <span class="texto-codigo">{{ p.vlan }}</span> } · MAC <span class="texto-codigo">{{ p.bem.mac }}</span></small>
+                            @if (p.perifericos.length) { <small>Periféricos: {{ p.perifericos.map(x => x.descricao).join(', ') }}</small> }
+                          </div>
+                        </label>
+                      </div>
+                    }
+                  }
+                  @if (res.conflitos.length) {
+                    <h3 class="rotulo-cartao" style="margin-top: var(--spi-espaco-16)">Conflitos a resolver ({{ res.conflitos.length }})</h3>
+                    <small class="dica-formulario">Estas portas já têm outro bem ligado. Acerte manualmente na face do equipamento.</small>
+                    @for (c of res.conflitos; track c.porta_id) {
+                      <div class="conflito-item">
+                        <span class="selo-status" data-chamado="alerta" style="margin-bottom: 4px">Conflito</span>
+                        <p style="margin: 4px 0 2px"><strong>{{ c.bem.chapa || '—' }}</strong> — {{ c.bem.descricao }} <small class="texto-codigo">{{ c.bem.mac }}</small></p>
+                        <p style="margin: 0"><small>Porta <span class="texto-codigo">{{ c.porta_nome }}</span> — já ligada a: {{ c.bem_atual?.descricao ?? '?' }} <span class="texto-codigo">{{ c.bem_atual?.chapa ?? '' }}</span></small></p>
+                      </div>
+                    }
+                  }
+                  @if (res.sem_correspondencia) {
+                    <p class="dica-formulario"><small>{{ res.sem_correspondencia }} endereço(s) MAC lido(s) sem bem correspondente no Patrimônio (ignorados).</small></p>
+                  }
+                  @if (res.propostas.length && podeScan()) {
+                    <footer class="acoes-formulario" style="margin-top: var(--spi-espaco-16)">
+                      <button type="button" class="acao-secundaria" (click)="resultadoScan.set(null)">Fechar</button>
+                      <button type="button" class="acao-primaria" [class.carregando]="aplicandoScan()" [disabled]="aplicandoScan() || !propostasSelecionadas().size" (click)="aplicarScan()">Conectar selecionados ({{ propostasSelecionadas().size }})</button>
+                    </footer>
+                  }
+                }
+              }
+            </section>
           }
           <!-- Mesmos indicadores da tela de Desempenho das Tarefas -->
           <section class="desempenho"><div class="indicadores-desempenho" role="group" aria-label="Portas do equipamento">
@@ -198,6 +304,7 @@ export class EquipamentoRedeComponent implements OnInit {
   private readonly dialogos = inject(DialogosService);
   private readonly rota = inject(ActivatedRoute);
   private readonly destruir = inject(DestroyRef);
+  private readonly acesso = inject(AcessoService);
   /** Equipamento aberto. Muda sem recriar a tela quando um link leva a outro equipamento (ex.: "Ligado a" → PATCH PANEL A-1). */
   private id = this.rota.snapshot.paramMap.get('id')!;
   protected readonly papeis = inject(AcessoService).rede;
@@ -215,6 +322,23 @@ export class EquipamentoRedeComponent implements OnInit {
   protected readonly rotulosFuncao = ROTULOS_FUNCAO_EQUIPAMENTO;
   protected readonly rotulosPing = ROTULOS_PING;
   protected readonly vel = velocidade;
+
+  /** Pode executar o scan: administrador da rede ou quem tem o recurso rede-scan-mac. */
+  protected podeScan(): boolean { return !!(this.papeis()?.administrar || this.acesso.pode('rede-scan-mac')); }
+
+  // --- Acesso SSH (formulário inline) ---
+  protected readonly editandoSsh = signal(false);
+  protected readonly salvandoSsh = signal(false);
+  protected ssh = { usuario: '', senha: '', porta: 22 };
+
+  // --- Scan MAC ---
+  protected readonly escaneando = signal(false);
+  protected readonly resultadoScan = signal<ResultadoScanMac | null>(null);
+  protected readonly aplicandoScan = signal(false);
+  /** Set de porta_id das propostas selecionadas pelo analista. */
+  protected readonly propostasSelecionadas = signal<Set<string>>(new Set());
+  /** Mapa porta_id → bem_id para as propostas selecionadas (para enviar ao backend). */
+  private _propostaMapa = new Map<string, string>();
 
   ngOnInit(): void {
     // A mesma tela é reaproveitada entre equipamentos: a cada id novo, mostra o esqueleto e carrega o outro
@@ -304,5 +428,76 @@ export class EquipamentoRedeComponent implements OnInit {
 
   protected textoVlan(p: Porta): string {
     return textoVlanPorta(p);
+  }
+
+  /** Abre o formulário SSH preenchendo com os dados atuais do equipamento. */
+  protected abrirFormSsh(e: EquipamentoDetalhe): void {
+    this.ssh = { usuario: e.acesso_usuario ?? '', senha: '', porta: e.acesso_porta ?? 22 };
+    this.editandoSsh.set(true);
+  }
+
+  /** Salva as credenciais SSH; senha vazia = manter a que está gravada. */
+  protected salvarSsh(): void {
+    this.salvandoSsh.set(true);
+    const dados = { acesso_usuario: this.ssh.usuario.trim(), acesso_porta: this.ssh.porta, acesso_senha: this.ssh.senha || null };
+    this.api.atualizarAcessoSsh(this.id, dados).subscribe({
+      next: (r) => {
+        this.salvandoSsh.set(false);
+        this.editandoSsh.set(false);
+        // Atualiza os campos de acesso no equipamento sem recarregar tudo
+        const atual = this.e();
+        if (atual) this.e.set({ ...atual, acesso_usuario: r.acesso_usuario, acesso_porta: r.acesso_porta ?? 22, tem_acesso: r.tem_acesso });
+      },
+      error: (x) => { this.salvandoSsh.set(false); this.dialogos.mostrarErro(x, 'Não foi possível salvar o acesso SSH'); },
+    });
+  }
+
+  /** Lê a tabela MAC do switch por SSH e apresenta propostas de ligação ao analista. */
+  protected escanear(): void {
+    this.escaneando.set(true);
+    this.resultadoScan.set(null);
+    this.propostasSelecionadas.set(new Set());
+    this._propostaMapa.clear();
+    this.dialogos.executar(this.api.scanMac(this.id), 'Lendo a tabela MAC do switch…').subscribe({
+      next: (res) => {
+        this.escaneando.set(false);
+        // Pré-seleciona todas as propostas
+        const sel = new Set(res.propostas.map((p) => p.porta_id));
+        res.propostas.forEach((p) => this._propostaMapa.set(p.porta_id, p.bem.id));
+        this.propostasSelecionadas.set(sel);
+        this.resultadoScan.set(res);
+      },
+      error: (x) => { this.escaneando.set(false); this.dialogos.mostrarErro(x, 'Não foi possível executar o scan MAC'); },
+    });
+  }
+
+  /** Marca ou desmarca uma proposta na lista. */
+  protected alternarProposta(p: PropostaScanMac): void {
+    const atual = this.propostasSelecionadas();
+    const novo = new Set(atual);
+    if (novo.has(p.porta_id)) { novo.delete(p.porta_id); }
+    else { novo.add(p.porta_id); this._propostaMapa.set(p.porta_id, p.bem.id); }
+    this.propostasSelecionadas.set(novo);
+  }
+
+  /** Confirma as propostas selecionadas (cria ligações no banco). */
+  protected async aplicarScan(): Promise<void> {
+    const sel = this.propostasSelecionadas();
+    const portaBem: Record<string, string> = {};
+    sel.forEach((portaId) => { const bemId = this._propostaMapa.get(portaId); if (bemId) portaBem[portaId] = bemId; });
+    if (!Object.keys(portaBem).length) return;
+    const ok = await this.dialogos.confirmar({ titulo: 'Conectar bens', mensagem: `Vai conectar ${sel.size} bem(ns) às portas identificadas pelo scan. Continuar?`, rotuloConfirmar: 'Conectar', segundos: 2 });
+    if (!ok) return;
+    this.aplicandoScan.set(true);
+    this.api.aplicarScanMac(this.id, portaBem).subscribe({
+      next: (e) => {
+        this.aplicandoScan.set(false);
+        this.e.set(e);
+        this.resultadoScan.set(null);
+        this.propostasSelecionadas.set(new Set());
+        this._propostaMapa.clear();
+      },
+      error: (x) => { this.aplicandoScan.set(false); this.dialogos.mostrarErro(x, 'Não foi possível aplicar as ligações do scan'); },
+    });
   }
 }

@@ -82,10 +82,10 @@ def test_nao_resolveu_reabre_no_prazo_e_so_para_quem_pediu(cliente, admin):
 def test_campos_adicionais_condicao_obrigatorio_e_dado_pessoal(cliente, admin):
     c = _preparar(cliente, admin)
     raiz, filha = c["ids"]["raiz"], c["ids"]["categoria"]
-    cpf = cliente.post(f"{BASE}/parametros/categorias/{raiz}/campos", json={"rotulo": "CPF", "tipo": "texto", "obrigatorio": True, "dado_pessoal": True},
+    cpf = cliente.post(f"{BASE}/parametros/servicos/{raiz}/campos", json={"rotulo": "CPF", "tipo": "texto", "obrigatorio": True, "dado_pessoal": True},
                        headers=admin).json()["id"]
-    tem_obs = cliente.post(f"{BASE}/parametros/categorias/{filha}/campos", json={"rotulo": "Tem observação?", "tipo": "sim_nao"}, headers=admin).json()["id"]
-    obs = cliente.post(f"{BASE}/parametros/categorias/{filha}/campos",
+    tem_obs = cliente.post(f"{BASE}/parametros/servicos/{filha}/campos", json={"rotulo": "Tem observação?", "tipo": "sim_nao"}, headers=admin).json()["id"]
+    obs = cliente.post(f"{BASE}/parametros/servicos/{filha}/campos",
                        json={"rotulo": "Observação", "tipo": "texto_longo", "obrigatorio": True, "condicao": {"campo_id": tem_obs, "igual": "Sim"}}, headers=admin)
     assert obs.status_code == 201, obs.text
     # O catálogo da filha traz o campo herdado da raiz primeiro
@@ -108,7 +108,7 @@ def test_campos_adicionais_condicao_obrigatorio_e_dado_pessoal(cliente, admin):
     with FabricaSessao() as sessao:
         assert sessao.scalar(select(RegistroAuditoria).where(RegistroAuditoria.acao == "chamados.dado_pessoal")) is not None
     # Campo respondido não sai: desative
-    assert cliente.delete(f"{BASE}/parametros/categorias/{raiz}/campos/{cpf}", headers=admin).status_code == 409
+    assert cliente.delete(f"{BASE}/parametros/servicos/{raiz}/campos/{cpf}", headers=admin).status_code == 409
 
 
 def test_em_copia_ve_o_chamado_e_aparece_em_meus(cliente, admin):

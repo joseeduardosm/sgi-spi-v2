@@ -16,12 +16,13 @@ import { LinkificarPipe } from '../../../shared/utilitarios/linkificar.pipe';
 const ROTULOS_CAMPO: Record<string, string> = {
   valor_unitario: 'Valor unitário', quantidade_mensal: 'Quantidade mensal', quantidade_total: 'Quantidade total (teto)', unidade_fornecimento: 'Unidade',
   codigo_classe: 'Classe', codigo_natureza_despesa: 'Natureza da despesa', codigo_siafisico: 'Siafísico', codigo_catmat_catser: 'CATMAT/CATSER',
-  calcula_pro_rata: 'Regra de pró-rata',
+  calcula_pro_rata: 'Regra de pró-rata', tipo: 'Tipo do item',
 };
 const ROTULOS_SITUACAO = { pendente: 'Aguardando votação', aplicada: 'Aplicada', recusada: 'Recusada', cancelada: 'Cancelada' };
 
 interface LinhaEdicao {
   item: ItemContrato;
+  tipo: string | null;
   valor_unitario: string;
   quantidade_mensal: string;
   quantidade_total: string;
@@ -177,15 +178,23 @@ interface PainelVoto {
             <div class="tabela-gestao-envoltorio">
               <table class="tabela-gestao">
                 <thead>
-                  <tr><th>Item</th><th>Valor unitário</th><th>Qtd. mensal</th><th>Qtd. total (sob demanda)</th><th>Pró-rata</th></tr>
+                  <tr><th>Item</th><th>Tipo</th><th>Valor unitário</th><th>Qtd. mensal</th><th>Qtd. total (sob demanda)</th><th>Pró-rata</th></tr>
                 </thead>
                 <tbody>
                   @for (l of linhas; track l.item.id) {
                     <tr>
                       <td>{{ l.item.descricao }}</td>
+                      <td>
+                        <!-- Tipo: null = não alterar; selecionar um novo valor = proposta de mudança (requer aprovação da equipe) -->
+                        <select class="campo-tabela" [(ngModel)]="l.tipo" [name]="'tp-' + l.item.id">
+                          <option [value]="null">{{ l.item.tipo === 'continuo' ? 'Contínuo (atual)' : 'Sob demanda (atual)' }}</option>
+                          @if (l.item.tipo !== 'continuo') { <option value="continuo">→ Contínuo</option> }
+                          @if (l.item.tipo !== 'sob_demanda') { <option value="sob_demanda">→ Sob demanda</option> }
+                        </select>
+                      </td>
                       <td><input type="text" class="campo-tabela" [(ngModel)]="l.valor_unitario" [name]="'vu-' + l.item.id" placeholder="{{ l.item.valor_unitario }}"></td>
-                      <td><input type="text" class="campo-tabela" [(ngModel)]="l.quantidade_mensal" [name]="'qm-' + l.item.id" [disabled]="l.item.tipo !== 'continuo'" placeholder="{{ l.item.quantidade_mensal }}"></td>
-                      <td><input type="text" class="campo-tabela" [(ngModel)]="l.quantidade_total" [name]="'qt-' + l.item.id" [disabled]="l.item.tipo !== 'sob_demanda'" placeholder="{{ l.item.quantidade_total }}"></td>
+                      <td><input type="text" class="campo-tabela" [(ngModel)]="l.quantidade_mensal" [name]="'qm-' + l.item.id" [disabled]="(l.tipo ?? l.item.tipo) !== 'continuo'" placeholder="{{ l.item.quantidade_mensal }}"></td>
+                      <td><input type="text" class="campo-tabela" [(ngModel)]="l.quantidade_total" [name]="'qt-' + l.item.id" [disabled]="(l.tipo ?? l.item.tipo) !== 'sob_demanda'" placeholder="{{ l.item.quantidade_total }}"></td>
                       <td>
                         <label style="display:inline-flex;gap:4px;cursor:pointer">
                           <input type="radio" [name]="'pr-' + l.item.id" [value]="true" [(ngModel)]="l.calcula_pro_rata">
@@ -290,7 +299,7 @@ export class AbaCorrecoesComponent implements OnInit {
   }
 
   protected abrir(): void {
-    this.linhas = this.itens().map((item) => ({ item, valor_unitario: item.valor_unitario, quantidade_mensal: item.quantidade_mensal, quantidade_total: item.quantidade_total, calcula_pro_rata: null }));
+    this.linhas = this.itens().map((item) => ({ item, tipo: null, valor_unitario: item.valor_unitario, quantidade_mensal: item.quantidade_mensal, quantidade_total: item.quantidade_total, calcula_pro_rata: null }));
     this.justificativa = '';
     this.previa.set(null);
     this.aberto.set(true);
@@ -359,6 +368,10 @@ export class AbaCorrecoesComponent implements OnInit {
       // Inclui calcula_pro_rata só se o usuário explicitamente alterou (l.calcula_pro_rata !== null)
       if (l.calcula_pro_rata !== null && l.calcula_pro_rata !== l.item.calcula_pro_rata) {
         mudou['calcula_pro_rata'] = l.calcula_pro_rata;
+      }
+      // Inclui tipo só se selecionou um diferente do atual (l.tipo !== null)
+      if (l.tipo !== null && l.tipo !== l.item.tipo) {
+        mudou['tipo'] = l.tipo;
       }
       return Object.keys(mudou).length ? [{ id: l.item.id, ...mudou }] : [];
     });

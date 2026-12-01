@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.banco import FUSO_SAO_PAULO
 from app.models.chamados import (
-    CORES_STATUS, STATUS_BASE, UNIDADES_RECORRENCIA, RecorrenteChamados, ServicoChamados, SetorAtendimentoChamados, StatusApresentacaoChamados,
+    CORES_STATUS, STATUS_BASE, UNIDADES_RECORRENCIA, RecorrenteChamados, RecorrenteDestinatario, ServicoChamados, SetorAtendimentoChamados, StatusApresentacaoChamados,
     SubstatusChamados,
 )
 from app.models.setor import Setor
@@ -197,9 +197,14 @@ def salvar_setor_atendimento(sessao: Session, setor_id: int, ve_todos: bool) -> 
 # ---------------------------------------------------------------------------------------------
 
 @dataclass
+class DadosRecorrenteDestinatario:
+    usuario_id: int | None = None
+    setor_id: int | None = None
+
+
+@dataclass
 class DadosRecorrente:
     nome: str
-    servico_id: uuid.UUID
     titulo: str
     descricao: str
     periodicidade_quantidade: int
@@ -209,12 +214,16 @@ class DadosRecorrente:
     proxima_em: datetime
     fim_em: datetime | None
     ativo: bool
+    destinatarios: list[DadosRecorrenteDestinatario]
     necessita_patrimonio: bool = False
     solicitante_id: int | None = None
 
 
 def listar_recorrentes(sessao: Session) -> list[RecorrenteChamados]:
-    return list(sessao.scalars(select(RecorrenteChamados).order_by(RecorrenteChamados.nome)))
+    from sqlalchemy.orm import selectinload
+    return list(sessao.scalars(
+        select(RecorrenteChamados).options(selectinload(RecorrenteChamados.destinatarios)).order_by(RecorrenteChamados.nome)
+    ))
 
 
 def salvar_recorrente(sessao: Session, recorrente_id: uuid.UUID | None, dados: DadosRecorrente, autor: Usuario) -> RecorrenteChamados:
@@ -224,15 +233,21 @@ def salvar_recorrente(sessao: Session, recorrente_id: uuid.UUID | None, dados: D
         raise ErroParametro("Periodicidade inválida.")
     if dados.antecedencia_min < 0 or dados.antecedencia_min > 7 * 24 * 60:
         raise ErroParametro("A antecedência vai de 0 a 7 dias (em minutos).")
-    categoria = sessao.get(ServicoChamados, dados.servico_id)
-    if categoria is None or not categoria.ativa or parametros.efetiva(categoria).setor_id is None:
-        raise ErroParametro("Escolha um serviço ativo com setor responsável.")
+    if not dados.destinatarios:
+        raise ErroParametro("Informe pelo menos um destinatário (setor ou pessoa).")
+    for d in dados.destinatarios:
+        if (d.usuario_id is None) == (d.setor_id is None):
+            raise ErroParametro("Cada destinatário deve ter exatamente um setor ou uma pessoa.")
+        if d.setor_id is not None:
+            setor = sessao.get(Setor, d.setor_id)
+            if setor is None or not setor.ativo:
+                raise ErroParametro("Setor destinatário inativo ou inexistente.")
     if dados.fim_em is not None and dados.fim_em <= dados.proxima_em:
         raise ErroParametro("O fim precisa ser depois da próxima ocorrência.")
     item = sessao.get(RecorrenteChamados, recorrente_id) if recorrente_id else RecorrenteChamados(solicitante_id=dados.solicitante_id or autor.id)
     if item is None:
         raise ErroParametro("Recorrente não encontrado.", 404, "nao_encontrado")
-    item.nome, item.servico_id, item.titulo, item.descricao = dados.nome.strip()[:200], categoria.id, dados.titulo.strip(), dados.descricao or ""
+    item.nome, item.titulo, item.descricao = dados.nome.strip()[:200], dados.titulo.strip(), dados.descricao or ""
     item.periodicidade_quantidade, item.periodicidade_unidade = dados.periodicidade_quantidade, dados.periodicidade_unidade
     item.antecedencia_min, item.so_dias_uteis, item.proxima_em, item.fim_em, item.ativo, item.necessita_patrimonio = (
         dados.antecedencia_min, dados.so_dias_uteis, dados.proxima_em, dados.fim_em, dados.ativo, dados.necessita_patrimonio)
@@ -240,6 +255,11 @@ def salvar_recorrente(sessao: Session, recorrente_id: uuid.UUID | None, dados: D
         item.solicitante_id = dados.solicitante_id
     if recorrente_id is None:
         sessao.add(item)
+    sessao.flush()
+    # Substituir destinatários completamente
+    item.destinatarios.clear()
+    for d in dados.destinatarios:
+        item.destinatarios.append(RecorrenteDestinatario(usuario_id=d.usuario_id, setor_id=d.setor_id))
     sessao.flush()
     return item
 

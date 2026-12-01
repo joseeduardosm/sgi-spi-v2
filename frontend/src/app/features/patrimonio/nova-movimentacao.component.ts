@@ -10,12 +10,14 @@ import { FilaOfflineService } from './fila-offline.service';
 import { LeitorCodigoComponent } from './leitor-codigo.component';
 import { PatrimonioApiService } from './patrimonio-api.service';
 import { BuscaBemComponent } from './busca-bem.component';
-import { Bem } from './patrimonio.models';
+import { Bem, PerifericoLeitura, PerifericoMovimentacao } from './patrimonio.models';
 import { PatrimonioEstadoService } from './patrimonio-estado.service';
 import { SeletorSalaComponent } from './seletor-sala.component';
 
 /** Bem escolhido na solicitação; sem sinal, só a chapa é conhecida (`verificado` falso). */
-interface Escolhido { chapa: string; id?: string; descricao: string; sala: string; verificado: boolean }
+interface Escolhido { chapa: string; id?: string; descricao: string; sala: string; verificado: boolean; bem?: Bem }
+/** Decisão sobre um periférico: se acompanha o host ou fica, e neste caso, onde fica e com qual justificativa. */
+interface DecisaoPeriferico { periferico: PerifericoLeitura; acompanha: boolean; justificativa: string; localizacao_destino_id: string }
 
 /** `/patrimonio/movimentacoes/nova` (`?bem=<id>` já escolhe um bem). Sem sinal, o pedido vai para a fila do aparelho com as chapas lidas. */
 @Component({
@@ -42,9 +44,42 @@ interface Escolhido { chapa: string; id?: string; descricao: string; sala: strin
       <h3 class="pat-subtitulo">3. Motivo</h3>
       <textarea name="motivo" rows="3" placeholder="Por que os bens vão mudar de sala?" [(ngModel)]="motivo"></textarea>
 
+      <!-- Passo 4: periféricos conectados aos hosts sendo movidos (só aparece quando há periféricos a decidir) -->
+      @if (decisoesPerifericos().length) {
+        <h3 class="pat-subtitulo">4. Periféricos</h3>
+        <p class="pat-dica">Os bens abaixo são periféricos conectados aos equipamentos que serão movidos. Marque os que devem acompanhar; os que ficarem exigem justificativa e nova sala.</p>
+        <ul class="pat-lista-itens">
+          @for (d of decisoesPerifericos(); track d.periferico.id) {
+            <li>
+              <div>
+                <label class="pat-marca">
+                  <input type="checkbox" [name]="'peri-' + d.periferico.id" [(ngModel)]="d.acompanha" />
+                  <strong class="texto-codigo">{{ d.periferico.rotulo }}</strong>
+                </label>
+                <span>{{ d.periferico.descricao }}</span>
+                @if (d.periferico.categoria_ti_nome) { <small>{{ d.periferico.categoria_ti_nome }}</small> }
+                <small>{{ d.periferico.sala_rotulo }}</small>
+              </div>
+              @if (!d.acompanha) {
+                <div class="grade-formulario" style="margin-top:.5rem">
+                  <div class="ocupa-duas">
+                    <label [for]="'peri-just-' + d.periferico.id">Justificativa *</label>
+                    <input [id]="'peri-just-' + d.periferico.id" [name]="'just-' + d.periferico.id" placeholder="Por que este periférico não acompanha o host?" [(ngModel)]="d.justificativa" required />
+                  </div>
+                  <div class="ocupa-duas">
+                    <label>Nova sala do periférico</label>
+                    <app-seletor-sala [nome]="'peri-sala-' + d.periferico.id" placeholder="Sala onde o periférico ficará" [(valor)]="d.localizacao_destino_id" />
+                  </div>
+                </div>
+              }
+            </li>
+          }
+        </ul>
+      }
+
       <div class="pat-barra-inferior">
         <a class="acao-secundaria" routerLink="/patrimonio/movimentacoes">Cancelar</a>
-        <button type="submit" class="acao-primaria" [disabled]="enviando() || !escolhidos().length || !destino || !motivo.trim()">{{ enviando() ? 'Enviando…' : 'Solicitar movimentação' }}</button>
+        <button type="submit" class="acao-primaria" [disabled]="enviando() || !escolhidos().length || !destino || !motivo.trim() || !perifeicosValidos()">{{ enviando() ? 'Enviando…' : 'Solicitar movimentação' }}</button>
       </div>
     </form>
     @if (lendo()) { <app-leitor-codigo [continuo]="true" (lido)="adicionar($event)" (fechar)="lendo.set(false)" /> }
@@ -66,6 +101,8 @@ export class NovaMovimentacaoComponent implements OnInit {
   protected chapa = '';
   protected destino = '';
   protected motivo = '';
+  // Decisões dos periféricos: cada item indica se acompanha o host ou fica, e neste caso, onde fica
+  protected readonly decisoesPerifericos = signal<DecisaoPeriferico[]>([]);
 
   ngOnInit(): void {
     void this.estado.carregar();
@@ -75,11 +112,25 @@ export class NovaMovimentacaoComponent implements OnInit {
 
   /** Bem sem chapa (só número de série) entra pelo id: o rótulo "S/N ..." serve de chave na lista. */
   private deBem(b: Bem): Escolhido {
-    return { chapa: b.chapa ?? b.rotulo, id: b.chapa ? undefined : b.id, descricao: b.descricao, sala: b.sala_rotulo, verificado: true };
+    return { chapa: b.chapa ?? b.rotulo, id: b.chapa ? undefined : b.id, descricao: b.descricao, sala: b.sala_rotulo, verificado: true, bem: b };
   }
 
   private incluir(b: Escolhido): void {
-    if (!this.escolhidos().some((x) => x.chapa.toLowerCase() === b.chapa.toLowerCase())) this.escolhidos.update((l) => [...l, b]);
+    if (this.escolhidos().some((x) => x.chapa.toLowerCase() === b.chapa.toLowerCase())) return;
+    this.escolhidos.update((l) => [...l, b]);
+    // Se o bem tem periféricos, carrega a lista para o usuário decidir o que acompanha
+    if (b.bem?.id && (b.bem.qtd_perifericos ?? 0) > 0 && b.bem.permite_ter_perifericos) {
+      this.api.perifericos(b.bem.id).subscribe((lista) => {
+        const novas = lista.map((p) => ({ periferico: p, acompanha: true, justificativa: '', localizacao_destino_id: '' }));
+        // Adiciona só periféricos que ainda não estão na lista (caso o host apareça de novo)
+        this.decisoesPerifericos.update((d) => [...d, ...novas.filter((n) => !d.some((x) => x.periferico.id === n.periferico.id))]);
+      });
+    }
+  }
+
+  /** Verifica se todos os periféricos que ficam têm justificativa preenchida. */
+  protected perifeicosValidos(): boolean {
+    return this.decisoesPerifericos().every((d) => d.acompanha || d.justificativa.trim().length > 0);
   }
 
   /** Bem escolhido na lista de sugestões ou achado pela chapa/série: avisa se não pode ser movimentado agora; senão entra na solicitação. */
@@ -101,11 +152,29 @@ export class NovaMovimentacaoComponent implements OnInit {
   }
 
   protected tirar(chapa: string): void {
+    const removido = this.escolhidos().find((b) => b.chapa === chapa);
     this.escolhidos.update((l) => l.filter((b) => b.chapa !== chapa));
+    // Remove periféricos do bem removido da lista de decisões
+    if (removido?.bem?.id) {
+      this.api.perifericos(removido.bem.id).subscribe((lista) => {
+        const idsRemover = new Set(lista.map((p) => p.id));
+        this.decisoesPerifericos.update((d) => d.filter((x) => !idsRemover.has(x.periferico.id)));
+      });
+    }
   }
 
   protected enviar(): void {
-    const corpo = { id_cliente: crypto.randomUUID(), chapas: this.escolhidos().filter((b) => !b.id).map((b) => b.chapa), bens_ids: this.escolhidos().filter((b) => b.id).map((b) => b.id!), destino_id: this.destino, motivo: this.motivo.trim() };
+    // Monta a lista de periféricos para enviar ao backend: só os periféricos de hosts verificados
+    const perifericos: PerifericoMovimentacao[] = this.decisoesPerifericos().map((d) => ({
+      bem_id: d.periferico.id, acompanha: d.acompanha,
+      justificativa: d.acompanha ? null : d.justificativa.trim() || null,
+      localizacao_destino_id: d.acompanha ? null : d.localizacao_destino_id || null,
+    }));
+    const corpo = {
+      id_cliente: crypto.randomUUID(), chapas: this.escolhidos().filter((b) => !b.id).map((b) => b.chapa),
+      bens_ids: this.escolhidos().filter((b) => b.id).map((b) => b.id!), destino_id: this.destino, motivo: this.motivo.trim(),
+      perifericos: perifericos.length ? perifericos : undefined,
+    };
     const guardar = () => this.fila.enfileirar({ tipo: 'solicitar_movimentacao', corpo }, `Movimentação de ${this.escolhidos().length} bem(ns)`).then(() => {
       this.dialogos.avisar('Guardado no aparelho', 'Sem conexão: a solicitação será enviada quando o sinal voltar.');
       void this.roteador.navigate(['/patrimonio/movimentacoes']);

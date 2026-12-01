@@ -257,9 +257,18 @@ export class QuadroTarefasComponent {
   /** Movimentos oferecidos no menu "⋯" (a API confere a permissão; em recusa, nada muda). */
   protected opcoes(t: TarefaResumo): OpcaoMenu[] {
     switch (t.status) {
-      case 'a_fazer': return [{ rotulo: 'Iniciar', para: 'em_andamento' }, ...(this.lider() ? [{ rotulo: 'Concluir', para: 'concluida' as StatusTarefa }] : [])];
+      case 'a_fazer':
+        // Sem equipe: inicia direto; com equipe: solicita aprovação via RDM
+        if (!t.equipe) return [{ rotulo: 'Iniciar', para: 'em_andamento' }, ...(this.lider() ? [{ rotulo: 'Concluir', para: 'concluida' as StatusTarefa }] : [])];
+        return [{ rotulo: 'Solicitar aprovação', para: 'em_aprovacao' }, ...(this.lider() ? [{ rotulo: 'Concluir', para: 'concluida' as StatusTarefa }] : [])];
+      case 'em_aprovacao':
+        return [{ rotulo: 'Cancelar pedido', para: 'a_fazer' }];
       case 'em_andamento': return [
         { rotulo: t.equipe ? 'Entregar para validação' : 'Concluir', para: t.equipe ? 'em_validacao' : 'concluida' },
+        { rotulo: 'Voltar para A fazer', para: 'a_fazer' },
+      ];
+      case 'atrasado': return [
+        { rotulo: 'Entregar para validação', para: 'em_validacao' },
         { rotulo: 'Voltar para A fazer', para: 'a_fazer' },
       ];
       case 'em_validacao': return this.lider() ? [{ rotulo: 'Validar', para: 'concluida' }, { rotulo: 'Devolver', para: 'em_andamento' }] : [];

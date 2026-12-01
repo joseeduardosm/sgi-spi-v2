@@ -71,6 +71,14 @@ class PortaLida:
 
 
 @dataclass
+class EntradaMacTabela:
+    """Uma linha da tabela MAC do switch: endereço MAC, interface onde foi aprendido e VLAN."""
+    mac: str        # Formato normalizado XX:XX:XX:XX:XX:XX em maiúsculas
+    interface: str  # Nome da interface como o switch retorna (ex.: GigabitEthernet0/0/5)
+    vlan: int | None = None
+
+
+@dataclass
 class Leitura:
     tipo: str = ""
     nome: str = ""
@@ -80,6 +88,8 @@ class Leitura:
     portas: list[PortaLida] = field(default_factory=list)
     vlans: list[tuple[int, str]] = field(default_factory=list)
     vizinhos: list[dict] = field(default_factory=list)
+    # Tabela MAC: MACs aprendidos nas portas (usado pelo scan de bens do Patrimônio)
+    tabela_mac: list[EntradaMacTabela] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
 
     def como_dict(self) -> dict:
@@ -462,6 +472,74 @@ def vlans_ios(t: str, r: Leitura) -> bool:
     return achou
 
 
+# Padrão de MAC address em qualquer formato (colons, dashes, dots, sem separador)
+_RE_MAC_BRUTO = re.compile(r"([0-9a-f]{2})[:\-]([0-9a-f]{2})[:\-]([0-9a-f]{2})[:\-]([0-9a-f]{2})[:\-]([0-9a-f]{2})[:\-]([0-9a-f]{2})", re.I)
+# Formato Huawei (xxxx-xxxx-xxxx) e Cisco (xxxx.xxxx.xxxx): quatro hex por grupo
+_RE_MAC_HEX4 = re.compile(r"([0-9a-f]{4})[:\-.]([0-9a-f]{4})[:\-.]([0-9a-f]{4})", re.I)
+
+
+def _normalizar_mac(texto: str) -> str | None:
+    """Converte qualquer formato de MAC para XX:XX:XX:XX:XX:XX em maiúsculas; None se não reconhecer."""
+    m = _RE_MAC_BRUTO.search(texto)
+    if m:
+        return ":".join(g.upper() for g in m.groups())
+    m = _RE_MAC_HEX4.search(texto)
+    if m:
+        # "aabb-ccdd-eeff" → "AA:BB:CC:DD:EE:FF"
+        s = "".join(m.groups())
+        return ":".join(s[i:i+2].upper() for i in range(0, 12, 2))
+    return None
+
+
+def mac_vrp(t: str, r: Leitura) -> bool:
+    """`display mac-address` (Huawei): MAC Address | VLAN/CEVLAN/PEVLAN | Port | Type."""
+    achou = False
+    for l in t.splitlines():
+        partes = l.split()
+        if len(partes) < 3:
+            continue
+        mac = _normalizar_mac(partes[0])
+        if mac is None:
+            continue
+        # Segunda coluna: VLAN (número) ou traço; terceira pode variar; quarta geralmente é a interface
+        # Huawei típico: "MAC      VLAN  PVLAN  CEVLAN  Port     Type     LSP..."
+        # Achamos a primeira coluna que parece interface (contém "/" ou começa com letra e tem dígitos)
+        interface = ""
+        vlan: int | None = None
+        for i, p in enumerate(partes[1:], 1):
+            if p.isdigit() and vlan is None and 1 <= int(p) <= 4094:
+                vlan = int(p)
+            elif re.search(r"[a-zA-Z].*\d+/\d+", p) or re.match(r"^(ge|fe|te|gi|xe|xge|eth|gig|mega|tunnel|meth)", p, re.I):
+                interface = p
+                break
+        if not interface:
+            continue
+        r.tabela_mac.append(EntradaMacTabela(mac=mac, interface=interface, vlan=vlan))
+        achou = True
+    return achou
+
+
+def mac_ios(t: str, r: Leitura) -> bool:
+    """`show mac address-table` (Cisco, Dell): Vlan | Mac Address | Type | Ports."""
+    achou = False
+    for l in t.splitlines():
+        partes = l.split()
+        if len(partes) < 4:
+            continue
+        # Cisco: VLAN | MAC | Type | Ports; Dell: VlanId | Mac Address | Type | Interface
+        vlan: int | None = int(partes[0]) if partes[0].isdigit() and 1 <= int(partes[0]) <= 4094 else None
+        mac = _normalizar_mac(partes[1])
+        if mac is None:
+            # Pode ser "All" ou cabeçalho — pula
+            continue
+        interface = partes[-1]  # a porta fica na última coluna
+        if not re.search(r"\d", interface):
+            continue
+        r.tabela_mac.append(EntradaMacTabela(mac=mac, interface=interface, vlan=vlan))
+        achou = True
+    return achou
+
+
 # Tentativas de cada família: (o que é, comando, leitor, alvo) — alvo "r" (a leitura) ou "portas"
 TENTATIVAS: dict[str, list[tuple[str, str, Callable, str]]] = {
     "vrp": [
@@ -476,6 +554,7 @@ TENTATIVAS: dict[str, list[tuple[str, str, Callable, str]]] = {
         ("vizinhos LLDP", "display lldp neighbor-information list", lldp_vrp, "r"),
         ("VLANs", "display vlan", vlans_vrp, "r"),
         ("VLANs", "display vlan brief", vlans_vrp, "r"),
+        ("tabela MAC", "display mac-address", mac_vrp, "r"),
     ],
     "ios": [
         ("versão", "show version", versao_ios, "r"),
@@ -485,6 +564,7 @@ TENTATIVAS: dict[str, list[tuple[str, str, Callable, str]]] = {
         ("vizinhos LLDP", "show lldp remote-device all", lldp_ios, "r"),
         ("VLANs", "show vlan brief", vlans_ios, "r"),
         ("VLANs", "show vlan", vlans_ios, "r"),
+        ("tabela MAC", "show mac address-table", mac_ios, "r"),
     ],
 }
 

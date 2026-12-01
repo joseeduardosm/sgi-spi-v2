@@ -8,6 +8,14 @@ Informe também migrações do banco e endpoints novos ou alterados.
 
 ## 2026-12-01
 
+### Adicionado
+- **Chamados — Tarefa cíclica (recorrente sem serviço)**: chamados recorrentes não precisam mais de um serviço ITIL. Cada recorrente agora define destinatários (setores e/ou pessoas) diretamente. O chamado gerado automaticamente aparece na fila do setor destinatário sem SLA.
+  - Modelos: tabela `chamados_recorrentes_destinatarios` (recorrente_id + setor_id | usuario_id); `Chamado.servico_id` passa a aceitar `null`
+  - Backend: `configuracao.py`, `tarefas_agendadas.py`, `chamados.py` (rotas), `schemas/chamados.py`
+  - Frontend: `chamados.models.ts`, `recorrente-detalhe.component.ts`, `recorrentes-lista.component.ts`, `parametros-chamados.component.ts`
+  - Migration: `b3c7d9e1f5a2_chamados_recorrentes_sem_servico` (rodar `alembic upgrade head`)
+- **Instalar — Wizard: correção de travamento no sudo**: `subprocess.run()` recebia `stdin=subprocess.DEVNULL` para evitar que `sudo bash -c '...'` bloqueie pedindo senha no tty. Sudoers do wizard atualizado para incluir `/bin/bash *`.
+
 ### Corrigido
 - **Nginx — conflito de porta 8000 com uvicorn causava queda do nginx ao reiniciar**: o config gerado na instalação original usava `listen 8000` para permitir acesso HTTP interno (bypassa redirect HTTPS). Uvicorn também ocupa `127.0.0.1:8000`, então nginx não conseguia fazer bind ao reiniciar. Corrigido em produção (listen 80) e futuros installs já usam `__PORTA__` (padrão 80) no template.
   - Arquivo: `/etc/nginx/sites-available/sgi-spi` (produção)

@@ -38,7 +38,7 @@ export interface SerieGrafico {
 }
 
 /** Cores lidas do tema ativo (claro ou escuro) no momento de desenhar. */
-function coresDoTema(): { texto: string; apagado: string; linha: string; fundo: string; escuro: boolean } {
+function coresDoTema(): { texto: string; apagado: string; linha: string; guia: string; fundo: string; escuro: boolean } {
   const css = getComputedStyle(document.documentElement);
   const ler = (nome: string, padrao: string) => css.getPropertyValue(nome).trim() || padrao;
   const escuro = document.documentElement.getAttribute('data-tema') === 'escuro';
@@ -46,6 +46,8 @@ function coresDoTema(): { texto: string; apagado: string; linha: string; fundo: 
     texto: ler('--spi-titulo', escuro ? '#f2f4f6' : '#17202a'),
     apagado: ler('--spi-apagado', escuro ? '#a3adb8' : '#586372'),
     linha: escuro ? '#ffffff2e' : '#0000002e',
+    // Linhas de guia do eixo das categorias: mais claras que as do eixo de valores (sutis, mas presentes)
+    guia: escuro ? '#ffffff14' : '#00000012',
     fundo: ler('--cor-ffffff', escuro ? '#1b2229' : '#ffffff'),
     escuro,
   };
@@ -241,10 +243,10 @@ export class GraficoComponent {
         scales: tipo === 'doughnut' ? {} : this.horizontal()
           ? {
               x: { type: 'linear', stacked: empilhar, beginAtZero: true, grace: this.valores() ? '12%' : 0, grid: { color: tema.linha }, border: { display: true, color: tema.linha }, ticks: { precision: 0, color: tema.apagado, callback: (v) => abreviar(Number(v)) } },
-              y: { type: 'category', stacked: empilhar, grid: { display: false }, border: { display: true, color: tema.linha }, ticks: { color: tema.apagado } },
+              y: { type: 'category', stacked: empilhar, grid: { color: tema.guia }, border: { display: true, color: tema.linha }, ticks: { color: tema.apagado } },
             }
           : {
-              x: { type: 'category', stacked: empilhar, grid: { display: false }, border: { display: true, color: tema.linha }, ticks: { color: tema.apagado } },
+              x: { type: 'category', stacked: empilhar, grid: { color: tema.guia }, border: { display: true, color: tema.linha }, ticks: { color: tema.apagado } },
               y: { type: 'linear', stacked: empilhar, beginAtZero: true, grace: this.valores() ? '12%' : 0, grid: { color: tema.linha }, border: { display: true, color: tema.linha }, ticks: { precision: 0, color: tema.apagado, callback: (v) => abreviar(Number(v)) } },
             },
         // Fonte proporcional à largura do gráfico (legível também numa TV)

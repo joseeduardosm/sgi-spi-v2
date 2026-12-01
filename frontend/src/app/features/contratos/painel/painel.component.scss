@@ -1,0 +1,379 @@
+/**
+ * =============================================================================
+ * ARQUIVO: painel.component.scss
+ * AUTOR: José Eduardo Santana Martins
+ *
+ * FINALIDADE:
+ * Estilos do Painel de contratos ao vivo: topo com relógio e tela cheia,
+ * indicadores, barras por etapa, gargalos com a marca do prazo de referência,
+ * alertas e escala maior em tela cheia (TV).
+ *
+ * RESUMO TÉCNICO:
+ * Folha do próprio componente (carrega só com a rota /contratos/painel, fora do
+ * pacote inicial). Usa só tokens --spi-*; reaproveita as classes globais
+ * .cartao-dados, .indicador, .selo-situacao e .tabela-gestao.
+ *
+ * FINALIDADE DE NEGÓCIO:
+ * Deixa o painel legível de longe, numa TV, sem fugir da identidade do SGI.
+ *
+ * CONTEXTO NO SISTEMA:
+ * Usada por painel.component.ts (styleUrl). Mesma ideia do
+ * painel-chamados.component.scss do painel de TV dos Chamados.
+ * =============================================================================
+ */
+/* =============================================================================
+   Painel de contratos ao vivo (/contratos/painel)
+   Composição inspirada num painel executivo: indicadores, barras por etapa, gargalos com a marca do prazo de
+   referência, execução acumulada, alertas e tabela de atenção. Só tokens --spi-*; azul = no prazo (info),
+   âmbar = acima da referência (alerta), vermelho = atrasado (perigo). Em tela cheia (Fullscreen API no
+   contêiner .painel-vivo) a fonte cresce para leitura numa TV.
+   ============================================================================= */
+.painel-vivo {
+  --painel-escala: 1;
+  /* Coluna que ocupa a altura exata dada pelo componente: topo e indicadores fixos, o carrossel com o resto (sem rolar a página) */
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+
+  app-carrossel { display: block; flex: 1; min-height: 0; }
+
+  .texto-perigo { color: var(--spi-perigo); }
+  .texto-alerta { color: var(--spi-alerta); }
+
+  &.em-tela-cheia,
+  &:fullscreen {
+    --painel-escala: 1.18;
+    height: 100vh;
+    padding: 20px 28px;
+    background: var(--spi-fundo);
+    font-size: calc(14px * var(--painel-escala));
+  }
+}
+
+/* Topo: filtros (ou o título com o resumo deles, em tela cheia) à esquerda; relógio, atualização e tela cheia à direita */
+.painel-vivo-topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 12px;
+
+  .filtros-gestao { flex: 1; align-items: center; margin: 0; padding: 0; border: 0; background: none; }
+  .filtros-gestao b { margin-left: 4px; }
+}
+
+.painel-vivo-titulo {
+  h1 { margin: 2px 0; color: var(--spi-titulo); font-size: calc(24px * var(--painel-escala)); font-weight: 800; }
+  small { color: var(--spi-apagado); font-size: calc(13px * var(--painel-escala)); }
+}
+
+.painel-vivo-lado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.painel-vivo-relogio {
+  color: var(--spi-titulo);
+  font-size: calc(20px * var(--painel-escala));
+  font-weight: 700;
+}
+
+/* Linha de indicadores: 6 cartões (reaproveita .indicador; os clicáveis ganham a borda de hover do DESIGN.md) */
+.painel-vivo-indicadores {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+
+  .indicador {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    color: inherit;
+    text-decoration: none;
+
+    strong { font-size: calc(28px * var(--painel-escala)); font-weight: 700; line-height: 1.15; }
+    small { color: var(--spi-apagado); font-size: calc(12px * var(--painel-escala)); }
+    .selo-situacao { display: inline-block; width: auto; margin-right: 4px; vertical-align: middle; }
+    small:has(.selo-situacao) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  }
+
+  a.indicador:hover { border-color: var(--spi-borda-campo); box-shadow: var(--spi-sombra-sutil); }
+  a.indicador:focus-visible { outline: none; box-shadow: var(--spi-anel-foco); }
+}
+
+/* Barra de execução do exercício: preenchido = pago; o traço = quanto já devia ter sido pago até este mês */
+.barra-execucao {
+  position: relative;
+  height: 8px;
+  margin: 8px 0 4px;
+  border-radius: var(--spi-raio-pilula);
+  background: var(--spi-superficie-alt);
+
+  .preenchido { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--spi-info); }
+  .marca { position: absolute; top: -4px; width: 2px; height: 16px; margin-left: -1px; background: var(--spi-titulo); }
+}
+
+/* Os slides ficam alinhados com os indicadores (sem a margem lateral que o Painel Executivo reserva para as setas, que aparecem por cima no hover) */
+.painel-vivo .slide-painel { padding: 0 0 26px; }
+
+/* Conteúdo de cada slide: preenche a altura do carrossel; os cartões esticam e o que sobrar é cortado dentro do cartão */
+.slide-vivo {
+  display: grid;
+  gap: 16px;
+  height: 100%;
+  min-height: 0;
+
+  /* Barras (onde estão e gargalos): o cartão tem a altura do conteúdo, sem esticar as linhas até o fim da tela */
+  &.duas { grid-template-columns: 1fr 1fr; align-items: start; }
+  &.larga-estreita { grid-template-columns: 2fr 1fr; }
+
+  .cartao-dados { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0; overflow: hidden; }
+  .cartao-dados > header .legenda-painel { margin: 0; }
+  .corpo { flex: 1; min-height: 0; }
+  .tabela-gestao-envoltorio { flex: 1; min-height: 0; overflow: hidden; }
+  /* O orçamento executivo é um componente maior: só nele, se a tela for baixa, rola por dentro do slide */
+  &.orcamento { display: block; overflow: auto; }
+}
+
+/* Na seção (cartão) que é o próprio slide (tabela de atenção) */
+section.slide-vivo { display: flex; flex-direction: column; }
+
+/* O gráfico ocupa todo o corpo do cartão (app-grafico com altura 0 = preencher) */
+.grafico-preenche { display: flex; flex-direction: column; padding: 12px 16px; > * { flex: 1; min-height: 0; } }
+
+@media (max-width: 991px) {
+  .slide-vivo.duas,
+  .slide-vivo.larga-estreita { grid-template-columns: 1fr; overflow: auto; }
+}
+
+/* Legenda das barras (pontos coloridos e o traço da referência) */
+.legenda-painel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 0 0 12px;
+  color: var(--spi-apagado);
+  font-size: calc(12px * var(--painel-escala));
+
+  .ponto { display: inline-block; width: 10px; height: 10px; margin-right: -8px; border-radius: 3px; }
+  .ponto.info { background: var(--spi-info); }
+  .ponto.perigo { background: var(--spi-perigo); }
+  .ponto.alerta { background: var(--spi-alerta); }
+  .traco { display: inline-block; width: 2px; height: 12px; margin-right: -8px; background: var(--spi-titulo); }
+}
+
+/* Barras horizontais (onde estão e gargalos): rótulo | trilho com as partes e o número | valor */
+.barras-painel {
+  /* Espaço à direita do trilho reservado para o número da barra; a escala (guias, marcas e referência) vai só até ele */
+  --espaco-numero: 4.5rem;
+  display: grid;
+  align-content: start;
+  gap: 0;
+  margin: 0;
+  padding: 14px 22px 16px;
+  list-style: none;
+
+  /* Cada linha é um link para a tabela daquela etapa (hover discreto, foco visível) */
+  /* Linhas coladas (sem espaço entre elas): as guias e o eixo vertical ficam contínuos de cima a baixo, como num gráfico */
+  li > a,
+  li.eixo {
+    display: grid;
+    grid-template-columns: 8.5rem 1fr 7.5rem;
+    align-items: stretch;
+    gap: 12px;
+    margin: 0 -8px;
+    padding: 0 8px;
+    border-radius: var(--spi-raio-m);
+    color: inherit;
+    font-size: calc(13px * var(--painel-escala));
+    text-decoration: none;
+  }
+
+  li > a:hover { background: var(--spi-superficie-alt); }
+  li > a:focus-visible { outline: none; box-shadow: var(--spi-anel-foco); }
+
+  .rotulo, .valor { align-self: center; }
+  .rotulo { color: var(--spi-texto); text-align: right; }
+  .valor { color: var(--spi-apagado); font-variant-numeric: tabular-nums; text-align: right; }
+
+  .trilho {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-height: calc(32px * var(--painel-escala));
+    padding-right: var(--espaco-numero);
+    /* Eixo vertical (à esquerda) e guias sutis a cada 25% da escala, só na área das barras (sem invadir o número à direita).
+       A última guia (100%) é desenhada à parte, porque o gradiente repetido para antes dela */
+    border-left: 1px solid var(--spi-apagado);
+    background:
+      linear-gradient(var(--spi-borda), var(--spi-borda)) calc(100% - var(--espaco-numero)) 0 / 1px 100% no-repeat,
+      repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), var(--spi-borda) calc(25% - 1px) 25%) 0 0 / calc(100% - var(--espaco-numero)) 100% no-repeat;
+
+    b { margin-left: 8px; color: var(--spi-titulo); font-weight: 700; white-space: nowrap; }
+  }
+
+  .parte { height: calc(16px * var(--painel-escala)); min-width: 3px; border-radius: var(--spi-raio-p); }
+  .parte.info { background: var(--spi-info); }
+  .parte.perigo { background: var(--spi-perigo); }
+  .parte.alerta { background: var(--spi-alerta); }
+
+  /* Marca do prazo de referência (gargalos): a posição vem do componente, na mesma escala das barras */
+  .referencia { position: absolute; top: 5px; bottom: 5px; width: 2px; margin-left: -1px; background: var(--spi-titulo); }
+
+  /* Eixo horizontal: linha de base e os valores da escala embaixo de cada guia */
+  li.eixo .trilho.escala {
+    min-height: 1.6em;
+    border-top: 1px solid var(--spi-apagado);
+    border-left-color: transparent;
+    background: none;
+
+    span {
+      position: absolute;
+      top: 4px;
+      color: var(--spi-apagado);
+      font-size: calc(11px * var(--painel-escala));
+      font-variant-numeric: tabular-nums;
+      transform: translateX(-50%);
+    }
+  }
+}
+
+/* Lista de alertas (ícone de gravidade + contrato + primeiro risco) */
+.lista-alertas-painel {
+  margin: 0;
+  padding: 4px 22px 12px;
+  list-style: none;
+
+  li { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--spi-borda); }
+  li:last-child { border-bottom: 0; }
+
+  a { color: inherit; text-decoration: none; }
+  a:hover strong { color: var(--spi-vermelho); }
+  strong { display: block; color: var(--spi-titulo); font-size: calc(13px * var(--painel-escala)); }
+  small { display: block; margin-top: 2px; color: var(--spi-apagado); font-size: calc(12px * var(--painel-escala)); }
+
+  .icone-alerta {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: var(--spi-raio-m);
+    background: var(--spi-alerta-suave);
+    color: var(--spi-alerta);
+    font-weight: 700;
+  }
+
+  .icone-alerta.alta { background: var(--spi-perigo-suave); color: var(--spi-perigo); }
+}
+
+/* Corpo do gráfico que abre a tabela da execução */
+.clicavel { cursor: pointer; }
+.clicavel:focus-visible { outline: none; box-shadow: var(--spi-anel-foco); }
+
+@media (max-width: 600px) {
+  .barras-painel li > a { grid-template-columns: 1fr; gap: 4px; }
+  .barras-painel li.eixo { display: none; }
+  .barras-painel .rotulo, .barras-painel .valor { text-align: left; }
+}
+
+/* Slide 1: fluxo das etapas em cima (altura do conteúdo) e gargalos embaixo, ocupando o resto da altura */
+.slide-vivo.fluxo-e-gargalos { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+
+/* "Onde estão as competências": uma coluna por etapa, na ordem do processo (o número é o destaque) */
+.fluxo-etapas {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  padding: 14px 16px 16px;
+}
+
+.etapa-fluxo {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 14px 8px;
+  border-left: 1px solid var(--spi-borda);
+  border-radius: var(--spi-raio-m);
+  color: inherit;
+  text-decoration: none;
+
+  &:first-child { border-left: 0; }
+  &:hover { background: var(--spi-superficie-alt); }
+  &:focus-visible { outline: none; box-shadow: var(--spi-anel-foco); }
+
+  /* Seta "›" entre as colunas: indica que o processo anda da esquerda para a direita */
+  &:not(:last-child)::after {
+    content: '›';
+    position: absolute;
+    top: calc(38px * var(--painel-escala));
+    right: -5px;
+    z-index: 1;
+    background: var(--spi-superficie);
+    color: var(--spi-apagado);
+    line-height: 1;
+  }
+
+  .passo { color: var(--spi-apagado); font-size: calc(11px * var(--painel-escala)); }
+  .nome { overflow: hidden; color: var(--spi-apagado); font-size: calc(11px * var(--painel-escala)); font-weight: 700; letter-spacing: 0.06em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
+  .quantidade { color: var(--spi-titulo); font-size: calc(32px * var(--painel-escala)); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  .quantidade.zero { color: var(--spi-borda); }
+  .situacao { font-size: calc(12px * var(--painel-escala)); font-weight: 600; }
+  .situacao.no-prazo { color: var(--spi-info); }
+  .situacao.atrasada { color: var(--spi-perigo); }
+  .situacao.vazio { color: var(--spi-apagado); font-weight: 400; }
+  .valor { color: var(--spi-apagado); font-size: calc(12px * var(--painel-escala)); font-variant-numeric: tabular-nums; }
+}
+
+/* Barrinha de proporção dentro da etapa (cheia = todas as competências da etapa) */
+.proporcao {
+  display: flex;
+  height: calc(8px * var(--painel-escala));
+  overflow: hidden;
+  border-radius: var(--spi-raio-pilula);
+  background: var(--spi-superficie-alt);
+  outline: 1px solid var(--spi-borda);
+
+  .parte { height: 100%; min-width: 0; border-radius: 0; }
+  .parte.info { background: var(--spi-info); }
+  .parte.perigo { background: var(--spi-perigo); }
+}
+
+/* Gargalos em % do prazo: as 8 etapas dividem a altura do cartão (o eixo fica com a altura dele);
+   à direita do trilho cabem o "69%" e o "20,8d de 30d" */
+.barras-painel.gargalos {
+  --espaco-numero: 10.5rem;
+  grid-template-rows: repeat(8, minmax(0, 1fr)) auto;
+  align-content: stretch;
+  height: 100%;
+  padding-bottom: 10px;
+
+  li > a, li.eixo { grid-template-columns: 8.5rem 1fr; }
+  li > a { height: 100%; }
+  .trilho { min-height: calc(26px * var(--painel-escala)); }
+  .parte { height: min(60%, 26px); }
+  .referencia { top: 0; bottom: 0; }
+  .trilho em { margin-left: 8px; color: var(--spi-apagado); font-size: calc(12px * var(--painel-escala)); font-style: normal; white-space: nowrap; }
+}
+
+@media (max-width: 991px) {
+  .fluxo-etapas { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 14px; }
+  .etapa-fluxo:nth-child(5) { border-left: 0; }
+  .etapa-fluxo::after { display: none; }
+  .barras-painel.gargalos { grid-template-rows: none; height: auto; }
+}
+
+/* Tela cheia (TV): números do fluxo e barras dos gargalos maiores, para ler de longe */
+.painel-vivo.em-tela-cheia,
+.painel-vivo:fullscreen {
+  .etapa-fluxo .quantidade { font-size: calc(40px * var(--painel-escala)); }
+  .barras-painel.gargalos .parte { height: min(60%, 34px); }
+}

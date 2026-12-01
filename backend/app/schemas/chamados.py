@@ -545,9 +545,13 @@ class GravacaoSetorAtendimento(BaseModel):
     ve_todos: bool
 
 
+class DestinatarioRecorrente(BaseModel):
+    usuario_id: int | None = None
+    setor_id: int | None = None
+
+
 class GravacaoRecorrente(BaseModel):
     nome: str = Field(min_length=1, max_length=200)
-    servico_id: uuid.UUID
     titulo: str = Field(min_length=3, max_length=250)
     descricao: str = ""
     periodicidade_quantidade: int = Field(1, gt=0)
@@ -559,11 +563,11 @@ class GravacaoRecorrente(BaseModel):
     ativo: bool = True
     necessita_patrimonio: bool = Field(False, description="Quando False, chamados gerados por este recorrente ignoram a trava de validação de localização pelo Patrimônio.")
     solicitante_id: int | None = Field(None, description="Em nome de quem o chamado é aberto (padrão: quem cadastra).")
+    destinatarios: list[DestinatarioRecorrente] = Field(default_factory=list, description="Setores e/ou pessoas que receberão o chamado.")
 
 
 class RecorrenteLeitura(GravacaoRecorrente):
     id: uuid.UUID
-    servico_caminho: str
     solicitante_nome: str
     ultima_geracao_em: datetime | None
 

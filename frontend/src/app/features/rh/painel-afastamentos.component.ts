@@ -62,9 +62,9 @@ function dataBr(texto: string): string {
 }
 
 /**
- * Painel de afastamentos: uma faixa por período ("[F] Nome – Setor"), amarela quando aguarda aprovação e verde
- * quando aprovada; visão mensal (dias) ou anual (meses); filtros por pessoa, setor (com os filhos) e tipo.
- * A CGP vê todos; o autorizador vê os autorizados e a si mesmo.
+ * Painel de afastamentos: uma faixa por período ("[F] Nome – Setor"), cinza quando aguarda o líder imediato,
+ * amarela quando o líder autorizou (aguarda ciência da autoridade) e verde quando agendada definitivamente.
+ * A CGP vê todos; a autoridade vê os autorizados e a si mesma.
  */
 @Component({
   selector: 'app-painel-afastamentos',
@@ -187,56 +187,56 @@ export class PainelAfastamentosComponent implements OnInit {
     });
   }
 
-  /** Etapa 1: o superior imediato dá o ciente e de acordo (não aprova); o pedido segue para o aprovador. */
+  /** Etapa 1: o líder imediato autoriza (não agenda); o pedido segue para a autoridade dar ciência. */
   protected async darCiencia(a: Afastamento): Promise<void> {
     const ok = await this.dialogos.confirmar({
-      titulo: 'Ciente e de acordo?',
-      mensagem: `${ROTULOS_TIPO[a.tipo]} de ${a.nome} (${a.setor}), de ${dataBr(a.inicio)} a ${dataBr(a.fim)} (${a.dias} dias). Isso não aprova o pedido: ele segue para a aprovação.`,
-      rotuloConfirmar: 'Ciente e de acordo',
+      titulo: 'Autorizar pedido?',
+      mensagem: `${ROTULOS_TIPO[a.tipo]} de ${a.nome} (${a.setor}), de ${dataBr(a.inicio)} a ${dataBr(a.fim)} (${a.dias} dias). Isso não agenda definitivamente: o pedido segue para a ciência da autoridade.`,
+      rotuloConfirmar: 'Autorizar',
     });
     if (!ok) return;
-    this.dialogos.executar(this.api.darCiencia(a.id), 'Registrando…').subscribe({
+    this.dialogos.executar(this.api.darCiencia(a.id), 'Autorizando…').subscribe({
       next: () => this.carregar(),
-      error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível registrar o ciente e de acordo'),
+      error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível autorizar'),
     });
   }
 
-  /** Ciente a partir do detalhe do período: a própria janela já serve de confirmação. */
+  /** Autorizar a partir do detalhe: a própria janela já serve de confirmação. */
   protected darCienciaDoDetalhe(a: Afastamento): void {
-    this.dialogos.executar(this.api.darCiencia(a.id), 'Registrando…').subscribe({
+    this.dialogos.executar(this.api.darCiencia(a.id), 'Autorizando…').subscribe({
       next: () => {
         this.detalhe.set(null);
         this.carregar();
       },
-      error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível registrar o ciente e de acordo'),
+      error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível autorizar'),
     });
   }
 
-  /** Etapa 2: o autorizador aprova o pedido, após confirmação (o servidor recebe e-mail pelo backend). */
+  /** Etapa 2: a autoridade dá ciência do pedido (agenda definitivamente). */
   protected async aprovar(a: Afastamento): Promise<void> {
     const ok = await this.dialogos.confirmar({
-      titulo: 'Aprovar pedido?',
+      titulo: 'Dar ciência do pedido?',
       mensagem: `${ROTULOS_TIPO[a.tipo]} de ${a.nome} (${a.setor}), de ${dataBr(a.inicio)} a ${dataBr(a.fim)} (${a.dias} dias).`,
-      rotuloConfirmar: 'Aprovar',
+      rotuloConfirmar: 'Dar ciência',
     });
     if (!ok) return;
-    this.dialogos.executar(this.api.aprovar(a.id), 'Aprovando…').subscribe({
+    this.dialogos.executar(this.api.aprovar(a.id), 'Registrando ciência…').subscribe({
       next: () => this.carregar(),
-      error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível aprovar'),
+      error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível registrar ciência'),
     });
   }
 
   // Detalhe do período clicado no gráfico
   protected readonly detalhe = signal<Afastamento | null>(null);
 
-  /** Aprovar a partir do detalhe: a própria janela já é a confirmação. */
+  /** Dar ciência a partir do detalhe: a própria janela já é a confirmação. */
   protected aprovarDoDetalhe(a: Afastamento): void {
-    this.dialogos.executar(this.api.aprovar(a.id), 'Aprovando…').subscribe({
+    this.dialogos.executar(this.api.aprovar(a.id), 'Registrando ciência…').subscribe({
       next: () => {
         this.detalhe.set(null);
         this.carregar();
       },
-      error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível aprovar'),
+      error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível registrar ciência'),
     });
   }
 

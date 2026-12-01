@@ -1,5 +1,5 @@
 // Criado por José Eduardo Santana Martins
-// Este arquivo serve para a visão "O que aconteceu" da equipe (só liderança): por dia, em cada tarefa, o que foi feito.
+// Este arquivo serve para a visão "O que aconteceu" da equipe (membros e liderança): por dia, em cada tarefa, o que foi feito.
 
 import { DatePipe } from '@angular/common';
 import { Component, computed, inject, input, OnInit, signal } from '@angular/core';
@@ -21,6 +21,7 @@ const PERIODOS = [
 const GRUPOS = [
   { valor: 'entregas', rotulo: 'Entregas e validações' },
   { valor: 'comentarios', rotulo: 'Comentários' },
+  { valor: 'rdm', rotulo: 'RDMs' },
   { valor: 'situacao', rotulo: 'Situação' },
   { valor: 'prazos', rotulo: 'Prazos' },
   { valor: 'atribuicoes', rotulo: 'Atribuições' },
@@ -28,7 +29,7 @@ const GRUPOS = [
 
 /**
  * "O que aconteceu": seções Hoje, Ontem e dias anteriores; em cada dia, um cartão por tarefa (inclui subtarefas) com as linhas do que houve, por hora.
- * Só a liderança da equipe abre (a API responde 403 para os demais, e o botão nem aparece para eles). Os filtros trocam o período, a pessoa e o tipo.
+ * Membros e liderança da equipe veem o feed. Os filtros trocam o período, a pessoa e o tipo.
  */
 @Component({
   selector: 'app-atividade-equipe',
@@ -192,6 +193,14 @@ export class AtividadeEquipeComponent implements OnInit {
       case 'devolvida': return 'devolveu a entrega';
       case 'reaberta': return 'reabriu a tarefa';
       case 'status': return d['de'] && d['para'] ? `mudou a situação de ${status(d['de'])} para ${status(d['para'])}` : i.titulo.toLowerCase();
+      case 'rdm': {
+        const acao = d['acao'];
+        const num = d['numero'] ? ` (${String(d['numero'])})` : '';
+        if (acao === 'enviada') return `enviou a RDM${num} para aprovação`;
+        if (acao === 'aprovada') return `aprovou a RDM${num}`;
+        if (acao === 'reprovada') return `reprovou a RDM${num}`;
+        return i.titulo.toLowerCase();
+      }
       case 'prazo': return d['de'] && d['para'] ? `mudou o prazo de ${data(d['de'])} para ${data(d['para'])}` : 'mudou o prazo';
       case 'transferida': return d['de'] && d['para'] ? `transferiu de ${String(d['de'])} para ${String(d['para'])}` : 'transferiu a tarefa';
       case 'criada': return 'criou a tarefa';

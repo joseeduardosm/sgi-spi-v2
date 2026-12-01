@@ -146,7 +146,7 @@ if (( WIZARD )); then
   PG_PSQL="$(command -v psql 2>/dev/null || echo /usr/bin/psql)"
   cat > /etc/sudoers.d/sgi-setup-wizard <<SUDOERS
 # Permissões temporárias para o wizard de instalação. Removidas ao concluir a instalação.
-$USUARIO ALL=(root) NOPASSWD: $SYSTEMCTL *, $APTGET *, /usr/bin/openssl *, /usr/bin/pg_ctlcluster *, /usr/bin/createdb *, /usr/bin/createuser *
+$USUARIO ALL=(root) NOPASSWD: $SYSTEMCTL *, $APTGET *, /usr/bin/openssl *, /usr/bin/pg_ctlcluster *, /usr/bin/createdb *, /usr/bin/createuser *, /bin/bash *, /usr/bin/bash *
 $USUARIO ALL=(postgres) NOPASSWD: $PG_PSQL *
 SUDOERS
   chmod 440 /etc/sudoers.d/sgi-setup-wizard

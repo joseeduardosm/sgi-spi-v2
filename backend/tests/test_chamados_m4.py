@@ -50,7 +50,7 @@ def test_painel_com_login_mostra_o_setor_responsavel_e_a_configuracao(cliente, a
 
 def test_painel_esconde_titulo_sigiloso(cliente, admin):
     c = _preparar(cliente, admin)
-    cliente.put(f"{CHAMADOS_BASE}/parametros/categorias/{c['ids']['categoria']}", json={"nome": "Impressoras", "pai_id": c["ids"]["raiz"], "sigilosa": True}, headers=admin)
+    cliente.put(f"{CHAMADOS_BASE}/parametros/servicos/{c['ids']['categoria']}", json={"nome": "Impressoras", "pai_id": c["ids"]["raiz"], "sigilosa": True}, headers=admin)
     _abrir(cliente, c["cab"]["solicitante"], c["ids"]["categoria"], titulo="Assunto delicado")
     assert cliente.get(f"{BASE}/painel", headers=c["cab"]["tecnico"]).json()["itens"][0]["titulo"] != "Assunto delicado"
 
@@ -66,8 +66,8 @@ def test_painel_do_setor_inclui_os_de_baixo_e_nada_de_fora(cliente, admin):
         redes_id = redes.id
         sessao.add(MembroSetor(setor_id=redes_id, usuario_id=so_redes))
         sessao.commit()
-    cliente.post(f"{BASE}/parametros/categorias", json={"nome": "Rede", "pai_id": c["ids"]["raiz"], "setor_id": redes_id}, headers=admin)
-    categoria_rede = next(x["id"] for x in cliente.get(f"{BASE}/parametros/categorias", headers=admin).json() if x["nome"] == "Rede")
+    cliente.post(f"{BASE}/parametros/servicos", json={"nome": "Rede", "pai_id": c["ids"]["raiz"], "setor_id": redes_id}, headers=admin)
+    categoria_rede = next(x["id"] for x in cliente.get(f"{BASE}/parametros/servicos", headers=admin).json() if x["nome"] == "Rede")
     _abrir(cliente, c["cab"]["solicitante"], c["ids"]["categoria"], titulo="Da TI")
     _abrir(cliente, c["cab"]["solicitante"], categoria_rede, titulo="Da Rede")
     tecnico = cliente.get(f"{BASE}/painel", headers=c["cab"]["tecnico"])
@@ -261,7 +261,7 @@ def test_nomeacao_abre_um_chamado_por_servico_depois_da_virada(cliente, ambiente
     detalhe = cliente.get(f"{BASE}/{links[0]['numero']}", headers=c["cab"]["tecnico"]).json()
     assert detalhe["titulo"] == "Criar usuário de rede: Joana Pereira Lima" and "joana.lima" in detalhe["descricao"] and "52998224725" not in detalhe["descricao"]
     # Fila, prioridade e prazo vêm do serviço; o assunto é o fixo da Nomeação (fora de uso para quem abre)
-    assert detalhe["setor_nome"] == "Suporte TI" and detalhe["prioridade"] == "normal" and detalhe["categoria_caminho"] == "Nomeação (RH)"
+    assert detalhe["setor_nome"] == "Suporte TI" and detalhe["prioridade"] == "normal" and detalhe["servico_caminho"] == "Nomeação (RH)"
     assert detalhe["solucao"]["vence_em"] is not None
     assert "Nomeação (RH)" not in {x["caminho"] for x in cliente.get(f"{BASE}/catalogo", headers=c["cab"]["solicitante"]).json()}
     privada = next(i for i in detalhe["linha_do_tempo"] if i["privado"])

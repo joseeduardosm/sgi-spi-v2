@@ -38,10 +38,15 @@
             <td class="num">{{ i.valor_unitario | moedaUnitaria }}</td>
             <td class="num">{{ i.saldo | quantidade }}</td>
             <td class="num" [class.texto-erro]="i.glosas !== '0.0000'">@if (i.glosas !== '0.0000') { − {{ i.glosas | quantidade }} } @else { <span class="zero-suave">—</span> }</td>
-            <td class="num"><strong>{{ i.saldo_liquido | quantidade }}</strong></td>
+            <td class="num">
+              <strong>{{ i.saldo_liquido | quantidade }}</strong>
+              @if (+i.saldo_acumulado_anterior > 0) {
+                <small class="acumulado-anterior" title="Saldo não medido em meses anteriores desta vigência que pode ser usado agora">+ {{ i.saldo_acumulado_anterior | quantidade }} acum.</small>
+              }
+            </td>
             <td class="num" style="width: 140px">
               @if (editavel() && medivel()) {
-                <input class="campo-tabela" inputmode="decimal" [class.invalido]="acimaDoSaldo(i.id, i.saldo_liquido)" [attr.aria-label]="'Medição de ' + i.descricao"
+                <input class="campo-tabela" inputmode="decimal" [class.invalido]="acimaDoSaldo(i.id, i.saldo_liquido)" [class.usa-acumulado]="usandoAcumulado(i.id)" [attr.aria-label]="'Medição de ' + i.descricao"
                        [attr.aria-invalid]="acimaDoSaldo(i.id, i.saldo_liquido)" [(ngModel)]="medidas[i.id]" (ngModelChange)="alterado.set(true)" />
               } @else { {{ i.quantidade_medida | quantidade }} }
             </td>
@@ -86,7 +91,25 @@
     </table>
   </div>
   @if (excedentes().length) {
-    <p class="aviso-bloco erro" style="margin: 12px 22px 0">Medição acima do saldo líquido em: {{ excedentes().join(', ') }}. Nenhum item pode ser medido acima do saldo líquido (saldo − glosas).</p>
+    <p class="aviso-bloco erro" style="margin: 12px 22px 0">Medição acima do teto em: {{ excedentes().join(', ') }}. Nenhum item pode ser medido acima do saldo líquido + saldo acumulado de meses anteriores.</p>
+  }
+  @if (editavel() && temItemComAcumulado()) {
+    <div class="corpo" style="margin-top: 0">
+      <p class="aviso-bloco informativo">Um ou mais itens estão sendo medidos acima do saldo mensal, usando saldo acumulado de meses anteriores não medidos. É necessário justificar.</p>
+      <div class="grade-formulario">
+        <div>
+          <label for="justificativa-excedente">Justificativa para usar o saldo acumulado *</label>
+          <textarea id="justificativa-excedente" rows="3" maxlength="2000" [ngModel]="justificativa_excedente()" (ngModelChange)="justificativa_excedente.set($event); alterado.set(true)" placeholder="Descreva o motivo pelo qual a medição deste mês está acima da previsão mensal, utilizando saldo de meses anteriores."></textarea>
+        </div>
+      </div>
+    </div>
+  }
+  @if (!editavel() && d.excedente_justificativa) {
+    <div class="corpo" style="margin-top: 0">
+      <p class="secao-formulario" style="margin-top: 0">Justificativa — uso de saldo acumulado</p>
+      <p>{{ d.excedente_justificativa }}</p>
+      <p class="dica-formulario">Registrado por {{ d.excedente_por_nome }}</p>
+    </div>
   }
   @if (d.glosas_periodo.length) {
     <details class="glosas-periodo">

@@ -46,6 +46,8 @@ export class BuscaBemComponent {
   readonly placeholder = input('Pesquise por chapa, série, descrição, marca, modelo, local…');
   /** Restringe a busca a uma situação (ex.: só os inservíveis na baixa). */
   readonly situacao = input<string>('');
+  /** true = só bens com categoria que permite_ter_perifericos (para escolher o host ao conectar um periférico). */
+  readonly soHosts = input(false);
   readonly escolhido = output<Bem>();
   /** Enter com texto e sem sugestão destacada. */
   readonly enviar = output<string>();
@@ -62,7 +64,7 @@ export class BuscaBemComponent {
       switchMap((q) => {
         if (q.trim().length < 2) return of(null);
         this.buscando.set(true);
-        return this.api.bens({ q: q.trim(), tamanho: 8, ordenar_por: 'chapa', direcao: 'asc', ...(this.situacao() ? { situacao: this.situacao() as never } : {}) })
+        return this.api.bens({ q: q.trim(), tamanho: 8, ordenar_por: 'chapa', direcao: 'asc', ...(this.situacao() ? { situacao: this.situacao() as never } : {}), ...(this.soHosts() ? { so_hosts: true } : {}) })
           .pipe(catchError(() => of(null)));
       }),
       takeUntilDestroyed(inject(DestroyRef)),

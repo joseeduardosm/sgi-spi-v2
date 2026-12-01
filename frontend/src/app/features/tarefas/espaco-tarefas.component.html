@@ -41,8 +41,9 @@
     @if (escopo().tipo !== 'subtarefas') {
       <button type="button" [class.ativo]="visao() === 'calendario'" [attr.aria-pressed]="visao() === 'calendario'" (click)="trocarVisao('calendario')">▤ Calendário</button>
     }
-    @if (escopo().tipo === 'equipe' && lider()) {
-      <button type="button" [class.ativo]="visao() === 'pessoas'" [attr.aria-pressed]="visao() === 'pessoas'" (click)="trocarVisao('pessoas')">◔ Pessoas</button>
+    @if (escopo().tipo === 'equipe') {
+      <!-- Pessoas: só liderança; Atividade: membros e liderança -->
+      @if (lider()) { <button type="button" [class.ativo]="visao() === 'pessoas'" [attr.aria-pressed]="visao() === 'pessoas'" (click)="trocarVisao('pessoas')">◔ Pessoas</button> }
       <button type="button" [class.ativo]="visao() === 'atividade'" [attr.aria-pressed]="visao() === 'atividade'" (click)="trocarVisao('atividade')" title="O que aconteceu hoje, ontem e nos dias anteriores, tarefa por tarefa">◷ Atividade</button>
     }
     <!-- Desempenho: da equipe (liderança) e individual (em Minhas tarefas e na tela de uma pessoa), com as tarefas pessoais -->

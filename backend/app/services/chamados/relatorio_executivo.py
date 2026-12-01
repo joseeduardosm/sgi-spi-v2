@@ -128,11 +128,12 @@ def _grafico_semanas(semanas: list[dict], largura_mm: float) -> Drawing:
     bc.categoryAxis.labels.fillColor = _TEXTO_GRAFICO
     bc.categoryAxis.labels.angle = 30 if n > 6 else 0
     bc.categoryAxis.labels.boxAnchor = "ne" if n > 6 else "n"
-    # Rótulos: "12/01 – 18/01" resumido
+    # Rótulos: "12/01" resumido (inicio pode ser date ou str ISO)
     rotulos = []
     for s in semanas:
-        inicio_parts = s["inicio"].split("-")
-        rotulos.append(f"{inicio_parts[2]}/{inicio_parts[1]}")
+        inicio = s["inicio"].isoformat() if hasattr(s["inicio"], "isoformat") else str(s["inicio"])
+        partes = inicio.split("-")
+        rotulos.append(f"{partes[2]}/{partes[1]}")
     bc.categoryAxis.categoryNames = rotulos
     d.add(bc)
     # Legenda

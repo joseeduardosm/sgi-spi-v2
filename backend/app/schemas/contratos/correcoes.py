@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 class ItemCorrecao(BaseModel):
     """Valores novos de um item (só os campos enviados mudam)."""
     id: uuid.UUID
+    tipo: str | None = Field(None, pattern="^(continuo|sob_demanda)$", description="Muda o tipo do item. Requer quantidade_mensal (contínuo) ou quantidade_total (sob demanda) se esses campos ficarem zerados.")
     valor_unitario: Decimal | None = Field(None, ge=0, max_digits=22, decimal_places=4, description="Preço unitário, até 4 casas.")
     quantidade_mensal: Decimal | None = Field(None, ge=0, max_digits=22, decimal_places=4)
     quantidade_total: Decimal | None = Field(None, ge=0, max_digits=22, decimal_places=4, description="Só sob demanda (teto da vigência).")
@@ -21,7 +22,7 @@ class ItemCorrecao(BaseModel):
     codigo_natureza_despesa: str | None = Field(None, max_length=80)
     codigo_siafisico: str | None = Field(None, max_length=80)
     codigo_catmat_catser: str | None = Field(None, max_length=80)
-    calcula_pro_rata: bool | None = Field(None, description="Corrige a regra de pró-rata (proporcional ou sempre integral). Exige confirmação por outra pessoa.")
+    calcula_pro_rata: bool | None = Field(None, description="Corrige a regra de pró-rata (proporcional ou sempre integral). Requer aprovação da equipe.")
 
 
 class GravacaoCorrecao(BaseModel):

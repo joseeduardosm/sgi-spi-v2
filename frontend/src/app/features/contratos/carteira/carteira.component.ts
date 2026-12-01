@@ -5,7 +5,7 @@ import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { UpperCasePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { debounceTime, Subject } from 'rxjs';
 
 import { PaginacaoComponent } from '../../../shared/componentes/paginacao/paginacao.component';
@@ -68,6 +68,7 @@ export class CarteiraComponent implements OnInit {
   protected readonly ordenarPor = signal<ColunaCarteira>('numero');
   protected readonly direcao = signal<'asc' | 'desc'>('desc');
   private readonly pesquisa$ = new Subject<void>();
+  private readonly rotaAtual = inject(ActivatedRoute);
 
   constructor() {
     // Pesquisa 300 ms depois da última tecla, sempre a partir da página 1
@@ -75,6 +76,8 @@ export class CarteiraComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    // Vindo do painel (indicador "OB para conferir"), a carteira já abre com o filtro ligado
+    if (this.rotaAtual.snapshot.queryParamMap.get('ob_para_conferir')) this.obParaConferir.set(true);
     this.carregar(1);
   }
 
@@ -92,10 +95,18 @@ export class CarteiraComponent implements OnInit {
     this.carregar(1);
   }
 
+  /** Filtro "OB para conferir": só os contratos com OB do SIGEO esperando a conferência da equipe (não fica lembrado). */
+  protected readonly obParaConferir = signal(false);
+
+  protected alternarObParaConferir(valor: boolean): void {
+    this.obParaConferir.set(valor);
+    this.carregar(1);
+  }
+
   /** Busca uma página da carteira na API. */
   protected carregar(pagina: number): void {
     this.carregando.set(true);
-    this.api.listar(this.busca.trim(), pagina, this.tamanhoPagina, this.meus(), this.ordenarPor(), this.direcao()).subscribe({
+    this.api.listar(this.busca.trim(), pagina, this.tamanhoPagina, this.meus(), this.ordenarPor(), this.direcao(), this.obParaConferir()).subscribe({
       next: (resposta) => {
         this.itens.set(resposta.itens);
         this.guardarContexto();
@@ -113,7 +124,7 @@ export class CarteiraComponent implements OnInit {
   /** Guarda a busca, o filtro "Meus contratos" e a ordenação desta lista: o detalhe do contrato usa para navegar ‹ › entre os contratos dela. */
   private guardarContexto(): void {
     try {
-      sessionStorage.setItem(CHAVE_CONTEXTO_CARTEIRA, JSON.stringify({ busca: this.busca.trim(), meus: this.meus(), ordenarPor: this.ordenarPor(), direcao: this.direcao() }));
+      sessionStorage.setItem(CHAVE_CONTEXTO_CARTEIRA, JSON.stringify({ busca: this.busca.trim(), meus: this.meus(), obParaConferir: this.obParaConferir(), ordenarPor: this.ordenarPor(), direcao: this.direcao() }));
     } catch {
       // sem armazenamento: o anterior/próximo usa a ordem padrão
     }
@@ -182,7 +193,7 @@ export class CarteiraComponent implements OnInit {
   /** Gera e baixa o relatório da carteira como está na tela (busca, "Meus contratos" e ordenação). */
   protected exportar(formato: 'pdf' | 'xlsx'): void {
     this.dialogos
-      .executar(this.api.exportarCarteira(formato, this.busca.trim(), this.meus(), this.ordenarPor(), this.direcao()), 'Gerando o relatório da carteira…')
+      .executar(this.api.exportarCarteira(formato, this.busca.trim(), this.meus(), this.ordenarPor(), this.direcao(), this.obParaConferir()), 'Gerando o relatório da carteira…')
       .subscribe({ error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível gerar o relatório') });
   }
 }

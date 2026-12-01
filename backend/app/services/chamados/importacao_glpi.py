@@ -41,7 +41,7 @@ from sqlalchemy.orm import Session
 from app.core.banco import FUSO_SAO_PAULO
 from app.models.chamados import (
     STATUS_EM_APROVACAO, STATUS_EM_ATENDIMENTO, STATUS_NOVO, STATUS_PENDENTE, STATUS_SOLUCIONADO, AcompanhamentoChamado, AnexoChamado, AtorChamado,
-    CategoriaChamados, CategoriaItilChamados, Chamado, SatisfacaoChamado, SolucaoChamado, TarefaChamado, ValidacaoChamado,
+    ServicoChamados, CategoriaItilChamados, Chamado, SatisfacaoChamado, SolucaoChamado, TarefaChamado, ValidacaoChamado,
 )
 from app.models.setor import Setor
 from app.models.usuario import Usuario
@@ -403,11 +403,11 @@ def _categorias_itil(sessao: Session, dados: dict[str, list[dict]], rel: Relator
 ASSUNTO_IMPORTADOS = "Importados do GLPI"
 
 
-def _assunto_importados(sessao: Session, setor_padrao: int) -> CategoriaChamados:
+def _assunto_importados(sessao: Session, setor_padrao: int) -> ServicoChamados:
     """Assunto único dos chamados do GLPI (inativo: só guarda o histórico). A classificação deles fica na categoria ITIL."""
-    c = sessao.scalar(select(CategoriaChamados).where(CategoriaChamados.pai_id.is_(None), func.lower(CategoriaChamados.nome) == ASSUNTO_IMPORTADOS.lower()))
+    c = sessao.scalar(select(ServicoChamados).where(ServicoChamados.pai_id.is_(None), func.lower(ServicoChamados.nome) == ASSUNTO_IMPORTADOS.lower()))
     if c is None:
-        c = CategoriaChamados(id=uuid.uuid4(), nome=ASSUNTO_IMPORTADOS, caminho=ASSUNTO_IMPORTADOS, nivel=1, setor_id=setor_padrao, ativa=False, visivel_solicitante=False)
+        c = ServicoChamados(id=uuid.uuid4(), nome=ASSUNTO_IMPORTADOS, caminho=ASSUNTO_IMPORTADOS, nivel=1, setor_id=setor_padrao, ativa=False, visivel_solicitante=False)
         sessao.add(c)
         sessao.flush()
     return c
@@ -548,7 +548,7 @@ def carregar(sessao: Session, dados: dict[str, list[dict]], de_para: "Path | _Ma
             importado=status == STATUS_SOLUCIONADO, tipo="requisicao" if t.get("type") == 2 else "incidente",
             titulo=(str(t.get("name") or "").strip() or f"Chamado {t['id']} do GLPI")[:250], descricao=_texto(t.get("content")),
             status_base=status, prioridade=PRIORIDADE.get(t.get("priority") or 3, "normal"), prioridade_origem="importado",
-            categoria_id=assunto.id, categoria_itil_id=itil[categoria_glpi].id if categoria_glpi in itil else None,
+            servico_id=assunto.id, categoria_itil_id=itil[categoria_glpi].id if categoria_glpi in itil else None,
             setor_id=setor_id, setor_nome=nomes_setor.get(setor_id, ""), responsavel_id=atribuidos[0] if atribuidos else None,
             solicitante_id=solicitante, setor_solicitante_id=grupos_req[0] if grupos_req else None, solicitante_externo=externo[:254] if externo else None,
             aberto_em=aberto, prazo_tto=_data(t.get("time_to_own")), prazo_ttr=_data(t.get("time_to_resolve")),

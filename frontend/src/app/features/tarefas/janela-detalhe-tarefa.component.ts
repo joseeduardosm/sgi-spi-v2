@@ -4,7 +4,7 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, computed, effect, ElementRef, inject, input, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 
 import { EditorRicoComponent } from '../contratacoes/editor-rico.component';
 import { DescricaoTarefaPipe, descricaoEhHtml, descricaoParaEditor } from './descricao-tarefa.pipe';
@@ -76,6 +76,7 @@ export class JanelaDetalheTarefaComponent {
   protected readonly api = inject(TarefasApiService);
   private readonly dialogos = inject(DialogosService);
   private readonly autenticacao = inject(AutenticacaoService);
+  private readonly roteador = inject(Router);
 
   protected readonly FILTROS = FILTROS;
   protected readonly CLIPE = CLIPE;
@@ -215,6 +216,26 @@ export class JanelaDetalheTarefaComponent {
   }
 
   // --- Pipeline -------------------------------------------------------------------------------------
+
+  /** Abre o formulário da RDM. A tarefa permanece em A Fazer; a transição para Em Aprovação
+   *  acontece no backend ao enviar a RDM (servico_rdm.enviar). */
+  protected solicitarAprovacao(): void {
+    const t = this.tarefa();
+    if (!t) return;
+    if (!this.pagina()) this.fechar.emit();
+    void this.roteador.navigate(['/tarefas', t.numero, 'rdm']);
+  }
+
+  /** Navega para a página da RDM sem conflito com fechar(): em modo página, só navega; em modal, fecha primeiro. */
+  protected irParaRdm(): void {
+    const numero = this.tarefa()?.numero;
+    if (!numero) return;
+    if (this.pagina()) {
+      return;
+    }
+    this.fechar.emit();
+    void this.roteador.navigate(['/tarefas', numero, 'rdm']);
+  }
 
   protected executar(acao: AcaoPipeline): void {
     // Entregar, devolver e reabrir abrem a janela (comentário ou motivo); as demais vão direto

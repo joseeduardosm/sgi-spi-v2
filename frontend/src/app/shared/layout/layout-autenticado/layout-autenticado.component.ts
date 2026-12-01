@@ -90,6 +90,22 @@ export class LayoutAutenticadoComponent {
     { initialValue: '' },
   );
 
+  /** Rota ativa solicita o modo Application Shell (sem padding, sem scroll de página). */
+  protected readonly shellMode = toSignal(
+    this.roteador.events.pipe(
+      filter((e) => e instanceof NavigationEnd),
+      startWith(null),
+      map(() => this.shellModeAtual()),
+    ),
+    { initialValue: false },
+  );
+
+  private shellModeAtual(): boolean {
+    let rota = this.roteador.routerState.snapshot.root;
+    while (rota.firstChild) rota = rota.firstChild;
+    return !!rota.data?.['shellMode'];
+  }
+
   /** URL atual (com query string): é a que a estrela do topo fixa ou solta. */
   protected readonly urlAtual = signal(this.roteador.url);
 

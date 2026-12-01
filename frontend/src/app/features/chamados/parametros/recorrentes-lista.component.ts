@@ -35,7 +35,7 @@ import { dataHora, Recorrente } from '../chamados.models';
                     <td>
                       <strong>{{ r.nome }}</strong>
                       @if (!r.ativo) { <span class="selo-status" data-chamado="neutro">Inativo</span> }
-                      <br /><small>{{ r.servico_caminho }} · em nome de {{ r.solicitante_nome }}</small>
+                      <br /><small>{{ rotuloDest(r) }} · em nome de {{ r.solicitante_nome }}</small>
                     </td>
                     <td>A cada {{ r.periodicidade_quantidade }} {{ rotuloPeriodo(r) }}{{ r.so_dias_uteis ? ' (dias úteis)' : '' }}</td>
                     <td>{{ dataHora(r.proxima_em) }}</td>
@@ -79,6 +79,16 @@ export class RecorrentesListaComponent implements OnInit {
 
   protected rotuloPeriodo(r: Recorrente): string {
     return { dia: 'dia(s)', semana: 'semana(s)', mes: 'mês(es)' }[r.periodicidade_unidade];
+  }
+
+  protected rotuloDest(r: Recorrente): string {
+    if (!r.destinatarios?.length) return 'Sem destinatário';
+    const setores = r.destinatarios.filter((d) => d.setor_id !== null).length;
+    const pessoas = r.destinatarios.filter((d) => d.usuario_id !== null).length;
+    const partes: string[] = [];
+    if (setores) partes.push(`${setores} setor${setores > 1 ? 'es' : ''}`);
+    if (pessoas) partes.push(`${pessoas} pessoa${pessoas > 1 ? 's' : ''}`);
+    return partes.join(', ');
   }
 
   protected async excluir(r: Recorrente): Promise<void> {

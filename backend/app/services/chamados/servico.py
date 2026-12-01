@@ -629,7 +629,7 @@ def solucionar(sessao: Session, usuario: Usuario, p: Papeis, numero: int, texto:
     # Recorrentes com necessita_patrimonio=False ficam isentos de ambas as travas de patrimônio
     recorrente = sessao.get(RecorrenteChamados, chamado.recorrente_id) if chamado.recorrente_id else None
     _exige_patrimonio = recorrente is None or recorrente.necessita_patrimonio
-    if _exige_patrimonio and chamado.servico.exige_patrimonio and chamado.bem_id is None:
+    if _exige_patrimonio and chamado.servico is not None and chamado.servico.exige_patrimonio and chamado.bem_id is None:
         raise ErroChamado("Vincule um bem patrimonial ao chamado antes de resolver.", 409, "bem_exigido")
     if chamado.aguarda_patrimonio_em is not None and _exige_patrimonio:
         raise ErroChamado("Aguardando validação de localização pelo setor de Patrimônio.", 409, "aguarda_patrimonio")
@@ -653,7 +653,7 @@ def solucionar(sessao: Session, usuario: Usuario, p: Papeis, numero: int, texto:
     qualidade.pedir(sessao, chamado, agora)
     _guardar_anexos(sessao, chamado, imagens + arquivos, usuario, "solucao", solucao.id, False)
     auditar(sessao, usuario.login, "chamados.solucionar", f"#{chamado.numero}", autor_id=usuario.id, alvo_tipo="chamado", alvo_id=chamado.id)
-    sigilosa = parametros.efetiva(chamado.servico).sigilosa
+    sigilosa = chamado.servico is not None and parametros.efetiva(chamado.servico).sigilosa
     corpo = (f"{_nome(usuario)} resolveu o chamado {_titulo_aviso(chamado, sigilosa)}: {texto_da_descricao(html)[:300]}"
              " Dê uma nota ao atendimento na página do chamado.")
     if chamado.solicitante_id:

@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from app.core.banco import FUSO_SAO_PAULO, agora_utc
 from app.models.acl import NivelAcl
 from app.models.chamados import (
-    STATUS_ABERTOS, STATUS_PENDENTE, STATUS_SOLUCIONADO, AcompanhamentoChamado, Chamado, ExecucaoChamados, RecorrenteChamados,
+    STATUS_ABERTOS, STATUS_NOVO, STATUS_PENDENTE, STATUS_SOLUCIONADO, AcompanhamentoChamado, Chamado, ExecucaoChamados, RecorrenteChamados,
 )
 from app.models.notificacao import EntregaNotificacao
 from app.models.setor import Setor
@@ -122,20 +122,39 @@ def _gerar_um(sessao: Session, item: RecorrenteChamados, ocorrencia: datetime) -
     if solicitante is None or not solicitante.ativo:
         log.warning("Recorrente %s sem solicitante ativo: chamado não gerado", item.nome)
         return False
+    # Precisamos de pelo menos um destinatário com setor (para o setor_id do chamado)
+    setor_dest = next((d for d in item.destinatarios if d.setor_id is not None), None)
+    if setor_dest is None:
+        log.warning("Recorrente %s sem setor destinatário: chamado não gerado", item.nome)
+        return False
+    setor = sessao.get(Setor, setor_dest.setor_id)
+    if setor is None or not setor.ativo:
+        log.warning("Recorrente %s com setor destinatário inativo: chamado não gerado", item.nome)
+        return False
     ponto = sessao.begin_nested()
     try:
-        chamado = abrir(sessao, solicitante, Papeis(True, True, True), DadosAbertura(
-            titulo=item.titulo, descricao=item.descricao or item.titulo, categoria_id=item.categoria_id, tipo="requisicao"
-            if not item.categoria.permite_incidente else "incidente"))
+        # Chamados cíclicos não têm serviço ITIL; SLA fica sem prazo
+        agora = agora_utc()
+        chamado = Chamado(
+            numero=parametros.reservar_numero(sessao), tipo="requisicao", titulo=item.titulo,
+            descricao=item.descricao or item.titulo, status_base=STATUS_NOVO,
+            prioridade="normal", prioridade_origem="categoria",
+            servico_id=None, setor_id=setor.id, setor_nome=setor.nome,
+            solicitante_id=solicitante.id, aberto_por_id=solicitante.id,
+            aberto_em=agora,
+        )
         chamado.recorrente_id, chamado.gerado_para = item.id, ocorrencia
+        sessao.add(chamado)
         sessao.flush()
         ponto.commit()
         return True
     except (IntegrityError, ErroChamado) as erro:
-        # Já gerado (outra rodada chegou antes) ou a categoria deixou de valer: não gera de novo nesta ocorrência
+        # Já gerado (outra rodada chegou antes): não gera de novo nesta ocorrência
         ponto.rollback()
         log.warning("Recorrente %s: ocorrência %s não gerada (%s)", item.nome, ocorrencia, erro)
         return False
+
+
 
 
 # ---------------------------------------------------------------------------------------------

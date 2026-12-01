@@ -401,6 +401,37 @@
 .wiki-status-rascunho     { background: #e5e7eb; color: #374151; }
 .wiki-status-desatualizado { background: #fee2e2; color: #991b1b; }
 
+// ── Cabeçalho da página de livro (pagina-cabecalho não tem CSS global) ───────
+
+.pagina-cabecalho {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.75rem;
+}
+
+.pagina-titulo {
+  margin: .25rem 0 .4rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--spi-titulo);
+  line-height: 1.25;
+}
+
+.pagina-descricao {
+  margin: 0 0 .3rem;
+  color: var(--spi-apagado);
+  font-size: .9rem;
+}
+
+.pagina-cabecalho-acoes {
+  display: flex;
+  gap: .5rem;
+  flex-shrink: 0;
+  padding-top: .25rem;
+}
+
 // ── Lista de artigos no livro ─────────────────────────────────────────────────
 
 .wiki-artigos-lista {

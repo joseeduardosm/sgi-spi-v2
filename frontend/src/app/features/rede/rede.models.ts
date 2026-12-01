@@ -162,6 +162,41 @@ export interface NoTopologia {
   porta_acima: string; porta_no_pai: string; cabos_com_pai: number; tambem_ligado: string[]; filhos: NoTopologia[];
 }
 export interface TopologiaRede { raizes: NoTopologia[]; sem_ligacao: NoTopologia[] }
+/**
+ * "Focar em" da Topologia (versões 01 e 02): recorta a árvore para o ramo de um equipamento, **sem mudar a orientação** (decisão do usuário:
+ * a subida para o core é sempre respeitada). Fica o caminho do topo (core) até o equipamento, só com o filho que leva a ele em cada nível,
+ * e embaixo dele tudo o que já estava. Devolve também os ids desse caminho (para abrir os níveis até ele). `null` se ele não está na árvore.
+ */
+export function focarArvore(raizes: NoTopologia[], focoId: string): { raizes: NoTopologia[]; caminho: string[] } | null {
+  // Busca em profundidade guardando o caminho até o equipamento escolhido
+  const buscar = (n: NoTopologia, trilha: NoTopologia[]): NoTopologia[] | null => {
+    const atual = [...trilha, n];
+    if (n.id === focoId) return atual;
+    for (const f of n.filhos) {
+      const achou = buscar(f, atual);
+      if (achou) return achou;
+    }
+    return null;
+  };
+  for (const raiz of raizes) {
+    const trilha = buscar(raiz, []);
+    if (!trilha) continue;
+    // De baixo para cima: o equipamento em foco fica inteiro; cada um acima dele fica só com o filho do caminho
+    let recortado = trilha[trilha.length - 1];
+    for (let i = trilha.length - 2; i >= 0; i--) recortado = { ...trilha[i], filhos: [recortado] };
+    return { raizes: [recortado], caminho: trilha.map((n) => n.id) };
+  }
+  return null;
+}
+
+/** Topologia v2: a face de um equipamento da árvore (modelo, posição de cada porta e as portas completas, como na face do equipamento). */
+export interface FaceTopologia { equipamento_id: string; modelo: ModeloFace | null; posicoes: Record<string, [number, number]>; portas: Porta[] }
+/** Topologia v2: um cabo entre portas de dois equipamentos (lado `fundo`/`frente` quando a ponta é de patch panel). */
+export interface CaboTopologia {
+  id: string; porta_a_id: string; lado_a: LadoPatch | null; equipamento_a_id: string; porta_b_id: string; lado_b: LadoPatch | null; equipamento_b_id: string;
+}
+/** `GET /rede/topologia/faces`: a mesma árvore da v1, mais as faces e todos os cabos. */
+export interface TopologiaFaces extends TopologiaRede { faces: FaceTopologia[]; cabos: CaboTopologia[] }
 /** Caminho da porta até o core (`GET /rede/portas/{id}/caminho`): do topo para baixo. */
 export interface EtapaCaminho {
   tipo: 'equipamento' | 'ponto'; nome: string; cabo: string; equipamento_id: string | null; tipo_equipamento: TipoEquipamento | null;
@@ -222,3 +257,30 @@ export interface ResumoLeitura {
   avisos: string[];
 }
 export interface AplicacaoLeitura { equipamento: boolean; vlans: number[]; descricoes: string[]; configuracao: string[] }
+
+// -----------------------------------------------------------------------------------------
+// Scan MAC: descoberta automática de bens nos switches
+// -----------------------------------------------------------------------------------------
+
+export interface BemResumoScan { id: string; chapa: string; descricao: string; mac: string }
+export interface PerifericoScan { id: string; chapa: string; descricao: string }
+export interface PropostaScanMac {
+  bem: BemResumoScan;
+  porta_id: string;
+  porta_nome: string;
+  porta_numero_logico: number;
+  vlan: number | null;
+  perifericos: PerifericoScan[];
+}
+export interface ConflitScanMac {
+  bem: BemResumoScan;
+  porta_id: string;
+  porta_nome: string;
+  porta_numero_logico: number;
+  bem_atual: BemResumoScan | null;
+}
+export interface ResultadoScanMac {
+  propostas: PropostaScanMac[];
+  conflitos: ConflitScanMac[];
+  sem_correspondencia: number;
+}

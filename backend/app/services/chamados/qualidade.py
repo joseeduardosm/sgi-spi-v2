@@ -394,13 +394,16 @@ def relatorio(sessao: Session, setores: set[int] | None, area: str, inicio: date
     categorias: dict[str, _Grupo] = defaultdict(_Grupo)
     setores_g: dict[str, _Grupo] = defaultdict(_Grupo)
     for c in abertos + resolvidos:
-        categorias[c.servico.caminho].id = str(c.servico_id)
+        cat = c.servico.caminho if c.servico else "Tarefa cíclica"
+        categorias[cat].id = str(c.servico_id or "")
         setores_g[c.setor_nome].id = str(c.setor_id)
     for c in abertos:
-        categorias[c.servico.caminho].abertos += 1
+        cat = c.servico.caminho if c.servico else "Tarefa cíclica"
+        categorias[cat].abertos += 1
         setores_g[c.setor_nome].abertos += 1
     for c in resolvidos:
-        for g in (categorias[c.servico.caminho], setores_g[c.setor_nome]):
+        cat = c.servico.caminho if c.servico else "Tarefa cíclica"
+        for g in (categorias[cat], setores_g[c.setor_nome]):
             g.resolvidos += 1
             if c.prazo_ttr is not None:
                 g.com_prazo += 1

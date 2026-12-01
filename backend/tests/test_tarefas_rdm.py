@@ -61,8 +61,8 @@ def cenario(cliente, admin, monkeypatch):
     equipe = cliente.post(f"{URL}/equipes", json={"nome": "Infra", "lideres_ids": [ids["lia"]], "membros_ids": [ids["ana"], ids["beto"]]}, headers=h["lia"])
     assert equipe.status_code == 201, equipe.text
     prazo = (datetime.now(timezone.utc) + timedelta(days=10)).isoformat()
+    # Tarefa permanece em "a_fazer"; a transição para "em_aprovacao" acontece ao enviar a RDM
     t = cliente.post(URL, json={"titulo": "Trocar placa de rede da VM 105", "prazo": prazo, "equipe_id": equipe.json()["id"], "responsaveis_ids": [ids["ana"]]}, headers=h["lia"]).json()
-    assert cliente.post(f"{URL}/{t['numero']}/mover", json={"acao": "iniciar"}, headers=h["ana"]).status_code == 200
     # Seguidor é gravado direto no banco: quem segue a tarefa também deve receber o PDF da RDM
     with FabricaSessao() as s:
         from app.models.tarefas import SeguidorTarefa
@@ -128,7 +128,8 @@ def test_enviar_numera_pelo_protocolo_e_aprovar_gera_pdf_e_email(cliente, cenari
     assert (rdm["numero"], rdm["situacao"]) == (f"00001/{ano}", "pendente")
     assert rdm["rotulo"] == f"RDM SGI 00001/{ano} - Instalar drivers VirtIO na VM 105"
     tarefa = cliente.get(f"{URL}/{cen['numero']}", headers=cen["h"]["lia"]).json()
-    assert tarefa["status"] == "em_validacao" and tarefa["rdm"] == {"rotulo": rdm["rotulo"], "situacao": "pendente"}
+    # Com o novo fluxo, a tarefa fica em Em Aprovação enquanto a RDM está pendente
+    assert tarefa["status"] == "em_aprovacao" and tarefa["rdm"] == {"rotulo": rdm["rotulo"], "situacao": "pendente"}
     # Com a RDM pendente, a validação vira aprovar/reprovar RDM (só a liderança)
     assert {"aprovar_rdm", "reprovar_rdm"} <= set(tarefa["acoes"]) and "validar" not in tarefa["acoes"]
     assert cliente.post(f"{URL}/{cen['numero']}/mover", json={"acao": "validar"}, headers=cen["h"]["lia"]).status_code == 403
@@ -177,7 +178,8 @@ def test_reprovar_exige_motivo_e_reenvio_mantem_o_numero(cliente, cenario):
     r = cliente.post(f"{URL}/{cen['numero']}/rdm/reprovar", json={"motivo": "Falta o plano de comunicação."}, headers=cen["h"]["lia"])
     assert r.status_code == 200, r.text
     assert (r.json()["situacao"], r.json()["motivo_reprovacao"], r.json()["tem_pdf"]) == ("reprovada", "Falta o plano de comunicação.", False)
-    assert cliente.get(f"{URL}/{cen['numero']}", headers=cen["h"]["ana"]).json()["status"] == "em_andamento"
+    # Novo fluxo: após reprovação a tarefa permanece em Em Aprovação (o executor corrige e reenvia)
+    assert cliente.get(f"{URL}/{cen['numero']}", headers=cen["h"]["ana"]).json()["status"] == "em_aprovacao"
     assert cen["enviados"] == []
     # Corrige e reenvia: mesmo número, volta a pendente
     rdm = _rdm(cliente, cen)

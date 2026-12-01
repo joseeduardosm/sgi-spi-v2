@@ -4,6 +4,7 @@
 
 - `Localizacao`: árvore de até cinco níveis (prédio, andar, lado, sala e um nível reservado). A sala guarda setor e responsável.
 - `GrupoMaterial`: grupo de material com vida útil e residual (parâmetros da depreciação).
+- `CategoriaTI`: categoria de equipamento de TI (Notebook, Monitor, Desktop...) com flags de campos obrigatórios e regras de conexão.
 - `Bem`: o bem móvel (chapa, descrição, sala, situação, valores, garantia...). Nunca é excluído.
 - `FotoBem`: até três fotos por bem (arquivos em `anexos`).
 - `EventoPatrimonio`: histórico **somente de inserção** (campo alterado, valor anterior e novo, quem, quando e de onde). O banco barra UPDATE e DELETE.
@@ -84,10 +85,47 @@ class PrefixoChapa(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
 
 
+class CategoriaTI(Base):
+    """Categoria de equipamento de TI (Notebook, Monitor, Desktop, Impressora, Telefone IP...).
+
+    Define quais campos de rede são obrigatórios e se o equipamento pode ser conectado
+    a outro bem (como periférico) ou ter periféricos conectados a ele (como principal).
+    Exemplos: Notebook exige IP e MAC e pode ter periféricos; Monitor não exige IP/MAC e
+    só pode ser periférico de outro equipamento.
+    """
+    __tablename__ = "patrimonio_categorias_ti"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    nome: Mapped[str] = mapped_column(String(80))
+    # Campos de identificação obrigatórios conforme o tipo
+    exige_modelo: Mapped[bool] = mapped_column(Boolean, default=False)
+    exige_marca: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Campos de rede obrigatórios conforme o tipo: computadores e telefones têm IP e MAC; monitores, não
+    exige_ip: Mapped[bool] = mapped_column(Boolean, default=False)
+    exige_mac: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Campos de hardware obrigatórios conforme o tipo: notebooks e desktops têm RAM, processador e armazenamento
+    exige_ram: Mapped[bool] = mapped_column(Boolean, default=False)
+    exige_processador: Mapped[bool] = mapped_column(Boolean, default=False)
+    exige_armazenamento: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Pode ser conectado como periférico a um equipamento principal (ex.: monitor se conecta a um notebook)
+    permite_ser_periferico: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Pode ter periféricos conectados a ele (ex.: notebook pode ter monitor, teclado, mouse...)
+    permite_ter_perifericos: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Habilita o botão "Importar especificações (.txt)" no formulário do bem: o analista anexa o arquivo gerado
+    # pelo inventario_v2.bat e o sistema preenche processador, RAM, armazenamento, IP e MAC automaticamente
+    exige_specs_txt: Mapped[bool] = mapped_column(Boolean, default=False)
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
+
+
 class Bem(Base):
     """Bem móvel. Nunca é excluído: baixado, sai dos painéis mas o histórico permanece."""
     __tablename__ = "patrimonio_bens"
-    __table_args__ = (Index("ix_patrimonio_bens_situacao", "situacao"),)
+    __table_args__ = (
+        Index("ix_patrimonio_bens_situacao", "situacao"),
+        Index("ix_patrimonio_bens_categoria_ti", "categoria_ti_id"),
+        Index("ix_patrimonio_bens_bem_principal", "bem_principal_id"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     # Identificador gerado no aparelho: o reenvio de um cadastro feito offline não duplica o bem
@@ -140,6 +178,21 @@ class Bem(Base):
     classificacao_pendente: Mapped[bool] = mapped_column(Boolean, default=False)
     # Categoria do bem inservível (decreto de desfazimento): ocioso, recuperavel, antieconomico ou irrecuperavel; preenchida quando a lista é aprovada
     categoria_inservivel: Mapped[str | None] = mapped_column(String(15))
+    # --- Dados de TI: preenchidos quando o bem é um equipamento de tecnologia da informação ---
+    # Categoria de TI define quais campos são obrigatórios e se o bem pode ter periféricos ou ser periférico
+    categoria_ti_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("patrimonio_categorias_ti.id", ondelete="SET NULL"))
+    # Endereço IP (IPv4 ou IPv6, máx. 45 caracteres); obrigatório quando a categoria exige_ip = True
+    ip: Mapped[str | None] = mapped_column(String(45))
+    # Endereço MAC no formato XX:XX:XX:XX:XX:XX; obrigatório quando a categoria exige_mac = True
+    mac: Mapped[str | None] = mapped_column(String(17))
+    # Especificações de hardware (preenchidas quando a categoria exige o campo)
+    ram_tipo: Mapped[str | None] = mapped_column(String(30))   # Ex.: DDR4, DDR5, LPDDR5
+    ram_qtd: Mapped[str | None] = mapped_column(String(20))    # Ex.: 8 GB, 16 GB
+    processador: Mapped[str | None] = mapped_column(String(120))  # Ex.: Intel Core i7-12700H
+    armazenamento_tipo: Mapped[str | None] = mapped_column(String(30))  # Ex.: SSD NVMe, SSD SATA, HDD
+    armazenamento_qtd: Mapped[str | None] = mapped_column(String(20))   # Ex.: 256 GB, 1 TB
+    # FK auto-referencial: se este bem é periférico, aponta para o equipamento principal ao qual está conectado
+    bem_principal_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("patrimonio_bens.id", ondelete="SET NULL"))
     criado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc, onupdate=agora_utc)
@@ -149,6 +202,18 @@ class Bem(Base):
     grupo: Mapped[GrupoMaterial | None] = relationship()
     responsavel = relationship("Usuario", foreign_keys=[responsavel_id])
     fotos: Mapped[list["FotoBem"]] = relationship(back_populates="bem", cascade="all, delete-orphan", order_by="FotoBem.ordem")
+    categoria_ti: Mapped["CategoriaTI | None"] = relationship(foreign_keys=[categoria_ti_id])
+    # Equipamento principal ao qual este bem está conectado como periférico (muitos periféricos para um principal)
+    bem_principal: Mapped["Bem | None"] = relationship(
+        foreign_keys="[Bem.bem_principal_id]",
+        remote_side="Bem.id",
+        back_populates="perifericos",
+    )
+    # Lista de periféricos conectados a este bem (somente quando ele é o equipamento principal)
+    perifericos: Mapped[list["Bem"]] = relationship(
+        foreign_keys="[Bem.bem_principal_id]",
+        back_populates="bem_principal",
+    )
 
     @property
     def rotulo(self) -> str:

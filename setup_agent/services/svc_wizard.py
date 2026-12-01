@@ -69,6 +69,7 @@ def _run(cmd: list[str], *, cwd: str | None = None, env: dict | None = None) -> 
             cmd,
             capture_output=True,
             text=True,
+            stdin=subprocess.DEVNULL,  # impede sudo de pedir senha e travar
             cwd=cwd,
             env=env,
             timeout=600,  # 10 min máximo por comando

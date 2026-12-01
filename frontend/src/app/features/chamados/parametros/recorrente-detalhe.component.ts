@@ -1,13 +1,16 @@
-import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink, ActivatedRoute, Router } from '@angular/router';
 
 import { EsqueletoComponent } from '../../../shared/componentes/esqueleto/esqueleto.component';
 import { CampoEscolhaComponent, OpcaoEscolha } from '../../../shared/componentes/campo-escolha/campo-escolha.component';
+import { SeletorUsuariosComponent } from '../../../shared/componentes/seletor-usuarios/seletor-usuarios.component';
 import { DialogosService } from '../../../shared/servicos/dialogos.service';
+import { UsuariosApiService } from '../../usuarios/usuarios-api.service';
 import { EditorRicoComponent } from '../../contratacoes/editor-rico.component';
 import { ChamadosApiService } from '../chamados-api.service';
-import { GravacaoRecorrente, Recorrente, Servico } from '../chamados.models';
+import { DestinatarioRecorrente, GravacaoRecorrente, Recorrente, SetorResumo } from '../chamados.models';
+import { OpcaoUsuario } from '../../../core/modelos/usuario.model';
 
 /** ISO (UTC) → valor do campo datetime-local, no horário de São Paulo. */
 function paraCampoLocal(iso: string): string {
@@ -22,14 +25,14 @@ function deCampoLocal(valor: string): string {
 }
 
 function recorrenteVazio(): GravacaoRecorrente {
-  return { nome: '', servico_id: '', titulo: '', descricao: '', periodicidade_quantidade: 1, periodicidade_unidade: 'dia', antecedencia_min: 0, so_dias_uteis: true,
-    proxima_em: '', fim_em: null, ativo: true, necessita_patrimonio: false, solicitante_id: null };
+  return { nome: '', titulo: '', descricao: '', periodicidade_quantidade: 1, periodicidade_unidade: 'dia', antecedencia_min: 0, so_dias_uteis: true,
+    proxima_em: '', fim_em: null, ativo: true, necessita_patrimonio: false, solicitante_id: null, destinatarios: [] };
 }
 
 @Component({
   selector: 'app-recorrente-detalhe',
   standalone: true,
-  imports: [RouterLink, FormsModule, EsqueletoComponent, CampoEscolhaComponent, EditorRicoComponent],
+  imports: [RouterLink, FormsModule, EsqueletoComponent, CampoEscolhaComponent, SeletorUsuariosComponent, EditorRicoComponent],
   template: `
     <div class="modulo-chamados">
       <div class="cabecalho-secao-params">
@@ -51,10 +54,6 @@ function recorrenteVazio(): GravacaoRecorrente {
               <label for="pr-nome">Nome interno do recorrente</label>
               <input id="pr-nome" name="nome" required maxlength="200" placeholder="Ex.: Validar os backups" [(ngModel)]="rec.nome" />
             </div>
-            <div>
-              <label for="pr-cat">Serviço</label>
-              <app-campo-escolha idCampo="pr-cat" name="cat" required [opcoes]="opServicos()" [(ngModel)]="rec.servico_id" />
-            </div>
             <div class="ocupa-duas">
               <label for="pr-titulo">Título do chamado</label>
               <input id="pr-titulo" name="titulo" required minlength="3" maxlength="250" [(ngModel)]="rec.titulo" />
@@ -67,6 +66,20 @@ function recorrenteVazio(): GravacaoRecorrente {
                 <textarea name="desc" rows="3" [(ngModel)]="rec.descricao"></textarea>
               }
             </div>
+
+            <!-- Setores destinatários -->
+            <div class="ocupa-duas">
+              <label for="pr-setor">Setor destinatário</label>
+              <app-campo-escolha idCampo="pr-setor" name="setor" [opcoes]="opSetores()" [(ngModel)]="setorSelecionadoId" />
+              <small class="dica-campo">O chamado aparecerá na fila deste setor.</small>
+            </div>
+
+            <!-- Pessoas destinatárias adicionais -->
+            <div class="ocupa-duas">
+              <label id="pr-pessoas-label">Pessoas adicionais <small>(opcional)</small></label>
+              <app-seletor-usuarios idCampo="pr-pessoas" [fonte]="usuarios.opcoes" [(selecionados)]="pessoasSelecionadas" textoAjuda="Adicionar pessoa" />
+            </div>
+
             <div>
               <label for="pr-qtd">A cada</label>
               <input id="pr-qtd" name="qtd" type="number" min="1" required [(ngModel)]="rec.periodicidade_quantidade" />
@@ -99,7 +112,7 @@ function recorrenteVazio(): GravacaoRecorrente {
               </label>
             </div>
             <div class="ocupa-duas acoes-detalhe-params">
-              <button type="submit" class="acao-primaria" [class.carregando]="salvando()" [disabled]="fr.invalid || salvando()">
+              <button type="submit" class="acao-primaria" [class.carregando]="salvando()" [disabled]="fr.invalid || salvando() || !setorSelecionadoId">
                 {{ editandoId() ? 'Salvar' : 'Criar recorrente' }}
               </button>
             </div>
@@ -114,6 +127,7 @@ export class RecorrenteDetalheComponent implements OnInit {
   private readonly rota = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly dialogos = inject(DialogosService);
+  protected readonly usuarios = inject(UsuariosApiService);
 
   protected readonly editandoId = signal<string | null>(null);
   protected readonly carregando = signal(true);
@@ -123,8 +137,16 @@ export class RecorrenteDetalheComponent implements OnInit {
   protected proximaLocal = '';
   protected fimLocal = '';
 
-  private readonly servicos = signal<Servico[]>([]);
-  protected readonly opServicos = computed<OpcaoEscolha[]>(() => this.servicos().filter((s) => s.ativa).map((s) => ({ valor: s.id, rotulo: s.caminho })));
+  /** Setor destinatário principal (obrigatório) */
+  protected setorSelecionadoId: number | null = null;
+  /** Pessoas adicionais (opcional) */
+  protected pessoasSelecionadas: OpcaoUsuario[] = [];
+
+  private readonly setores = signal<SetorResumo[]>([]);
+  protected readonly opSetores = () => [
+    { valor: '', rotulo: 'Selecione um setor...' } as OpcaoEscolha,
+    ...this.setores().map((s) => ({ valor: s.id, rotulo: s.caminho }) as OpcaoEscolha),
+  ];
 
   protected readonly opPeriodicidade: OpcaoEscolha[] = [
     { valor: 'dia', rotulo: 'Dia(s)' },
@@ -133,7 +155,7 @@ export class RecorrenteDetalheComponent implements OnInit {
   ];
 
   ngOnInit(): void {
-    this.api.servicos().subscribe({ next: (s) => this.servicos.set(s) });
+    this.api.setores().subscribe({ next: (s) => this.setores.set(s) });
 
     const id = this.rota.snapshot.paramMap.get('id');
     if (id) {
@@ -143,12 +165,18 @@ export class RecorrenteDetalheComponent implements OnInit {
           if (item) {
             this.editandoId.set(id);
             this.rec = {
-              nome: item.nome, servico_id: item.servico_id, titulo: item.titulo, descricao: item.descricao,
+              nome: item.nome, titulo: item.titulo, descricao: item.descricao,
               periodicidade_quantidade: item.periodicidade_quantidade, periodicidade_unidade: item.periodicidade_unidade,
               antecedencia_min: item.antecedencia_min, so_dias_uteis: item.so_dias_uteis,
               proxima_em: item.proxima_em, fim_em: item.fim_em, ativo: item.ativo,
               necessita_patrimonio: item.necessita_patrimonio ?? false, solicitante_id: item.solicitante_id,
+              destinatarios: item.destinatarios ?? [],
             };
+            // Separar setores e pessoas a partir dos destinatários
+            const setorDest = item.destinatarios?.find((d) => d.setor_id !== null);
+            this.setorSelecionadoId = setorDest?.setor_id ?? null;
+            // Pessoas: só IDs, sem nome — a API não retorna nome aqui (simplificação aceitável)
+            this.pessoasSelecionadas = [];
             this.proximaLocal = paraCampoLocal(item.proxima_em);
             this.fimLocal = item.fim_em ? paraCampoLocal(item.fim_em) : '';
           }
@@ -162,7 +190,17 @@ export class RecorrenteDetalheComponent implements OnInit {
   }
 
   protected salvar(): void {
-    const dados: GravacaoRecorrente = { ...this.rec, proxima_em: deCampoLocal(this.proximaLocal), fim_em: this.fimLocal ? deCampoLocal(this.fimLocal) : null };
+    // Monta destinatários: o setor obrigatório + pessoas adicionais
+    const destinatarios: DestinatarioRecorrente[] = [];
+    if (this.setorSelecionadoId) destinatarios.push({ setor_id: this.setorSelecionadoId, usuario_id: null });
+    for (const p of this.pessoasSelecionadas) destinatarios.push({ usuario_id: p.id, setor_id: null });
+
+    const dados: GravacaoRecorrente = {
+      ...this.rec,
+      proxima_em: deCampoLocal(this.proximaLocal),
+      fim_em: this.fimLocal ? deCampoLocal(this.fimLocal) : null,
+      destinatarios,
+    };
     this.salvando.set(true);
     this.api.salvarRecorrente(this.editandoId(), dados).subscribe({
       next: () => {

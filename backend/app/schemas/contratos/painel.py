@@ -8,7 +8,8 @@ vigência de cada contrato vigente, do que vence primeiro ao último.
 """
 
 import uuid
-from datetime import date
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -93,6 +94,86 @@ class OpcaoFiltro(BaseModel):
     rotulo: str
 
 
+class IndicadoresPainel(BaseModel):
+    """Linha de indicadores do topo do painel (mesmos filtros de exercício, empresa e contrato)."""
+    contratos_ativos: int
+    valor_global_ativos: ValorMonetario
+    percentual_pago: Decimal = Field(..., description="Pago ÷ previsto no exercício, em % (0 sem previsão).")
+    percentual_previsto_ate_hoje: Decimal = Field(..., description="Parte do previsto do exercício que vence até o mês atual, em % (a marca na barra de execução).")
+    competencias_em_andamento: int = Field(..., description="Competências com o período encerrado e ainda não concluídas (sem as anteriores ao corte de alertas).")
+    valor_em_andamento: ValorMonetario = Field(..., description="Soma do valor a pagar dessas competências.")
+    competencias_atrasadas: int = Field(..., description="Em andamento com a etapa atual além do prazo de referência.")
+    atrasadas_criticas: int = Field(..., description="Atrasadas há mais que o próprio prazo de referência (o dobro do esperado).")
+    contratos_a_vencer: int
+    obs_para_conferir: int = Field(..., description="Competências com OB do SIGEO esperando a conferência da equipe.")
+
+
+class EtapaPainel(BaseModel):
+    """Quantas competências estão em uma etapa agora, no prazo e atrasadas, e o valor delas."""
+    etapa: str
+    rotulo: str
+    no_prazo: int
+    atrasadas: int
+    valor: ValorMonetario
+
+
+class GargaloEtapa(BaseModel):
+    """Tempo médio de uma etapa nas competências que a concluíram no exercício, contra o prazo de referência."""
+    etapa: str
+    rotulo: str
+    dias_medios: Decimal | None = Field(None, description="Média de dias corridos; nula se nenhuma competência concluiu a etapa no exercício.")
+    referencia: int = Field(..., description="Prazo de referência em dias (Parâmetros de Contratos).")
+    quantidade: int = Field(..., description="Competências que entraram na média.")
+
+
+class CompetenciaAtencao(BaseModel):
+    """Competência atrasada na etapa atual (tabela "Competências que exigem atenção")."""
+    contrato_id: uuid.UUID
+    contrato_numero: str
+    contrato_apelido: str
+    empresa: str
+    competencia: str = Field(..., description="Rótulo, ex.: `09/2026`.")
+    etapa: str
+    etapa_rotulo: str
+    valor: ValorMonetario
+    dias_na_etapa: int
+    referencia: int
+    excesso: int = Field(..., description="Dias além do prazo de referência.")
+    gravidade: Literal["alta", "media", "no_prazo"] = Field(..., description="`alta` quando o excesso passa do próprio prazo de referência; `media` quando passou; `no_prazo` quando não passou.")
+    pendencia: str
+    rota: str
+
+
+class ContratoPainelLinha(BaseModel):
+    """Linha de contrato nas listas do painel (execução do exercício por contrato e contratos a vencer)."""
+    contrato_id: uuid.UUID
+    numero: str
+    apelido: str
+    empresa: str
+    situacao: str
+    data_fim: date
+    dias_restantes: int
+    valor_global: ValorMonetario
+    previsto: ValorMonetario = Field(..., description="Previsto no exercício (previsão mensal).")
+    medido: ValorMonetario
+    pago: ValorMonetario
+    percentual_pago: Decimal = Field(..., description="Pago ÷ previsto no exercício, em %.")
+    rota: str = Field(..., description="Tela do contrato no Angular.")
+
+
+RecortePainel = Literal["andamento", "atrasadas", "etapa", "gargalo", "execucao", "a_vencer"]
+
+
+class ListaPainel(BaseModel):
+    """Dados por trás de um elemento do painel (resposta de `GET /api/contratos/painel/lista`)."""
+    recorte: RecortePainel
+    titulo: str
+    descricao: str
+    tipo: Literal["competencias", "contratos"] = Field(..., description="Qual das duas listas vem preenchida.")
+    competencias: list[CompetenciaAtencao] = Field(default_factory=list)
+    contratos: list[ContratoPainelLinha] = Field(default_factory=list)
+
+
 class Painel(BaseModel):
     """Resposta completa do `GET /api/contratos/painel`."""
     hoje: date
@@ -103,6 +184,11 @@ class Painel(BaseModel):
     orcamento: OrcamentoCarteira = Field(..., description="Saldo remanescente e decisões de empenho somados dos contratos visíveis (mesmos filtros).")
     empresas: list[OpcaoFiltro] = Field(..., description="Opções do filtro de empresa.")
     contratos: list[OpcaoFiltro] = Field(..., description="Opções do filtro de contrato.")
+    atualizado_em: datetime = Field(..., description="Momento em que o painel foi calculado (a tela mostra \"Atualizado às\").")
+    indicadores: IndicadoresPainel
+    etapas: list[EtapaPainel] = Field(..., description="Competências em andamento por etapa, na ordem do fluxo.")
+    gargalos: list[GargaloEtapa] = Field(..., description="Tempo médio de cada etapa no exercício × prazo de referência.")
+    atencao: list[CompetenciaAtencao] = Field(..., description="Competências atrasadas, das mais além do prazo para as menos (até 30).")
 
 
 # ---------------------------------------------------------------------------------------------

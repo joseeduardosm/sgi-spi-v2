@@ -349,7 +349,7 @@ export class FormularioContratoComponent implements OnInit {
     this.item = { ...this.itens()[indice] };
     // Item ainda não salvo volta ao passo 1 com as respostas que levaram ao tipo e ao faturamento dele
     this.respostas = { quantidade: this.item.tipo === 'continuo' ? 'fixa' : 'variavel', faturamento: this.item.calcula_pro_rata ? 'dias' : 'mes' };
-    this.itemAberto.set({ passo: this.item.salvo ? 2 : 1, indice });
+    this.itemAberto.set({ passo: 1, indice });
   }
 
   /** Grava a resposta do questionário e traduz para o tipo (contínuo/sob demanda) e o faturamento (pró-rata/integral). */

@@ -37,16 +37,18 @@ depreciacao, servico_anexos e base.py.
 """
 
 import calendar
+import contextlib
+import re
 import uuid
 from datetime import date
 from decimal import Decimal
 from typing import Any, BinaryIO
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.banco import hoje_sao_paulo
-from app.models.patrimonio import Bem, EventoPatrimonio, FotoBem, GrupoMaterial, ItemMovimentacao, Localizacao, Movimentacao, PrefixoChapa
+from app.models.patrimonio import Bem, CategoriaTI, EventoPatrimonio, FotoBem, GrupoMaterial, ItemBaixa, ItemClassificacao, ItemMovimentacao, Localizacao, Movimentacao, PrefixoChapa
 from app.models.usuario import Usuario
 from app.services import servico_anexos
 from app.services.patrimonio import depreciacao, servico_localizacoes, servico_parametros
@@ -63,11 +65,24 @@ EXTENSOES_FOTO = (".png", ".jpg", ".jpeg")
 CAMPOS_EDITAVEIS = (
     "chapa", "descricao", "conservacao", "situacao", "origem", "grupo_id", "uge", "ua", "divisao", "valor_aquisicao", "valor_atual", "data_aquisicao",
     "garantia_meses", "marca", "modelo", "numero_serie", "nota_fiscal", "fornecedor", "observacoes",
+    "categoria_ti_id", "ip", "mac",
+    "ram_tipo", "ram_qtd", "processador", "armazenamento_tipo", "armazenamento_qtd",
 )
 # Campos de texto livre (opcionais)
 CAMPOS_TEXTO = ("uge", "ua", "divisao", "marca", "modelo", "numero_serie", "nota_fiscal", "fornecedor", "observacoes")
 # Relacionamentos carregados junto com o bem (selectinload evita uma consulta por bem)
-OPCOES_AO_CARREGAR = (selectinload(Bem.localizacao).selectinload(Localizacao.setor), selectinload(Bem.grupo), selectinload(Bem.fotos), selectinload(Bem.responsavel))
+OPCOES_AO_CARREGAR = (
+    selectinload(Bem.localizacao).selectinload(Localizacao.setor),
+    selectinload(Bem.grupo),
+    selectinload(Bem.fotos),
+    selectinload(Bem.responsavel),
+    selectinload(Bem.categoria_ti),
+    # Periféricos e bem principal: carregados com dados mínimos para exibição na tela de detalhe
+    selectinload(Bem.perifericos).selectinload(Bem.categoria_ti),
+    selectinload(Bem.perifericos).selectinload(Bem.responsavel),
+    selectinload(Bem.perifericos).selectinload(Bem.localizacao),
+    selectinload(Bem.bem_principal),
+)
 
 
 def adicionar_meses(data: date, meses: int) -> date:
@@ -183,6 +198,20 @@ def obter_por_chapa(sessao: Session, chapa: str) -> Bem:
     return bem
 
 
+def obter_por_mac(sessao: Session, mac: str) -> Bem:
+    """Busca um bem pelo endereço MAC (sem diferenciar maiúsculas/minúsculas).
+
+    Usado pelo agente de inventário para localizar o bem de uma máquina pelo
+    MAC detectado antes de tentar qualquer sincronização de hardware.
+    """
+    # Normaliza para maiúsculas: o MAC é gravado no banco nesse formato
+    mac_normalizado = mac.strip().upper()
+    bem = sessao.scalar(select(Bem).where(func.upper(Bem.mac) == mac_normalizado).options(*OPCOES_AO_CARREGAR))
+    if bem is None:
+        raise ErroPatrimonio("Nenhum bem com este endereço MAC.", 404, "nao_encontrado")
+    return bem
+
+
 def _busca_da_palavra(sessao: Session, termo: str):
     """Condição de uma palavra da busca em todas as informações do bem (o local pega a sala e tudo o que está dentro dela: andar, lado, prédio)."""
     # coalesce troca NULL por "" e lower deixa a comparação sem diferenciar maiúsculas
@@ -205,7 +234,7 @@ def _busca_da_palavra(sessao: Session, termo: str):
 
 def _filtros(
     sessao: Session, *, q: str | None, situacao: str | None, localizacao_id: uuid.UUID | None, grupo_id: uuid.UUID | None, conservacao: int | None,
-    garantia: str | None, contabeis_pendentes: bool | None, incluir_baixados: bool,
+    garantia: str | None, contabeis_pendentes: bool | None, incluir_baixados: bool, so_ti: bool | None = None, so_hosts: bool | None = None,
 ):
     """Lista de condições SQL (WHERE) da listagem de bens, a partir dos filtros da tela.
 
@@ -236,6 +265,16 @@ def _filtros(
     # "Dados contábeis pendentes" = falta grupo, valor ou data de aquisição
     if contabeis_pendentes:
         condicoes.append(or_(Bem.grupo_id.is_(None), Bem.valor_aquisicao.is_(None), Bem.data_aquisicao.is_(None)))
+    # Filtro rápido: só equipamentos de TI (categoria_ti_id preenchida) ou só bens não-TI
+    if so_ti is True:
+        condicoes.append(Bem.categoria_ti_id.is_not(None))
+    elif so_ti is False:
+        condicoes.append(Bem.categoria_ti_id.is_(None))
+    # Filtro para busca de hosts (equipamentos que podem ter periféricos)
+    if so_hosts is True:
+        from app.models.patrimonio import CategoriaTI as _Cat
+        sub = select(_Cat.id).where(_Cat.permite_ter_perifericos.is_(True))
+        condicoes.append(Bem.categoria_ti_id.in_(sub))
     return condicoes
 
 
@@ -261,14 +300,14 @@ def _expressao_de_ordem(coluna: str):
 def listar(
     sessao: Session, *, q: str | None = None, situacao: str | None = None, localizacao_id: uuid.UUID | None = None, grupo_id: uuid.UUID | None = None,
     conservacao: int | None = None, garantia: str | None = None, contabeis_pendentes: bool | None = None, incluir_baixados: bool = False,
-    pagina: int = 1, tamanho: int = 30, ordenar_por: str = "chapa", direcao: str = "asc",
+    so_ti: bool | None = None, so_hosts: bool | None = None, pagina: int = 1, tamanho: int = 30, ordenar_por: str = "chapa", direcao: str = "asc",
 ) -> tuple[list[Bem], int]:
     """Lista paginada e ordenável. Os filtros e a ordem por garantia (derivada de data e meses) são aplicados depois da consulta."""
     if ordenar_por not in ORDENAVEIS:
         raise ErroPatrimonio(f"Coluna de ordenação inválida: {ordenar_por}.")
     decrescente = direcao == "desc"
     condicoes = _filtros(sessao, q=q, situacao=situacao, localizacao_id=localizacao_id, grupo_id=grupo_id, conservacao=conservacao, garantia=garantia,
-                         contabeis_pendentes=contabeis_pendentes, incluir_baixados=incluir_baixados)
+                         contabeis_pendentes=contabeis_pendentes, incluir_baixados=incluir_baixados, so_ti=so_ti, so_hosts=so_hosts)
     consulta = select(Bem).where(*condicoes).options(*OPCOES_AO_CARREGAR)
     expressao = _expressao_de_ordem(ordenar_por)
     if expressao is None or garantia:
@@ -324,6 +363,55 @@ def sugerir_descricoes(sessao: Session, texto: str, limite: int = 8) -> list[str
     return [i["melhor"][1] for _, i in ordenadas[:limite]]
 
 
+def sugerir_marcas(sessao: Session, texto: str, categoria_ti_id: str | None = None, limite: int = 8) -> list[str]:
+    """Marcas já cadastradas que casam com o texto, opcionalmente filtradas pela categoria TI."""
+    termo = texto.strip().lower()
+    if len(termo) < 2:
+        return []
+    cond = [Bem.marca.isnot(None), Bem.marca != '', func.lower(Bem.marca).like(f"%{termo}%")]
+    if categoria_ti_id:
+        with contextlib.suppress(ValueError):
+            cond.append(Bem.categoria_ti_id == uuid.UUID(categoria_ti_id))
+    linhas = sessao.execute(
+        select(func.lower(Bem.marca), Bem.marca, func.count(Bem.id))
+        .where(*cond)
+        .group_by(func.lower(Bem.marca), Bem.marca)
+    ).all()
+    ordenadas = sorted(linhas, key=lambda r: (not r[1].lower().startswith(termo), -r[2]))
+    vistas: dict[str, str] = {}
+    for baixo, original, _ in ordenadas:
+        if baixo not in vistas:
+            vistas[baixo] = original
+    return list(vistas.values())[:limite]
+
+
+def sugerir_modelos(sessao: Session, texto: str, marca: str | None = None, categoria_ti_id: str | None = None, limite: int = 8) -> list[str]:
+    """Modelos já cadastrados que casam com o texto, opcionalmente filtrados pela marca e categoria TI."""
+    termo = texto.strip().lower()
+    # permite busca vazia quando há pelo menos um filtro (marca ou categoria)
+    if len(termo) < 2 and not marca and not categoria_ti_id:
+        return []
+    cond = [Bem.modelo.isnot(None), Bem.modelo != '']
+    if termo:
+        cond.append(func.lower(Bem.modelo).like(f"%{termo}%"))
+    if marca and marca.strip():
+        cond.append(func.lower(Bem.marca) == marca.strip().lower())
+    if categoria_ti_id:
+        with contextlib.suppress(ValueError):
+            cond.append(Bem.categoria_ti_id == uuid.UUID(categoria_ti_id))
+    linhas = sessao.execute(
+        select(func.lower(Bem.modelo), Bem.modelo, func.count(Bem.id))
+        .where(*cond)
+        .group_by(func.lower(Bem.modelo), Bem.modelo)
+    ).all()
+    ordenadas = sorted(linhas, key=lambda r: (not r[1].lower().startswith(termo), -r[2]))
+    vistas: dict[str, str] = {}
+    for baixo, original, _ in ordenadas:
+        if baixo not in vistas:
+            vistas[baixo] = original
+    return list(vistas.values())[:limite]
+
+
 def _normalizar(dados: dict[str, Any]) -> dict[str, Any]:
     """Tira espaços das pontas dos textos e troca texto vazio por None (campo em branco = sem valor)."""
     limpo = {}
@@ -332,6 +420,10 @@ def _normalizar(dados: dict[str, Any]) -> dict[str, Any]:
             valor = valor.strip() or None
         limpo[campo] = valor
     return limpo
+
+
+# Expressão regular do MAC: XX:XX:XX:XX:XX:XX (hex maiúsculo ou minúsculo)
+_RE_MAC = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 
 
 def _validar(sessao: Session, dados: dict[str, Any]) -> None:
@@ -347,6 +439,51 @@ def _validar(sessao: Session, dados: dict[str, Any]) -> None:
         raise ErroPatrimonio("Os meses de garantia não podem ser negativos.")
     if dados.get("grupo_id") is not None and sessao.get(GrupoMaterial, dados["grupo_id"]) is None:
         raise ErroPatrimonio("Grupo de material não encontrado.", 404, "nao_encontrado")
+    # Validações de TI: só quando os campos de TI estão presentes nos dados
+    if "categoria_ti_id" in dados and dados["categoria_ti_id"] is not None:
+        categoria = sessao.get(CategoriaTI, dados["categoria_ti_id"])
+        if categoria is None or not categoria.ativo:
+            raise ErroPatrimonio("Categoria de TI não encontrada ou inativa.", 404, "nao_encontrado")
+    if dados.get("mac") is not None and not _RE_MAC.match(dados["mac"]):
+        raise ErroPatrimonio("O MAC deve estar no formato XX:XX:XX:XX:XX:XX (ex.: 00:1A:2B:3C:4D:5E).")
+
+
+def _validar_campos_ti(sessao: Session, dados: dict[str, Any], bem_atual: "Bem | None" = None) -> None:
+    """Confere os campos obrigatórios de TI de acordo com a categoria escolhida.
+
+    Recebe ``bem_atual`` quando é uma atualização: os campos já salvos no bem
+    complementam o que foi enviado (ex.: atualizar IP sem mudar a categoria).
+    """
+    # Determina qual categoria vale: a nova (nos dados) ou a já salva no bem
+    categoria_id = dados.get("categoria_ti_id", getattr(bem_atual, "categoria_ti_id", None))
+    if categoria_id is None:
+        # Sem categoria TI: IP e MAC não podem ser informados sem contexto
+        return
+    categoria = sessao.get(CategoriaTI, categoria_id)
+    if categoria is None:
+        return
+    # Valores já salvos no bem ou no payload atual
+    modelo_efetivo = dados.get("modelo") if "modelo" in dados else getattr(bem_atual, "modelo", None)
+    marca_efetivo = dados.get("marca") if "marca" in dados else getattr(bem_atual, "marca", None)
+    ip_efetivo = dados.get("ip") if "ip" in dados else getattr(bem_atual, "ip", None)
+    mac_efetivo = dados.get("mac") if "mac" in dados else getattr(bem_atual, "mac", None)
+    if categoria.exige_modelo and not modelo_efetivo:
+        raise ErroPatrimonio(f"O modelo é obrigatório para a categoria \"{categoria.nome}\".")
+    if categoria.exige_marca and not marca_efetivo:
+        raise ErroPatrimonio(f"A marca é obrigatória para a categoria \"{categoria.nome}\".")
+    ram_tipo_efetivo = dados.get("ram_tipo") if "ram_tipo" in dados else getattr(bem_atual, "ram_tipo", None)
+    processador_efetivo = dados.get("processador") if "processador" in dados else getattr(bem_atual, "processador", None)
+    armazenamento_tipo_efetivo = dados.get("armazenamento_tipo") if "armazenamento_tipo" in dados else getattr(bem_atual, "armazenamento_tipo", None)
+    if categoria.exige_ip and not ip_efetivo:
+        raise ErroPatrimonio(f"O endereço IP é obrigatório para a categoria \"{categoria.nome}\".")
+    if categoria.exige_mac and not mac_efetivo:
+        raise ErroPatrimonio(f"O endereço MAC é obrigatório para a categoria \"{categoria.nome}\".")
+    if categoria.exige_ram and not ram_tipo_efetivo:
+        raise ErroPatrimonio(f"O tipo de RAM é obrigatório para a categoria \"{categoria.nome}\".")
+    if categoria.exige_processador and not processador_efetivo:
+        raise ErroPatrimonio(f"O processador é obrigatório para a categoria \"{categoria.nome}\".")
+    if categoria.exige_armazenamento and not armazenamento_tipo_efetivo:
+        raise ErroPatrimonio(f"O tipo de armazenamento é obrigatório para a categoria \"{categoria.nome}\".")
 
 
 def criar(sessao: Session, dados: dict[str, Any], autor: Usuario, *, origem: str | None = None) -> tuple[Bem, bool]:
@@ -375,6 +512,7 @@ def criar(sessao: Session, dados: dict[str, Any], autor: Usuario, *, origem: str
     dados.setdefault("situacao", "ativo")
     dados.setdefault("origem", "proprio")
     _validar(sessao, dados)
+    _validar_campos_ti(sessao, dados)
     chave = chapa.lower() if chapa else None
     if chave and sessao.scalar(select(Bem.id).where(Bem.chapa_chave == chave)) is not None:
         raise ErroPatrimonio(f"Já existe um bem com a chapa {chapa}.", 409, "conflito")
@@ -421,6 +559,7 @@ def atualizar(sessao: Session, bem_id: uuid.UUID, dados: dict[str, Any], autor: 
     if "descricao" in dados and not dados["descricao"]:
         raise ErroPatrimonio("A descrição é obrigatória.")
     _validar(sessao, dados)
+    _validar_campos_ti(sessao, dados, bem)
     # Só grava e registra no histórico o que realmente mudou
     for campo, novo in dados.items():
         antigo = getattr(bem, campo)
@@ -471,6 +610,31 @@ def mover_para(sessao: Session, bem: Bem, destino: Localizacao, autor: Usuario, 
         bem.responsavel_id = destino.responsavel_id
     bem.localizacao_id = destino.id
     bem.localizacao = destino
+
+
+def excluir_bem(sessao: Session, bem_id: uuid.UUID) -> None:
+    """Exclui permanentemente um bem e todo o seu histórico.
+
+    A rota que chama esta função já verificou a ACL `patrimonio-excluir-bem`.
+    O trigger de imutabilidade dos eventos aceita a deleção quando a variável
+    de sessão ``patrimonio.allow_event_delete`` está ativa na transação (SET LOCAL).
+    """
+    bem = obter(sessao, bem_id)
+
+    # Libera o DELETE nos eventos apenas nesta transação (SET LOCAL expira no commit/rollback)
+    sessao.execute(text("SET LOCAL patrimonio.allow_event_delete = 'true'"))
+
+    # Remove registros filhos com FK RESTRICT (os CASCADE cuidam de fotos e rede automaticamente)
+    sessao.execute(delete(EventoPatrimonio).where(EventoPatrimonio.bem_id == bem_id))
+    sessao.execute(delete(ItemMovimentacao).where(ItemMovimentacao.bem_id == bem_id))
+    sessao.execute(delete(ItemClassificacao).where(ItemClassificacao.bem_id == bem_id))
+    sessao.execute(delete(ItemBaixa).where(ItemBaixa.bem_id == bem_id))
+
+    # Desconecta periféricos ainda ligados (bem_principal_id já é SET NULL no banco, mas garantimos via ORM)
+    sessao.execute(update(Bem).where(Bem.bem_principal_id == bem_id).values(bem_principal_id=None))
+
+    sessao.delete(bem)
+    sessao.commit()
 
 
 def ajustar_local(sessao: Session, bem_id: uuid.UUID, destino_id: uuid.UUID, motivo: str, autor: Usuario, *, origem: str | None = None) -> Bem:
@@ -556,3 +720,181 @@ def trajeto(sessao: Session, bem_id: uuid.UUID) -> list[EventoPatrimonio]:
     obter(sessao, bem_id)
     return list(sessao.scalars(select(EventoPatrimonio).where(
         EventoPatrimonio.bem_id == bem_id, EventoPatrimonio.tipo.in_(("cadastrou", "moveu", "ajustou_local", "localizou", "reverteu"))).order_by(EventoPatrimonio.ocorrido_em)))
+
+
+# --- CRUD de categorias de TI ----------------------------------------------------------------
+
+def listar_categorias_ti(sessao: Session, *, so_ativas: bool = False) -> list[CategoriaTI]:
+    """Todas as categorias de TI, opcionalmente só as ativas."""
+    consulta = select(CategoriaTI).order_by(CategoriaTI.nome)
+    if so_ativas:
+        consulta = consulta.where(CategoriaTI.ativo.is_(True))
+    return list(sessao.scalars(consulta))
+
+
+def obter_categoria_ti(sessao: Session, categoria_id: uuid.UUID) -> CategoriaTI:
+    """Busca a categoria; ErroPatrimonio 404 se não existir."""
+    categoria = sessao.get(CategoriaTI, categoria_id)
+    if categoria is None:
+        raise ErroPatrimonio("Categoria de TI não encontrada.", 404, "nao_encontrado")
+    return categoria
+
+
+def criar_categoria_ti(sessao: Session, dados: dict[str, Any]) -> CategoriaTI:
+    """Cria uma nova categoria de TI e faz commit."""
+    categoria = CategoriaTI(id=uuid.uuid4(), **dados)
+    sessao.add(categoria)
+    sessao.commit()
+    return categoria
+
+
+def atualizar_categoria_ti(sessao: Session, categoria_id: uuid.UUID, dados: dict[str, Any]) -> CategoriaTI:
+    """Atualiza os campos informados da categoria e faz commit."""
+    categoria = obter_categoria_ti(sessao, categoria_id)
+    # Não permite inativar uma categoria se houver bens TI usando-a
+    if dados.get("ativo") is False and sessao.scalar(select(func.count(Bem.id)).where(Bem.categoria_ti_id == categoria_id)) > 0:
+        raise ErroPatrimonio("Esta categoria está em uso em bens cadastrados e não pode ser inativada.", 409, "em_uso")
+    for campo, valor in dados.items():
+        if valor is not None:
+            setattr(categoria, campo, valor)
+    sessao.commit()
+    return categoria
+
+
+def excluir_categoria_ti(
+    sessao: Session,
+    categoria_id: uuid.UUID,
+    *,
+    migrar_para_id: uuid.UUID | None = None,
+    forcar: bool = False,
+) -> None:
+    """Exclui a categoria TI do banco.
+
+    Se houver bens usando-a:
+    - ``migrar_para_id`` → move todos os bens para outra categoria antes de excluir.
+    - ``forcar=True``    → remove a categoria dos bens (campo fica nulo) e exclui.
+    - Nenhum dos dois   → levanta 409 "em_uso" com a contagem de bens afetados.
+    """
+    categoria = obter_categoria_ti(sessao, categoria_id)
+    # Conta bens que usam esta categoria
+    qtd_bens = sessao.scalar(select(func.count(Bem.id)).where(Bem.categoria_ti_id == categoria_id)) or 0
+
+    if qtd_bens > 0:
+        if migrar_para_id is not None:
+            # Valida a categoria destino antes de migrar
+            destino = sessao.get(CategoriaTI, migrar_para_id)
+            if destino is None or not destino.ativo:
+                raise ErroPatrimonio("Categoria de destino não encontrada ou inativa.", 404, "nao_encontrado")
+            if destino.id == categoria_id:
+                raise ErroPatrimonio("A categoria de destino não pode ser a mesma que está sendo excluída.")
+            # Move todos os bens para a categoria destino
+            sessao.execute(
+                update(Bem)
+                .where(Bem.categoria_ti_id == categoria_id)
+                .values(categoria_ti_id=migrar_para_id)
+            )
+        elif forcar:
+            # Remove a categoria dos bens (campo fica nulo)
+            sessao.execute(
+                update(Bem)
+                .where(Bem.categoria_ti_id == categoria_id)
+                .values(categoria_ti_id=None)
+            )
+        else:
+            # Sem instrução de migração ou força: informa o frontend para decidir
+            raise ErroPatrimonio(
+                f"Esta categoria está em uso em {qtd_bens} bem{'ns' if qtd_bens != 1 else ''}.",
+                409,
+                "em_uso",
+            )
+
+    sessao.delete(categoria)
+    sessao.commit()
+
+
+# --- Conexão entre equipamentos TI -----------------------------------------------------------
+
+# Aviso retornado quando o periférico já está conectado a outro host (antes de confirmar a troca)
+AVISO_RECONEXAO = "ja_conectado"
+
+
+def conectar_periferico(
+    sessao: Session, periferico_id: uuid.UUID, bem_principal_id: uuid.UUID, autor: Usuario,
+    confirmar_reconexao: bool = False, origem: str | None = None,
+) -> Bem:
+    """Conecta um periférico a um equipamento principal.
+
+    Se o periférico já estiver conectado a outro host e ``confirmar_reconexao``
+    for False, levanta ErroPatrimonio com código ``ja_conectado`` para que o
+    frontend exiba o modal de confirmação. Com True, executa a troca.
+    """
+    if periferico_id == bem_principal_id:
+        raise ErroPatrimonio("Um equipamento não pode ser conectado a ele mesmo.")
+    periferico = obter(sessao, periferico_id)
+    principal = obter(sessao, bem_principal_id)
+    # Verifica se as categorias permitem a conexão
+    if periferico.categoria_ti is None or not periferico.categoria_ti.permite_ser_periferico:
+        raise ErroPatrimonio(f"O equipamento \"{periferico.rotulo}\" não pode ser conectado como periférico (categoria não permite).", 409, "conexao_invalida")
+    if principal.categoria_ti is None or not principal.categoria_ti.permite_ter_perifericos:
+        raise ErroPatrimonio(f"O equipamento \"{principal.rotulo}\" não pode receber periféricos (categoria não permite).", 409, "conexao_invalida")
+    # Evita referência circular: o principal não pode ser periférico do periférico
+    if principal.bem_principal_id == periferico_id:
+        raise ErroPatrimonio("Conexão circular não permitida: o equipamento principal já é periférico deste.")
+    host_anterior_id = periferico.bem_principal_id
+    if host_anterior_id is not None and host_anterior_id != bem_principal_id:
+        # Periférico já conectado a outro host: pede confirmação antes de trocar
+        if not confirmar_reconexao:
+            host_anterior = sessao.get(Bem, host_anterior_id)
+            raise ErroPatrimonio(
+                f"O equipamento já está conectado a \"{host_anterior.rotulo if host_anterior else 'outro equipamento'}\". Confirme para trocar.",
+                409, AVISO_RECONEXAO,
+            )
+        # Confirmado: registra evento no host antigo antes de desconectar
+        host_anterior_obj = sessao.get(Bem, host_anterior_id)
+        if host_anterior_obj:
+            registrar_evento(sessao, host_anterior_obj, "alterou", autor, campo="perifericos",
+                             anterior=periferico.rotulo, texto=f"Periférico {periferico.rotulo} desconectado (reconectado ao {principal.rotulo})", origem=origem)
+    elif host_anterior_id == bem_principal_id:
+        raise ErroPatrimonio("O equipamento já está conectado a este host.")
+    # Realiza a conexão: periférico herda local e responsável do principal
+    periferico.bem_principal_id = bem_principal_id
+    periferico.localizacao_id = principal.localizacao_id
+    periferico.localizacao = principal.localizacao
+    periferico.responsavel_id = principal.responsavel_id
+    # Histórico nos três envolvidos
+    registrar_evento(sessao, periferico, "alterou", autor, campo="bem_principal_id",
+                     anterior=str(host_anterior_id) if host_anterior_id else None, novo=str(bem_principal_id),
+                     texto=f"Conectado ao equipamento {principal.rotulo} (herdou local e responsável)", origem=origem)
+    registrar_evento(sessao, principal, "alterou", autor, campo="perifericos",
+                     novo=periferico.rotulo, texto=f"Periférico {periferico.rotulo} conectado", origem=origem)
+    sessao.commit()
+    return obter(sessao, periferico_id)
+
+
+def desconectar_periferico(sessao: Session, periferico_id: uuid.UUID, autor: Usuario, origem: str | None = None) -> Bem:
+    """Desconecta o periférico do seu equipamento principal atual."""
+    periferico = obter(sessao, periferico_id)
+    if periferico.bem_principal_id is None:
+        raise ErroPatrimonio("O equipamento não está conectado a nenhum host.", 409, "nao_conectado")
+    host = sessao.get(Bem, periferico.bem_principal_id)
+    # Histórico no periférico e no host
+    registrar_evento(sessao, periferico, "alterou", autor, campo="bem_principal_id",
+                     anterior=str(periferico.bem_principal_id),
+                     texto=f"Desconectado do equipamento {host.rotulo if host else ''}", origem=origem)
+    if host:
+        registrar_evento(sessao, host, "alterou", autor, campo="perifericos",
+                         anterior=periferico.rotulo, texto=f"Periférico {periferico.rotulo} desconectado", origem=origem)
+    periferico.bem_principal_id = None
+    sessao.commit()
+    return obter(sessao, periferico_id)
+
+
+def listar_perifericos(sessao: Session, bem_id: uuid.UUID) -> list[Bem]:
+    """Lista os periféricos atualmente conectados ao bem (retorna lista vazia se não tiver nenhum)."""
+    obter(sessao, bem_id)
+    return list(sessao.scalars(
+        select(Bem)
+        .where(Bem.bem_principal_id == bem_id)
+        .options(selectinload(Bem.categoria_ti), selectinload(Bem.responsavel), selectinload(Bem.localizacao))
+        .order_by(func.lower(Bem.descricao))
+    ))

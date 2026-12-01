@@ -330,34 +330,37 @@
           </div>
         </div>
         <!-- Questionário: as respostas definem o tipo (contínuo/sob demanda) e o faturamento (pró-rata/integral), sem termo técnico -->
-        <fieldset class="perguntas-item">
-          <legend>Você vai pagar esse item na mesma quantidade todo mês? *</legend>
-          <label class="opcao-item" [class.selecionada]="respostas.quantidade === 'fixa'">
-            <input type="radio" name="resposta-quantidade" [checked]="respostas.quantidade === 'fixa'" (change)="responder('quantidade', 'fixa')" />
-            <span><b>Sim, todo mês a mesma quantidade</b><small>Ex.: postos de vigilância, licenças, locação mensal.</small></span>
-          </label>
-          <label class="opcao-item" [class.selecionada]="respostas.quantidade === 'variavel'">
-            <input type="radio" name="resposta-quantidade" [checked]="respostas.quantidade === 'variavel'" (change)="responder('quantidade', 'variavel')" />
-            <span><b>Não, só quando precisar</b><small>Paga o que for usado em cada mês. Ex.: horas técnicas, peças, chamados.</small></span>
-          </label>
-        </fieldset>
-        @if (respostas.quantidade) {
+        @if (!item.salvo) {
           <fieldset class="perguntas-item">
-            <legend>Se o contrato começar ou terminar no meio do mês, esse item é cobrado… *</legend>
-            <label class="opcao-item" [class.selecionada]="respostas.faturamento === 'dias'">
-              <input type="radio" name="resposta-faturamento" [checked]="respostas.faturamento === 'dias'" (change)="responder('faturamento', 'dias')" />
-              <span><b>Só pelos dias do contrato naquele mês</b><small>Ex.: contrato começa dia 16 → paga metade do mês.</small></span>
+            <legend>Você vai pagar esse item na mesma quantidade todo mês? *</legend>
+            <label class="opcao-item" [class.selecionada]="respostas.quantidade === 'fixa'">
+              <input type="radio" name="resposta-quantidade" [checked]="respostas.quantidade === 'fixa'" (change)="responder('quantidade', 'fixa')" />
+              <span><b>Sim, todo mês a mesma quantidade</b><small>Ex.: postos de vigilância, licenças, locação mensal.</small></span>
             </label>
-            <label class="opcao-item" [class.selecionada]="respostas.faturamento === 'mes'">
-              <input type="radio" name="resposta-faturamento" [checked]="respostas.faturamento === 'mes'" (change)="responder('faturamento', 'mes')" />
-              <span><b>Pelo mês inteiro, mesmo com poucos dias</b><small>Ex.: licença mensal cobrada cheia, qualquer que seja o dia de início.</small></span>
+            <label class="opcao-item" [class.selecionada]="respostas.quantidade === 'variavel'">
+              <input type="radio" name="resposta-quantidade" [checked]="respostas.quantidade === 'variavel'" (change)="responder('quantidade', 'variavel')" />
+              <span><b>Não, só quando precisar</b><small>Paga o que for usado em cada mês. Ex.: horas técnicas, peças, chamados.</small></span>
             </label>
           </fieldset>
+          @if (respostas.quantidade) {
+            <fieldset class="perguntas-item">
+              <legend>Se o contrato começar ou terminar no meio do mês, esse item é cobrado… *</legend>
+              <label class="opcao-item" [class.selecionada]="respostas.faturamento === 'dias'">
+                <input type="radio" name="resposta-faturamento" [checked]="respostas.faturamento === 'dias'" (change)="responder('faturamento', 'dias')" />
+                <span><b>Só pelos dias do contrato naquele mês</b><small>Ex.: contrato começa dia 16 → paga metade do mês.</small></span>
+              </label>
+              <label class="opcao-item" [class.selecionada]="respostas.faturamento === 'mes'">
+                <input type="radio" name="resposta-faturamento" [checked]="respostas.faturamento === 'mes'" (change)="responder('faturamento', 'mes')" />
+                <span><b>Pelo mês inteiro, mesmo com poucos dias</b><small>Ex.: licença mensal cobrada cheia, qualquer que seja o dia de início.</small></span>
+              </label>
+            </fieldset>
+          }
+          @if (respondido()) {
+            <p class="aviso-formulario">Este item é <strong>{{ tipoItem(item.tipo) }}</strong>, com faturamento <strong>{{ item.calcula_pro_rata ? 'com pró-rata' : 'sempre integral' }}</strong>.</p>
+          }
+        } @else {
+          <p class="aviso-formulario">Tipo: <strong>{{ tipoItem(item.tipo) }}</strong> · Faturamento: <strong>{{ item.calcula_pro_rata ? 'com pró-rata' : 'sempre integral' }}</strong><br><small>Para mudar tipo ou faturamento, use a aba <b>Correções de itens</b> no detalhe do contrato (requer aprovação da equipe).</small></p>
         }
-        @if (respondido()) {
-          <p class="aviso-formulario">Este item é <strong>{{ tipoItem(item.tipo) }}</strong>, com faturamento <strong>{{ item.calcula_pro_rata ? 'com pró-rata' : 'sempre integral' }}</strong>.</p>
-        }
-        <p class="dica-formulario">Depois de salvo, o item não muda nome, tipo nem faturamento (para corrigir, exclua e crie outro).</p>
         <footer>
           <button type="button" class="acao-secundaria" (click)="fecharItem()">Cancelar</button>
           <button type="submit" class="acao-primaria" [disabled]="!item.descricao.trim() || !item.unidade_fornecimento.trim() || !respondido()">Continuar</button>
@@ -367,12 +370,7 @@
       <form (ngSubmit)="concluirItem()">
         <p class="aviso-formulario">{{ item.descricao }} · {{ tipoItem(item.tipo) }} · {{ item.calcula_pro_rata ? 'Com pró-rata' : 'Sempre integral' }}</p>
         <div class="grade-formulario">
-          @if (item.salvo) {
-            <div class="ocupa-duas">
-              <label for="item-uf-2">Unidade de Fornecimento (UF) *</label>
-              <input id="item-uf-2" name="unidade_fornecimento" required maxlength="50" placeholder="Ex.: posto, hora, unidade, m²" [(ngModel)]="item.unidade_fornecimento" />
-            </div>
-          }
+
           <div><label for="item-classe">Classe *</label><input id="item-classe" name="classe" required maxlength="80" [(ngModel)]="item.codigo_classe" /></div>
           <div><label for="item-nd">Natureza da despesa (ND) *</label><input id="item-nd" name="nd" required maxlength="80" [(ngModel)]="item.codigo_natureza_despesa" /></div>
           <div><label for="item-siafisico">SIAFÍSICO *</label><input id="item-siafisico" name="siafisico" required maxlength="80" [(ngModel)]="item.codigo_siafisico" /></div>

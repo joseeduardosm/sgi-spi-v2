@@ -48,6 +48,13 @@ class GravacaoParametrosContratos(BaseModel):
     aviso_pncp_dias_uteis: int = Field(..., ge=0, le=30, description="Quantos dias úteis antes do prazo do PNCP o sistema lembra a equipe.")
     parecer_referencial_validade_dias: int = Field(..., ge=1, le=1460, description="Validade do Parecer Referencial da PGE, em dias, desde a emissão.")
     parecer_referencial_vigencia_ate: date = Field(..., description="Data até a qual o Parecer Referencial vigente vale (o enquadramento avisa depois dela).")
+    # Painel: prazo de referência de cada etapa (dias corridos desde o fim da etapa anterior); a medição usa `dias_atraso`
+    prazo_etapa_avaliacao_dias: int = Field(..., ge=1, le=365, description="Painel: dias esperados para a avaliação, desde a conclusão da medição.")
+    prazo_etapa_nota_fiscal_dias: int = Field(..., ge=1, le=365, description="Painel: dias esperados para a nota fiscal, desde a medição (ou a avaliação, quando há).")
+    prazo_etapa_retencao_dias: int = Field(..., ge=1, le=365, description="Painel: dias esperados para a retenção de tributos (Financeiro), desde a nota fiscal.")
+    prazo_etapa_checklist_cadin_dias: int = Field(..., ge=1, le=365, description="Painel: dias esperados para o checklist (desde a nota fiscal) e para o CADIN (desde a retenção e o checklist).")
+    prazo_etapa_consolidado_dias: int = Field(..., ge=1, le=365, description="Painel: dias esperados para o documento consolidado, desde o CADIN.")
+    prazo_etapa_ob_dias: int = Field(..., ge=1, le=365, description="Painel: dias esperados para a OB, desde o consolidado, quando a competência não tem vencimento do pagamento.")
 
     @model_validator(mode="after")
     def _coerencia(self):

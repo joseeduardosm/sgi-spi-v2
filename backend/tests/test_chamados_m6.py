@@ -153,7 +153,7 @@ def test_clique_no_relatorio_abre_a_lista_com_o_mesmo_numero(cliente, admin):
     assert len(lista(resolvido_por=pessoa["usuario_id"], resolvido_de=hoje, resolvido_ate=hoje)) == pessoa["resolvidos_7d"] == 1
     assert len(lista(assumido_por=pessoa["usuario_id"], assumido_de=hoje, assumido_ate=hoje)) == pessoa["assumidos_7d"]
     categoria = r["por_categoria"][0]
-    assert categoria["id"] and len(lista(categoria_id=categoria["id"], aberto_de=hoje, aberto_ate=hoje)) == categoria["abertos"]
+    assert categoria["id"] and len(lista(servico_id=categoria["id"], aberto_de=hoje, aberto_ate=hoje)) == categoria["abertos"]
     assert lista(nota=5, resolvido_de=hoje, resolvido_ate=hoje) == [a] and lista(reabertos=True) == []
     # Sem recorte, a fila continua como era; setor do relatório fora do alcance: recusado
     assert cliente.get(BASE, params={"filtro": "todos"}, headers=tec).json()["total"] == 2
@@ -184,10 +184,10 @@ def test_categoria_itil_separada_do_assunto(cliente, admin):
     assert cliente.delete(f"{BASE}/parametros/categorias-itil/{servidores.json()['id']}", headers=admin).json()["codigo"] == "em_uso"
     assert {x["caminho"] for x in cliente.get(f"{BASE}/categorias-itil", headers=tec).json()} == {"Infraestrutura", "Infraestrutura > Servidores"}
     # Com padrão no assunto, o chamado já nasce classificado
-    cat = next(x for x in cliente.get(f"{BASE}/parametros/categorias", headers=admin).json() if x["id"] == c["ids"]["categoria"])
+    cat = next(x for x in cliente.get(f"{BASE}/parametros/servicos", headers=admin).json() if x["id"] == c["ids"]["categoria"])
     corpo = {k: cat[k] for k in ("nome", "pai_id", "ativa", "visivel_solicitante", "permite_incidente", "permite_requisicao", "setor_id", "responsavel_id",
                                  "sla_tto_id", "sla_ttr_id", "prioridade_padrao", "perguntar_impedindo", "sigilosa", "ordem")}
-    assert cliente.put(f"{BASE}/parametros/categorias/{cat['id']}", json={**corpo, "categoria_itil_id": raiz["id"]}, headers=admin).status_code == 200
+    assert cliente.put(f"{BASE}/parametros/servicos/{cat['id']}", json={**corpo, "categoria_itil_id": raiz["id"]}, headers=admin).status_code == 200
     outro = _abrir(cliente, c["cab"]["solicitante"], c["ids"]["categoria"], titulo="Outro").json()["numero"]
     assert cliente.get(f"{BASE}/{outro}", headers=tec).json()["categoria_itil"] == "Infraestrutura"
 
@@ -216,7 +216,7 @@ def test_atendimento_no_sgi_a_partir_de_uma_data(cliente, admin):
 def test_quem_pode_escolher_o_assunto(cliente, admin):
     """Assunto restrito a setores: só os membros deles (e dos de baixo) veem e abrem; o atendente de outro setor não; Controle total vê tudo."""
     c = _preparar(cliente, admin)
-    r = cliente.post(f"{BASE}/parametros/categorias", json={"nome": "CGP Nomeação", "pai_id": c["ids"]["raiz"], "setores_permitidos": [c["ids"]["setor_rh"]]},
+    r = cliente.post(f"{BASE}/parametros/servicos", json={"nome": "CGP Nomeação", "pai_id": c["ids"]["raiz"], "setores_permitidos": [c["ids"]["setor_rh"]]},
                      headers=admin)
     assert r.status_code == 201 and r.json()["setores_permitidos"] == [c["ids"]["setor_rh"]]
     nomeacao = r.json()["id"]
@@ -228,6 +228,6 @@ def test_quem_pode_escolher_o_assunto(cliente, admin):
     assert _abrir(cliente, c["cab"]["solicitante"], nomeacao).status_code == 201
     # Setor inexistente é recusado; tirar os setores volta a valer "qualquer pessoa"
     corpo = {"nome": "CGP Nomeação", "pai_id": c["ids"]["raiz"]}
-    assert cliente.put(f"{BASE}/parametros/categorias/{nomeacao}", json={**corpo, "setores_permitidos": [99999]}, headers=admin).status_code == 400
-    assert cliente.put(f"{BASE}/parametros/categorias/{nomeacao}", json={**corpo, "setores_permitidos": []}, headers=admin).json()["setores_permitidos"] == []
+    assert cliente.put(f"{BASE}/parametros/servicos/{nomeacao}", json={**corpo, "setores_permitidos": [99999]}, headers=admin).status_code == 400
+    assert cliente.put(f"{BASE}/parametros/servicos/{nomeacao}", json={**corpo, "setores_permitidos": []}, headers=admin).json()["setores_permitidos"] == []
     assert "Informática > CGP Nomeação" in caminhos(c["cab"]["tecnico"])

@@ -345,7 +345,7 @@ def test_exclusao_do_proprio_contrato_com_modificacao_e_qualquer_um_com_controle
     h_ana, h_bia, h_chefe = cabecalho(cliente, "ana-c"), cabecalho(cliente, "bia-c"), cabecalho(cliente, "chefe-c")
     dela = criar_contrato(cliente, h_ana, numero="010/2026")
     da_bia = criar_contrato(cliente, h_bia, numero="011/2026", empresa_id=dela["empresa"]["id"])
-    assert cliente.get(f"/api/contratos/{dela['id']}", headers=h_ana).json()["permissoes"] == {"pode_editar": True, "pode_excluir": True, "pode_administrar": True, "pode_gerir_autoridades": False, "pode_editar_processo_financeiro": True}
+    assert cliente.get(f"/api/contratos/{dela['id']}", headers=h_ana).json()["permissoes"] == {"pode_editar": True, "pode_excluir": True, "pode_administrar": False, "pode_gerir_autoridades": False, "pode_editar_processo_financeiro": True}
     assert cliente.delete(f"/api/contratos/{da_bia['id']}", headers=h_ana).status_code == 403
     assert cliente.delete(f"/api/contratos/{dela['id']}", headers=h_ana).status_code == 204
     assert cliente.get(f"/api/contratos/{da_bia['id']}", headers=h_chefe).json()["permissoes"]["pode_administrar"] is True
@@ -359,7 +359,8 @@ def test_integrante_da_equipe_tem_os_poderes_mesmo_so_com_leitura(cliente, admin
     h_membro, h_leitor = cabecalho(cliente, "membro-leitura"), cabecalho(cliente, "so-leitor")
     contrato = criar_contrato(cliente, admin, equipe={"fiscal_tecnico_suplente": membro})
     permissoes = cliente.get(f"/api/contratos/{contrato['id']}", headers=h_membro).json()["permissoes"]
-    assert permissoes["pode_editar"] is True and permissoes["pode_excluir"] is True and permissoes["pode_administrar"] is True
+    # pode_administrar (aba Eventos) é só de SuperRoot ou controle total: estar na equipe não basta
+    assert permissoes["pode_editar"] is True and permissoes["pode_excluir"] is True and permissoes["pode_administrar"] is False
     assert cliente.get(f"/api/contratos/{contrato['id']}", headers=h_leitor).json()["permissoes"]["pode_editar"] is False
     assert cliente.delete(f"/api/contratos/{contrato['id']}", headers=h_leitor).status_code == 403
     assert cliente.delete(f"/api/contratos/{contrato['id']}", headers=h_membro).status_code == 204

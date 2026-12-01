@@ -62,8 +62,9 @@ def atividade_da_equipe(
     equipe = sessao.get(EquipeTarefas, equipe_id)
     if equipe is None or equipe not in servico.equipes_visiveis(sessao, usuario):
         raise ErroTarefa("Equipe não encontrada.", 404, "nao_encontrado")
-    if not (usuario.superusuario or usuario.id in servico.lideranca(sessao, equipe)):
-        raise ErroTarefa("Só a liderança da equipe vê a atividade diária.", 403, "acl_negado")
+    # Membros (inclusive líderes e dono) e SuperRoot veem o feed da equipe
+    if not (usuario.superusuario or usuario.id in servico.membros(equipe) or usuario.id in servico.lideranca(sessao, equipe)):
+        raise ErroTarefa("Só os membros da equipe veem a atividade.", 403, "acl_negado")
     if de > ate:
         raise ErroTarefa("O início do período é depois do fim.")
     if (ate - de).days + 1 > MAXIMO_DIAS:

@@ -33,6 +33,7 @@ from app.schemas.contratos.execucao import (
     AlteracaoPedirEnvio,
     DespachoCompetencia,
     ResultadoBuscaObSigeo,
+    JuntarObSigeo,
     GrupoFinanceiro,
     PrepostoDoEmail,
     ItemDespesaVariavel,
@@ -743,7 +744,8 @@ def ordem_bancaria(contrato_id: uuid.UUID, competencia_id: uuid.UUID, tarefas: B
 
 
 @roteador.post("/competencias/{competencia_id}/ordem-bancaria/sigeo", response_model=ResultadoBuscaObSigeo, summary="Buscar a OB no SIGEO",
-               description="Procura agora no SIGEO as OBs do Processo Financeiro do contrato cujo texto traz o mês da competência; se a soma for igual ao líquido a pagar, conclui a "
+               description="Procura agora no SIGEO as OBs do Processo Financeiro do contrato cujo texto traz o mês da competência (ou, sem mês, o número da nota fiscal "
+               "da competência, se ela não estiver em outra competência do contrato); se a soma for igual ao líquido a pagar, conclui a "
                "etapa (comprovante em PDF e débito nas NEs). Só com a competência na etapa `ordem_bancaria` e o contrato com Processo Financeiro (`400` nos demais casos). "
                "Se a OB ainda não saiu, ou não dá para ter certeza, nada é alterado e a resposta traz o motivo: a conferência geral do sistema tenta de novo. Mesma permissão do "
                "lançamento da OB (quem edita o contrato ou tem a ação \"Lançar ordem bancária\").",
@@ -758,6 +760,28 @@ def buscar_ob_sigeo(contrato_id: uuid.UUID, competencia_id: uuid.UUID, sessao: S
         if competencia is None:
             raise ErroApi(404, "Competência não encontrada.", "nao_encontrado")
         return ResultadoBuscaObSigeo(**servico_ob_sigeo.buscar_da_competencia(sessao, contrato, competencia))
+
+
+@roteador.post("/competencias/{competencia_id}/ordem-bancaria/sigeo/juntar", response_model=DetalheCompetencia, summary="Juntar a OB sugerida pelo SIGEO",
+               description="Conclui a competência com uma das OBs que a conferência do SIGEO sugeriu e não pôde juntar sozinha (`ob_sigeo_sugestoes` do detalhe; ex.: OB sem "
+               "o mês no texto). Corpo: `{\"codigo\"}`. Gera o comprovante em PDF com o nome de quem confirmou, debita o **valor a pagar** nas NEs escolhidas (como na OB anexada) "
+               "e envia o e-mail de pagamento em segundo plano. `400` se a competência não está na etapa `ordem_bancaria`, se a OB não está entre as sugeridas, se já foi "
+               "juntada a outra competência ou se falta saldo nas NEs. Mesma permissão do lançamento da OB (quem edita o contrato ou tem a ação \"Lançar ordem bancária\").",
+               responses={**NAO_ENCONTRADA, **INVALIDO, **SEM_VINCULO})
+def juntar_ob_sigeo(contrato_id: uuid.UUID, competencia_id: uuid.UUID, corpo: JuntarObSigeo, tarefas: BackgroundTasks, sessao: Session = Depends(obter_sessao),
+                    autor: Usuario = Depends(pode_lancar_ob)):
+    """Junta a OB sugerida, conclui a competência e agenda o e-mail de pagamento."""
+    from app.services.contratos import servico_ob_sigeo
+
+    with traduzir_erros(sessao):
+        contrato = obter_contrato(sessao, contrato_id)
+        competencia = next((c for c in contrato.competencias if c.id == competencia_id), None)
+        if competencia is None:
+            raise ErroApi(404, "Competência não encontrada.", "nao_encontrado")
+        servico_ob_sigeo.juntar_sugerida(sessao, contrato, competencia, corpo.codigo, autor)
+        sessao.commit()
+        tarefas.add_task(servico_notificacoes.notificar_ob, contrato_id, competencia_id, True)
+        return _depois(sessao, contrato_id, competencia_id, autor)
 
 
 @roteador.post("/competencias/{competencia_id}/ordem-bancaria/reenviar-email", response_model=DetalheCompetencia, summary="Reenviar o e-mail de pagamento",

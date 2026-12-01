@@ -282,19 +282,19 @@ def _descricao(a: Afastamento) -> str:
 
 
 def _avisar_aprovadores(sessao: Session, usuario: Usuario, a: Afastamento) -> None:
-    """Autorizador (ou substituto) e CGP: pedido aguardando aprovação (encerrado na decisão)."""
+    """Autoridade (ou substituto) e CGP: pedido aguardando ciência (encerrado na decisão)."""
     ids = set(aprovadores_de(sessao, usuario.id, hoje())) | {u.id for u in usuarios_cgp(sessao)}
     ids.discard(usuario.id)
     notificacoes.notificar(
-        sessao, list(ids), f"{_nome(usuario)} agendou {ROTULOS_TIPO[a.tipo]} e aguarda aprovação",
-        f"{_nome(usuario)} ({setor_do_usuario(usuario)}) agendou {_descricao(a)} e aguarda aprovação.",
+        sessao, list(ids), f"{_nome(usuario)} agendou {ROTULOS_TIPO[a.tipo]} e aguarda ciência da autoridade",
+        f"{_nome(usuario)} ({setor_do_usuario(usuario)}) agendou {_descricao(a)} e aguarda ciência da autoridade.",
         chave=f"afastamento:{a.id}:{a.inicio:%Y%m%d}", categoria="pendencia", prioridade="alta", link="/rh/painel-afastamentos", evento="rh.afastamento_aprovacao")
 
 
 def _superior_da_ciencia(sessao: Session, usuario: Usuario) -> int | None:
-    """Superior imediato que precisa dar o ciente e de acordo; None quando a etapa 1 é dispensada.
+    """Líder imediato que autoriza o pedido (etapa 1); None quando a etapa é dispensada.
 
-    Dispensa: sem superior, superior inativo ou superior que já é o aprovador (autorizador ou substituto em exercício).
+    Dispensa: sem líder, líder inativo ou líder que já é a autoridade (autorizador ou substituto em exercício).
     """
     gestor_id = usuario.gestor_id
     if gestor_id is None or gestor_id == usuario.id:
@@ -310,11 +310,11 @@ def _superior_da_ciencia(sessao: Session, usuario: Usuario) -> int | None:
 
 
 def _avisar_superior(sessao: Session, usuario: Usuario, a: Afastamento) -> None:
-    """Etapa 1: o superior imediato recebe o pedido para dar o ciente e de acordo (encerrado na ciência ou na recusa)."""
+    """Etapa 1: o líder imediato recebe o pedido para autorizar (encerrado na autorização ou na recusa)."""
     notificacoes.notificar(
-        sessao, [usuario.gestor_id], f"{_nome(usuario)} agendou {ROTULOS_TIPO[a.tipo]}: ciente e de acordo",
-        f"{_nome(usuario)} ({setor_do_usuario(usuario)}) agendou {_descricao(a)}. Dê o ciente e de acordo para o pedido seguir à aprovação "
-        "(isso não aprova o pedido).",
+        sessao, [usuario.gestor_id], f"{_nome(usuario)} agendou {ROTULOS_TIPO[a.tipo]}: autorização do líder imediato",
+        f"{_nome(usuario)} ({setor_do_usuario(usuario)}) agendou {_descricao(a)}. Autorize para o pedido seguir à ciência da autoridade "
+        "(isso não agenda definitivamente).",
         chave=f"afastamento:{a.id}:ciencia", categoria="pendencia", prioridade="alta", link="/rh/painel-afastamentos", evento="rh.afastamento_ciencia")
 
 
@@ -507,7 +507,7 @@ def cancelar(sessao: Session, autor: Usuario, afastamento_id: uuid.UUID, justifi
 
 
 def pode_dar_ciencia(sessao: Session, autor: Usuario, a: Afastamento, usuario: Usuario | None = None) -> bool:
-    """Etapa 1: só o superior imediato do solicitante dá o ciente e de acordo (ou recusa)."""
+    """Etapa 1: só o líder imediato do solicitante autoriza (ou recusa)."""
     if a.status != "pendente" or not a.aguarda_ciencia:
         return False
     usuario = usuario or sessao.get(Usuario, a.usuario_id)
@@ -515,7 +515,7 @@ def pode_dar_ciencia(sessao: Session, autor: Usuario, a: Afastamento, usuario: U
 
 
 def pode_decidir(sessao: Session, autor: Usuario, a: Afastamento, cgp: bool | None = None) -> bool:
-    """Etapa 2: aprovar ou recusar. Os aprovadores só decidem depois do ciente; a CGP pode decidir a qualquer momento."""
+    """Etapa 2: autoridade dá ciência ou recusa. A autoridade só decide após a autorização do líder; a CGP pode decidir a qualquer momento."""
     if a.status != "pendente":
         return False
     if cgp if cgp is not None else eh_cgp(sessao, autor):
@@ -526,19 +526,19 @@ def pode_decidir(sessao: Session, autor: Usuario, a: Afastamento, cgp: bool | No
 
 
 def dar_ciencia(sessao: Session, autor: Usuario, afastamento_id: uuid.UUID) -> Afastamento:
-    """Ciente e de acordo do superior imediato: não aprova; avisa o solicitante e libera o pedido para o aprovador."""
+    """Autorização do líder imediato: não agenda definitivamente; avisa o solicitante e libera o pedido para a autoridade."""
     a = _carregar(sessao, afastamento_id)
     if a.status != "pendente" or not a.aguarda_ciencia:
-        raise ErroAfastamento("Este pedido não está aguardando o ciente e de acordo do superior imediato.")
+        raise ErroAfastamento("Este pedido não está aguardando a autorização do líder imediato.")
     if not pode_dar_ciencia(sessao, autor, a):
-        raise SemPermissaoRh("Só o superior imediato do solicitante pode dar o ciente e de acordo.")
+        raise SemPermissaoRh("Só o líder imediato do solicitante pode autorizar.")
     usuario = sessao.get(Usuario, a.usuario_id)
     a.aguarda_ciencia = False
     a.ciencia_por_id, a.ciencia_por_nome, a.ciencia_em = autor.id, _nome(autor), agora_utc()
-    _evento(a, "pendente", "pendente", autor, "Ciente e de acordo do superior imediato")
+    _evento(a, "pendente", "pendente", autor, "Autorização do líder imediato")
     notificacoes.encerrar(sessao, prefixo=f"afastamento:{a.id}:ciencia")
-    _avisar_usuario(sessao, a.usuario_id, a, f"Ciente e de acordo: {ROTULOS_TIPO[a.tipo]}",
-                    f"{_nome(autor)} deu o ciente e de acordo em {_descricao(a)}. O pedido segue para aprovação (ainda não está aprovado).")
+    _avisar_usuario(sessao, a.usuario_id, a, f"Autorização do líder: {ROTULOS_TIPO[a.tipo]}",
+                    f"{_nome(autor)} autorizou {_descricao(a)}. O pedido segue para a ciência da autoridade (ainda não está agendado definitivamente).")
     _avisar_aprovadores(sessao, usuario, a)
     auditar(sessao, autor.login, "rh.afastamento.ciencia", _descricao(a), autor_id=autor.id, alvo_tipo="afastamento", alvo_id=a.id)
     sessao.commit()
@@ -552,8 +552,8 @@ def decidir(sessao: Session, autor: Usuario, afastamento_id: uuid.UUID, aprovar:
     # Na etapa 1 o superior imediato pode recusar (não aprovar); a aprovação só depois do ciente
     if not pode_decidir(sessao, autor, a) and (aprovar or not pode_dar_ciencia(sessao, autor, a)):
         if a.aguarda_ciencia and autor.id != a.usuario_id and autor.id in aprovadores_de(sessao, a.usuario_id, hoje()):
-            raise ErroAfastamento("Este pedido ainda aguarda o ciente e de acordo do superior imediato.", 409, "aguarda_ciencia")
-        raise SemPermissaoRh("Só o autorizador (ou o substituto, se ele estiver afastado) e a CGP podem decidir este pedido.")
+            raise ErroAfastamento("Este pedido ainda aguarda a autorização do líder imediato.", 409, "aguarda_ciencia")
+        raise SemPermissaoRh("Só a autoridade (ou o substituto, se ela estiver afastada) e a CGP podem dar ciência deste pedido.")
     justificativa = (justificativa or "").strip() or None
     if not aprovar and not justificativa:
         raise ErroAfastamento("Informe a justificativa da recusa.")
@@ -568,7 +568,7 @@ def decidir(sessao: Session, autor: Usuario, afastamento_id: uuid.UUID, aprovar:
             _evento(antigo, "aprovado", "cancelado", autor, "Substituído por alteração aprovada")
     notificacoes.encerrar(sessao, prefixo=f"afastamento:{a.id}:")
     if aprovar:
-        _avisar_usuario(sessao, a.usuario_id, a, f"{ROTULOS_TIPO[a.tipo].capitalize()} aprovada(s)", f"{_nome(autor)} aprovou {_descricao(a)}.")
+        _avisar_usuario(sessao, a.usuario_id, a, f"{ROTULOS_TIPO[a.tipo].capitalize()}: ciência da autoridade", f"{_nome(autor)} deu ciência de {_descricao(a)}. As férias estão agendadas.")
     else:
         _avisar_usuario(sessao, a.usuario_id, a, f"{ROTULOS_TIPO[a.tipo].capitalize()} recusada(s)",
                         f"{_nome(autor)} recusou {_descricao(a)}.\n\nJustificativa: {justificativa}")
@@ -657,14 +657,14 @@ def lembrar_pendentes(sessao: Session, dia: date | None = None, dias_espera: int
             continue
         usuario = sessao.get(Usuario, a.usuario_id)
         if a.aguarda_ciencia:
-            # Etapa 1: o lembrete vai só ao superior imediato
-            ids, etapa = {usuario.gestor_id}, "o seu ciente e de acordo"
+            # Etapa 1: o lembrete vai só ao líder imediato
+            ids, etapa = {usuario.gestor_id}, "a sua autorização"
         else:
             ids = set(aprovadores_de(sessao, a.usuario_id, dia)) | {u.id for u in usuarios_cgp(sessao)}
-            etapa = "aprovação"
+            etapa = "ciência da autoridade"
         ids.discard(a.usuario_id)
         if notificacoes.notificar(
-            sessao, list(ids), f"Lembrete: {_nome(usuario)} aguarda {etapa} de {ROTULOS_TIPO[a.tipo]}",
+            sessao, list(ids), f"Lembrete: {_nome(usuario)} aguarda {etapa} ({ROTULOS_TIPO[a.tipo]})",
             f"O pedido de {_descricao(a)} de {_nome(usuario)} aguarda {etapa} há {dias_espera} dias.",
             chave=f"afastamento:{a.id}:lembrete:{dia:%Y%m%d}", categoria="pendencia", prioridade="alta", link="/rh/painel-afastamentos", evento="rh.afastamento_lembrete"):
             lembrados += 1

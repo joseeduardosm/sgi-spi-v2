@@ -308,7 +308,7 @@ class Chamado(Base):
     prioridade: Mapped[str] = mapped_column(String(7), default="normal")
     prioridade_origem: Mapped[str] = mapped_column(String(11), default="categoria")
     impedindo_trabalho: Mapped[bool | None] = mapped_column(Boolean)
-    servico_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados_servicos.id", ondelete="RESTRICT"), index=True)
+    servico_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chamados_servicos.id", ondelete="RESTRICT"), index=True)
     # Classificação técnica (só quem atende vê); nula = pendente de classificação
     categoria_itil_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chamados_categorias_itil.id", ondelete="SET NULL"), index=True)
     # Setor responsável (obrigatório: todo chamado nasce com um setor) e o nome dele no momento da atribuição (histórico legível)
@@ -376,7 +376,7 @@ class Chamado(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc, onupdate=agora_utc)
 
-    servico: Mapped[ServicoChamados] = relationship()
+    servico: Mapped[ServicoChamados | None] = relationship()
     marcadores: Mapped[list[MarcadorChamados]] = relationship(secondary="chamados_marcadores_vinculos", lazy="selectin")
     problema: Mapped[Problema | None] = relationship(foreign_keys=[problema_id])
     categoria_itil: Mapped[CategoriaItilChamados | None] = relationship()
@@ -584,7 +584,6 @@ class RecorrenteChamados(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     nome: Mapped[str] = mapped_column(String(200))
-    servico_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados_servicos.id", ondelete="RESTRICT"))
     titulo: Mapped[str] = mapped_column(String(250))
     descricao: Mapped[str] = mapped_column(Text, default="")
     # Em nome de quem o chamado é aberto (quem cadastrou o recorrente, por padrão)
@@ -603,7 +602,22 @@ class RecorrenteChamados(Base):
     origem_glpi_id: Mapped[int | None] = mapped_column(Integer)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
 
-    servico: Mapped[ServicoChamados] = relationship()
+    destinatarios: Mapped[list["RecorrenteDestinatario"]] = relationship(back_populates="recorrente", cascade="all, delete-orphan")
+
+
+class RecorrenteDestinatario(Base):
+    """Equipe que receberá cada chamado gerado pelo recorrente: um setor ou uma pessoa (exatamente um dos dois)."""
+    __tablename__ = "chamados_recorrentes_destinatarios"
+    __table_args__ = (
+        CheckConstraint("(usuario_id IS NULL) <> (setor_id IS NULL)", name="ck_recorrentes_dest_alvo"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    recorrente_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados_recorrentes.id", ondelete="CASCADE"), index=True)
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"))
+    setor_id: Mapped[int | None] = mapped_column(ForeignKey("setores.id", ondelete="CASCADE"))
+
+    recorrente: Mapped[RecorrenteChamados] = relationship(back_populates="destinatarios")
 
 
 class ExecucaoChamados(Base):

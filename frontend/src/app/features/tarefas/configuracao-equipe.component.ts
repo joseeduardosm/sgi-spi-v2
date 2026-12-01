@@ -114,7 +114,10 @@ export class ConfiguracaoEquipeComponent implements OnInit {
   private readonly roteador = inject(Router);
   protected readonly paleta = PALETA_MARCADORES;
   protected readonly coresSeletor = PALETA_MARCADORES.map((c, i) => ({ cor: c.borda, rotulo: `Cor ${i + 1}` }));
-  protected readonly categorias: [string, string][] = [['a_fazer', 'A fazer'], ['em_andamento', 'Em andamento'], ['em_validacao', 'Em validação'], ['concluida', 'Concluída']];
+  protected readonly categorias: [string, string][] = [
+    ['a_fazer', 'Não iniciado'], ['em_aprovacao', 'Em aprovação'], ['em_andamento', 'Em andamento'],
+    ['atrasado', 'Atrasado'], ['em_validacao', 'Em validação'], ['concluida', 'Concluída'],
+  ];
   protected readonly estagiosEdicao = signal<{ id: string | null; nome: string; categoria: string; cor_indice: number }[]>([]);
   protected readonly classeMarcador = classeMarcador;
   protected readonly editando = signal<Marcador | null>(null);

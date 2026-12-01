@@ -45,6 +45,12 @@ export function nomeCurto(nome: string): string {
           @for (m of t.marcadores; track m.id) { <span [class]="classeMarcador(m.cor_indice)" [title]="m.nome">{{ m.nome }}</span> }
         </div>
       }
+      @if (t.status === 'em_aprovacao') {
+        <small class="selo-info" [class.sua-vez]="lider()" [title]="lider() ? 'RDM aguardando a sua aprovação' : 'Aguardando a aprovação da RDM pela liderança'">◷ Aguardando aprovação{{ lider() ? ' · sua vez' : '' }}</small>
+      }
+      @if (t.status === 'atrasado') {
+        <small class="selo-perigo" title="Tarefa passou do prazo e ainda não foi entregue">⚠ Atrasada</small>
+      }
       @if (t.status === 'em_validacao') {
         <small class="selo-validacao" [class.sua-vez]="lider()" [title]="lider() ? 'Entrega aguardando a sua validação' : 'Entrega aguardando a validação da liderança'">◷ Aguardando validação{{ lider() ? ' · sua vez' : '' }}</small>
       }

@@ -10,8 +10,9 @@ import { CampoArquivoComponent } from '../../../shared/componentes/campo-arquivo
 import { EnvioPdfComponent } from '../../../shared/componentes/envio-pdf/envio-pdf.component';
 import { DialogosService } from '../../../shared/servicos/dialogos.service';
 import { PIPES_FORMATACAO } from '../../../shared/utilitarios/formatadores.pipes';
+import { formatarData, formatarMoeda } from '../../../shared/utilitarios/formatadores';
 import { HtmlConfiavelPipe } from '../../contratacoes/html-confiavel.pipe';
-import { DetalheCompetencia, DocumentoMensal, Etapa } from '../compartilhado/contratos.models';
+import { DetalheCompetencia, DocumentoMensal, Etapa, ObSigeoSugerida } from '../compartilhado/contratos.models';
 import { ExecucaoApiService } from '../compartilhado/execucao-api.service';
 import { ParametrosContratosService } from '../compartilhado/parametros-contratos.service';
 import { ROTULOS_ETAPA } from '../compartilhado/rotulos';
@@ -204,6 +205,18 @@ import { LinkificarPipe } from '../../../shared/utilitarios/linkificar.pipe';
             } @else if (editavel()) {
               <!-- O que a conferência diária do SIGEO viu nesta competência (só quando não pôde concluir sozinha) -->
               @if (d.ob_sigeo_pendencia) { <p class="aviso-bloco" role="status"><strong>SIGEO:</strong> {{ d.ob_sigeo_pendencia }}</p> }
+              <!-- OBs que a conferência achou e não juntou sozinha: a equipe confere e junta com um clique (sem baixar o PDF) -->
+              @for (o of d.ob_sigeo_sugestoes; track o.codigo) {
+                <article class="cartao-arquivo-final">
+                  <span class="icone-arquivo" aria-hidden="true">OB</span>
+                  <div class="dados-arquivo">
+                    <strong class="texto-codigo">{{ o.numero }}</strong>
+                    <small>{{ o.valor | moeda }} · lançada em {{ o.lancamento | dataBr }}</small>
+                    <small>"{{ o.descricao }}"</small>
+                  </div>
+                  <button type="button" class="acao-positiva" [class.carregando]="juntando() === o.codigo" [disabled]="!!juntando()" (click)="juntarOb(o)">Juntar esta OB</button>
+                </article>
+              }
               @if (d.pode_buscar_ob_sigeo) {
                 <div class="acoes-cartao esquerda">
                   <button type="button" class="acao-secundaria" (click)="buscarOb()">Buscar a OB no SIGEO</button>
@@ -425,6 +438,27 @@ export class EtapaFinaisComponent {
   }
 
   /** Busca agora a OB da competência no SIGEO (contrato com Processo Financeiro). */
+  /** Código da OB sugerida que está sendo juntada (desabilita os botões e mostra o carregando). */
+  protected readonly juntando = signal<string | null>(null);
+
+  /** Junta a OB sugerida pela conferência do SIGEO depois de a pessoa confirmar que o pagamento é desta competência. */
+  protected async juntarOb(o: ObSigeoSugerida): Promise<void> {
+    const d = this.detalhe();
+    const ok = await this.dialogos.confirmar({
+      titulo: `Juntar a OB ${o.numero} a esta competência?`,
+      mensagem: `OB de ${formatarMoeda(o.valor)}, lançada em ${formatarData(o.lancamento)}: "${o.descricao}".\n\nConfira se o pagamento é desta competência. `
+        + `O sistema gera o comprovante com o seu nome, debita ${formatarMoeda(d.valor_a_pagar)} nas Notas de Empenho e conclui a competência. `
+        + 'A equipe do contrato, o criador e o SuperRoot podem reabrir (com estorno).',
+      rotuloConfirmar: 'Juntar esta OB e concluir',
+    });
+    if (!ok) return;
+    this.juntando.set(o.codigo);
+    this.api.juntarObSigeo(d.contrato_id, d.id, o.codigo).subscribe({
+      next: (novo) => { this.juntando.set(null); this.atualizado.emit(novo); },
+      error: (e) => { this.juntando.set(null); this.dialogos.mostrarErro(e, 'Não foi possível juntar a OB'); },
+    });
+  }
+
   protected buscarOb(): void {
     buscarObNoSigeo(this.api, this.dialogos, this.detalhe(), (novo) => this.atualizado.emit(novo));
   }

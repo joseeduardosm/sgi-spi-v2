@@ -4,87 +4,230 @@
   AUTOR: José Eduardo Santana Martins
 
   FINALIDADE:
-  Template do painel de contratos: filtros (exercício, empresa e contrato),
-  resumos clicáveis de pendências e alertas, execução orçamentária com
-  gráfico, orçamento executivo e números da carteira.
+  Template do painel de contratos ao vivo, sem rolagem: topo (filtros, atalhos,
+  relógio, "Atualizado às", pausar e tela cheia) e indicadores fixos; o resto
+  em carrossel (etapas e gargalos; execução acumulada e alertas; competências
+  que exigem atenção, em páginas; orçamento executivo).
 
   RESUMO TÉCNICO:
-  Lido por painel.component.ts. Enquanto o signal painel() está vazio mostra
-  o esqueleto de carregamento. O gráfico fica dentro de @defer (on idle) para
-  não atrasar a primeira pintura da tela. Os cartões de resumo são links que
-  abrem as telas dedicadas mantendo os filtros na URL.
+  Lido por painel.component.ts. O contêiner #quadro tem a altura exata do
+  espaço que sobra na janela (calculada no componente) e é o que vai para a
+  tela cheia. Os slides usam o app-carrossel compartilhado (o mesmo do Painel
+  Executivo) e a classe global .slide-painel. Barras de etapas e gargalos são
+  HTML/CSS; o gráfico de linha fica em @defer (on idle) e preenche o cartão.
 
   FINALIDADE DE NEGÓCIO:
-  Dá ao gestor uma visão única do que fazer e de como está a execução
-  financeira dos contratos no ano, com previsto, medido e pago lado a lado.
+  Dá à gestão uma visão única, atualizada sozinha e cabendo numa tela (TV), do
+  que fazer, de onde os pagamentos estão parados e de como está a execução.
 
   CONTEXTO NO SISTEMA:
-  Usa app-cabecalho-modulo, app-grafico, app-orcamento-executivo e
-  app-esqueleto, além dos pipes moeda e percentual. Liga-se às rotas
-  /contratos/minhas-pendencias e /contratos/alertas-de-risco.
+  Usa app-cabecalho-modulo, app-carrossel, app-grafico, app-orcamento-executivo
+  e app-esqueleto, além dos pipes moeda e percentual. Estilos em
+  painel.component.scss.
 
   =============================================================================
 -->
 
-<app-cabecalho-modulo titulo="Painel de contratos" [trilha]="['Painel']" descricao="O que precisa da sua ação, onde está o risco e como está a execução do exercício." />
+<app-cabecalho-modulo titulo="Painel de contratos" [trilha]="['Painel']" descricao="O que precisa da sua ação, onde está o risco e como está a execução do exercício. Atualiza sozinho a cada minuto." />
 
-@if (painel(); as p) {
-  <!-- Filtros do topo: cada troca recarrega o painel inteiro na API -->
-  <form class="filtros-gestao painel-gestao" style="margin-bottom: 18px; border-bottom: 0" (ngSubmit)="carregar()">
-    <select name="exercicio" aria-label="Exercício" [(ngModel)]="exercicio" (change)="carregar()">
-      @for (a of exercicios(); track a) { <option [ngValue]="a">Exercício {{ a }}</option> }
-    </select>
-    <select name="empresa" aria-label="Empresa" [(ngModel)]="empresaId" (change)="carregar()">
-      <option value="">Todas as empresas</option>
-      @for (e of p.empresas; track e.id) { <option [value]="e.id">{{ e.rotulo }}</option> }
-    </select>
-    <select name="contrato" aria-label="Contrato" [(ngModel)]="contratoId" (change)="carregar()">
-      <option value="">Todos os contratos</option>
-      @for (c of p.contratos; track c.id) { <option [value]="c.id">{{ c.rotulo }}</option> }
-    </select>
-  </form>
-
-  <!-- Resumos clicáveis: só o título e o total; o cartão inteiro abre a tela com os cartões detalhados -->
-  <div class="duas-colunas">
-    <a class="cartao-dados cartao-resumo" routerLink="/contratos/minhas-pendencias" aria-labelledby="titulo-pendencias" title="Abrir minhas pendências em cartões">
-      <header><div><h2 id="titulo-pendencias">Minhas pendências</h2><small>Contratos em que você é criador ou integra a equipe.</small></div>
-        <span class="contador-ciencias" [class.completo]="!p.minhas_pendencias.length">{{ p.minhas_pendencias.length }}</span></header>
-    </a>
-
-    <a class="cartao-dados cartao-resumo" routerLink="/contratos/alertas-de-risco" [queryParams]="filtrosUrl()" aria-labelledby="titulo-alertas" title="Abrir os alertas de risco em cartões">
-      <header><div><h2 id="titulo-alertas">Alertas de risco</h2><small>Contratos da carteira em risco{{ alertasAltos() ? ' · ' + alertasAltos() + ' de alta gravidade' : '' }}.</small></div>
-        <span class="contador-ciencias" [class.completo]="!p.alertas.length">{{ p.alertas.length }}</span></header>
-    </a>
-  </div>
-
-  <!-- Execução orçamentária: totais do exercício e gráfico mensal (o gráfico só carrega quando o navegador fica ocioso, via defer) -->
-  <section class="cartao-dados" aria-labelledby="titulo-execucao-orcamentaria">
-    <header>
-      <div><h2 id="titulo-execucao-orcamentaria">Execução orçamentária {{ p.execucao.exercicio }}</h2><small>Previsto (previsão mensal) × medido (medições concluídas) × pago (Ordens Bancárias, no mês da competência paga).</small></div>
-    </header>
-    <div class="corpo">
-      <div class="indicadores">
-        <div class="indicador"><span>Previsto no exercício</span><strong>{{ p.execucao.total_previsto | moeda }}</strong></div>
-        <div class="indicador"><span>Medido</span><strong>{{ p.execucao.total_medido | moeda }}</strong></div>
-        <div class="indicador destaque"><span>Pago</span><strong>{{ p.execucao.total_pago | moeda }}</strong><small>{{ percentualPago() | percentual }} do previsto</small></div>
-        <div class="indicador"><span>Saldo de empenho</span><strong>{{ p.execucao.saldo_empenho | moeda }}</strong><small>de {{ p.execucao.empenhado | moeda }} empenhados</small></div>
+<section #quadro class="painel-vivo" [class.em-tela-cheia]="telaCheia()" [style.height.px]="telaCheia() ? null : altura()" aria-label="Painel de contratos">
+  @if (painel(); as p) {
+    <!-- Topo: filtros (ou o resumo deles, em tela cheia), atalhos, relógio, última atualização, pausar e tela cheia -->
+    <header class="painel-vivo-topo">
+      @if (telaCheia()) {
+        <div class="painel-vivo-titulo"><span class="sobretitulo">Contratos</span><h1>Painel de contratos</h1><small>{{ resumoFiltros() }}</small></div>
+      } @else {
+        <form class="filtros-gestao" (ngSubmit)="carregar()">
+          <select name="exercicio" aria-label="Exercício" [(ngModel)]="exercicio" (change)="carregar()">
+            @for (a of exercicios(); track a) { <option [ngValue]="a">Exercício {{ a }}</option> }
+          </select>
+          <select name="empresa" aria-label="Empresa" [(ngModel)]="empresaId" (change)="carregar()">
+            <option value="">Todas as empresas</option>
+            @for (e of p.empresas; track e.id) { <option [value]="e.id">{{ e.rotulo }}</option> }
+          </select>
+          <select name="contrato" aria-label="Contrato" [(ngModel)]="contratoId" (change)="carregar()">
+            <option value="">Todos os contratos</option>
+            @for (c of p.contratos; track c.id) { <option [value]="c.id">{{ c.rotulo }}</option> }
+          </select>
+          <!-- Atalhos para as telas com os cartões detalhados (antes eram dois cartões grandes) -->
+          <a class="acao-secundaria acao-pequena" routerLink="/contratos/minhas-pendencias" title="Abrir minhas pendências em cartões">Minhas pendências <b>{{ p.minhas_pendencias.length }}</b></a>
+          <a class="acao-secundaria acao-pequena" routerLink="/contratos/alertas-de-risco" [queryParams]="filtrosUrl()" title="Abrir os alertas de risco em cartões">Alertas de risco <b>{{ p.alertas.length }}</b></a>
+        </form>
+      }
+      <div class="painel-vivo-lado">
+        <span class="painel-vivo-relogio texto-codigo" aria-label="Hora atual">{{ relogio() }}</span>
+        <span class="selo-situacao" [class.alerta]="semConexao()" role="status">{{ semConexao() ? 'Sem conexão · dados de ' + atualizadoAs() : 'Atualizado às ' + atualizadoAs() }}</span>
+        <button type="button" class="acao-secundaria acao-pequena" (click)="pausado.set(!pausado())" [attr.aria-pressed]="pausado()">{{ pausado() ? '▶ Retomar' : '⏸ Pausar' }}</button>
+        @if (podeTelaCheia) { <button type="button" class="acao-secundaria acao-pequena" (click)="alternarTelaCheia()">{{ telaCheia() ? 'Sair da tela cheia' : 'Tela cheia' }}</button> }
       </div>
-      @defer (on idle) { <app-grafico tipo="bar" titulo="Gráfico mensal de previsto, medido e pago (em milhares de reais)" formato="moedaMil"
-                   [rotulos]="rotulosMeses()" [series]="series()" [altura]="260" /> } @placeholder { <app-esqueleto tipo="cartao" /> }
+    </header>
+
+    <!-- Indicadores do topo, sempre à vista (os clicáveis levam à lista correspondente) -->
+    @let i = p.indicadores;
+    <div class="painel-vivo-indicadores">
+      <a class="indicador" routerLink="/contratos" title="Abrir a carteira de contratos">
+        <span>Contratos ativos</span><strong>{{ i.contratos_ativos }}</strong><small>{{ i.valor_global_ativos | moeda }} em valor global</small>
+      </a>
+      <a class="indicador" routerLink="/contratos/painel/lista" [queryParams]="lista('execucao')" title="Ver a execução por contrato">
+        <span>Execução do exercício {{ p.execucao.exercicio }}</span><strong>{{ i.percentual_pago | percentual }}</strong>
+        <div class="barra-execucao" role="img" [attr.aria-label]="'Pago ' + (i.percentual_pago | percentual) + '; previsto até agora ' + (i.percentual_previsto_ate_hoje | percentual)">
+          <span class="preenchido" [style.width.%]="largura(i.percentual_pago, 100)"></span>
+          <span class="marca" [style.left.%]="largura(i.percentual_previsto_ate_hoje, 100)"></span>
+        </div>
+        <small>{{ p.execucao.total_pago | moeda }} pagos · marca: {{ i.percentual_previsto_ate_hoje | percentual }} previsto até este mês</small>
+      </a>
+      <a class="indicador" routerLink="/contratos/painel/lista" [queryParams]="lista('andamento')" title="Ver as competências em andamento">
+        <span>Competências em andamento</span><strong>{{ i.competencias_em_andamento }}</strong><small>{{ i.valor_em_andamento | moeda }} estimados</small>
+      </a>
+      <a class="indicador" routerLink="/contratos/painel/lista" [queryParams]="lista('atrasadas')" title="Ver as competências atrasadas">
+        <span>Competências atrasadas</span><strong [class.texto-perigo]="i.competencias_atrasadas > 0">{{ i.competencias_atrasadas }}</strong>
+        <small>@if (i.atrasadas_criticas) { <span class="selo-situacao perigo">Crítico</span> {{ i.atrasadas_criticas }} com mais que o dobro do prazo } @else { nenhuma crítica }</small>
+      </a>
+      <a class="indicador" routerLink="/contratos/painel/lista" [queryParams]="lista('a_vencer')" title="Ver os contratos vencendo em 90 dias">
+        <span>Vencendo em 90 dias</span><strong>{{ i.contratos_a_vencer }}</strong><small>contratos a vencer</small>
+      </a>
+      <a class="indicador" routerLink="/contratos" [queryParams]="{ ob_para_conferir: 1 }" title="Abrir a carteira com o filtro OB para conferir">
+        <span>OB para conferir</span><strong [class.texto-alerta]="i.obs_para_conferir > 0">{{ i.obs_para_conferir }}</strong><small>OBs do SIGEO esperando a equipe</small>
+      </a>
     </div>
-  </section>
 
-  <!-- Visão executiva do orçamento da carteira (componente compartilhado do módulo) -->
-  <app-orcamento-executivo [carteira]="p.orcamento" [hoje]="p.hoje" />
+    <!-- Carrossel: ocupa todo o espaço que sobra (sem rolagem da página); passa sozinho a cada 20 s -->
+    <app-carrossel [total]="totalSlides()" [rotulos]="rotulosSlides()" descricao="Painel de contratos" [segundos]="20" [pausado]="pausado()" [(atual)]="slide">
 
-  <!-- Números gerais da carteira de contratos -->
-  <div class="indicadores">
-    <div class="indicador"><span>Contratos ativos</span><strong>{{ p.numeros.contratos_ativos }}</strong></div>
-    <div class="indicador"><span>A vencer (90 dias)</span><strong>{{ p.numeros.contratos_a_vencer }}</strong></div>
-    <div class="indicador"><span>Encerrados</span><strong>{{ p.numeros.contratos_encerrados }}</strong></div>
-    <div class="indicador"><span>Valor global dos ativos</span><strong>{{ p.numeros.valor_global_ativos | moeda }}</strong></div>
-    <div class="indicador"><span>Base mensal dos ativos</span><strong>{{ p.numeros.base_mensal_ativos | moeda }}</strong></div>
-  </div>
-} @else {
-  <app-esqueleto tipo="painel" [linhas]="4" />
-}
+      <!-- 1. Onde estão as competências (fluxo em colunas) e gargalos (% do prazo usado), um embaixo do outro -->
+      <div class="slide-painel">
+        <div class="slide-vivo fluxo-e-gargalos">
+          <section class="cartao-dados" aria-labelledby="titulo-etapas">
+            <header><div><h2 id="titulo-etapas">Onde estão as competências</h2><small>Uma coluna por etapa, na ordem do processo. A barrinha mostra quanto de cada etapa está atrasado.</small></div>
+              <p class="legenda-painel"><span class="ponto info"></span> No prazo <span class="ponto perigo"></span> Atrasada</p></header>
+            <div class="fluxo-etapas">
+              @for (e of p.etapas; track e.etapa; let n = $index) {
+                @let total = e.no_prazo + e.atrasadas;
+                <a class="etapa-fluxo" routerLink="/contratos/painel/lista" [queryParams]="lista('etapa', e.etapa)" [title]="'Ver as competências na etapa ' + e.rotulo">
+                  <span class="passo texto-codigo">{{ n + 1 }}/{{ p.etapas.length }}</span>
+                  <span class="nome">{{ e.rotulo }}</span>
+                  <strong class="quantidade" [class.zero]="!total">{{ total }}</strong>
+                  <!-- Proporção dentro da etapa (cheia = todas as competências dela), e não comparação entre etapas -->
+                  <span class="proporcao" role="img" [attr.aria-label]="e.rotulo + ': ' + e.no_prazo + ' no prazo e ' + e.atrasadas + ' atrasada(s)'">
+                    @if (total) {
+                      <span class="parte info" [style.width.%]="largura(e.no_prazo, total)"></span><span class="parte perigo" [style.width.%]="largura(e.atrasadas, total)"></span>
+                    }
+                  </span>
+                  @if (!total) { <span class="situacao vazio">nenhuma</span> }
+                  @else if (e.atrasadas) { <span class="situacao atrasada">{{ e.atrasadas }} atrasada{{ e.atrasadas > 1 ? 's' : '' }}</span> }
+                  @else { <span class="situacao no-prazo">todas no prazo</span> }
+                  <span class="valor">{{ e.valor | moeda }}</span>
+                </a>
+              }
+            </div>
+          </section>
+
+          <section class="cartao-dados" aria-labelledby="titulo-gargalos">
+            <header><div><h2 id="titulo-gargalos">Gargalos: quanto do prazo cada etapa usa</h2><small>Tempo médio em {{ p.execucao.exercicio }} ÷ prazo de referência da etapa (Parâmetros); a linha marca 100%.</small></div>
+              <p class="legenda-painel"><span class="ponto info"></span> Dentro do prazo <span class="ponto alerta"></span> Acima <span class="traco"></span> 100% do prazo</p></header>
+            <ul class="barras-painel gargalos corpo">
+              @for (g of p.gargalos; track g.etapa) {
+                <li><a routerLink="/contratos/painel/lista" [queryParams]="lista('gargalo', g.etapa)" [title]="g.quantidade + ' competência(s) na média. Ver as competências'">
+                  <span class="rotulo">{{ g.rotulo }}</span>
+                  <span class="trilho" role="img" [attr.aria-label]="g.rotulo + ': ' + textoPrazo(g.dias_medios, g.referencia)">
+                    @if (g.dias_medios !== null && +g.dias_medios > 0) {
+                      <span class="parte" [class.info]="!acimaDaReferencia(g.dias_medios, g.referencia)" [class.alerta]="acimaDaReferencia(g.dias_medios, g.referencia)"
+                            [style.width.%]="largura(usoDoPrazo(g.dias_medios, g.referencia), maiorUso())"></span>
+                    }
+                    <span class="referencia" [style.left]="posicao(largura(100, maiorUso()))"></span>
+                    <b [class.texto-alerta]="acimaDaReferencia(g.dias_medios, g.referencia)">{{ g.dias_medios === null ? '—' : percentualUso(g.dias_medios, g.referencia) }}</b>
+                    <em>{{ textoPrazo(g.dias_medios, g.referencia) }}</em>
+                  </span>
+                </a></li>
+              }
+              <!-- Eixo horizontal: 0% a 100% e além, em degraus redondos -->
+              <li class="eixo" aria-hidden="true"><span class="rotulo"></span><span class="trilho escala">@for (t of marcasUso(); track t) { <span [style.left]="posicao(largura(t, maiorUso()))">{{ t }}%</span> }</span></li>
+            </ul>
+          </section>
+        </div>
+      </div>
+
+      <!-- 2. Execução acumulada do exercício e alertas -->
+      <div class="slide-painel">
+        <div class="slide-vivo larga-estreita">
+          <section class="cartao-dados" aria-labelledby="titulo-acumulado">
+            <header>
+              <div><h2 id="titulo-acumulado">Execução do exercício {{ p.execucao.exercicio }} (acumulado)</h2><small>Previsto × pago (OBs, no mês da competência), em milhares de reais.</small></div>
+              <div class="painel-vivo-lado">
+                @if (diferencaAtual() > 0) { <span class="selo-situacao perigo">{{ diferencaAtual() | moeda }} abaixo do previsto</span> }
+                <a class="acao-secundaria acao-pequena" routerLink="/contratos/painel/lista" [queryParams]="lista('execucao')">Ver por contrato</a>
+              </div>
+            </header>
+            <div class="corpo grafico-preenche clicavel" role="link" tabindex="0" title="Ver a execução por contrato" (click)="abrirLista('execucao')" (keydown.enter)="abrirLista('execucao')">
+              @defer (on idle) {
+                <app-grafico tipo="line" titulo="Previsto e pago acumulados no exercício (em milhares de reais)" formato="moedaMil" [rotulos]="rotulosMeses()" [series]="seriesAcumuladas()" [altura]="0" />
+              } @placeholder { <app-esqueleto tipo="cartao" /> }
+            </div>
+          </section>
+
+          <section class="cartao-dados" aria-labelledby="titulo-alertas-lista">
+            <header><div><h2 id="titulo-alertas-lista">Alertas</h2><small>Contratos em risco, mais graves primeiro.</small></div>
+              <a class="acao-secundaria acao-pequena" routerLink="/contratos/alertas-de-risco" [queryParams]="filtrosUrl()">Ver todos ({{ p.alertas.length }})</a></header>
+            <ul class="lista-alertas-painel">
+              @for (a of alertasResumo(); track a.contrato_id) {
+                <li>
+                  <span class="icone-alerta" [class.alta]="a.gravidade === 'alta'" aria-hidden="true">!</span>
+                  <a [routerLink]="a.riscos[0].rota"><strong><span class="texto-codigo">{{ a.contrato_numero }}</span> · {{ a.contrato_apelido || a.empresa }}</strong>
+                    <small>{{ a.riscos[0].descricao }}{{ a.riscos.length > 1 ? ' (+' + (a.riscos.length - 1) + ')' : '' }}</small></a>
+                </li>
+              } @empty { <li class="estado-vazio">Nenhum contrato em risco.</li> }
+            </ul>
+          </section>
+        </div>
+      </div>
+
+      <!-- 3. Competências que exigem atenção: uma página por slide, para caber sem rolagem (todas as colunas ordenáveis) -->
+      @for (pagina of paginasAtencao(); track $index; let n = $index) {
+        <div class="slide-painel">
+          <section class="cartao-dados slide-vivo" [attr.aria-labelledby]="'titulo-atencao-' + n">
+            <header><div><h2 [id]="'titulo-atencao-' + n">Competências que exigem atenção{{ paginasAtencao().length > 1 ? ' · ' + (n + 1) + '/' + paginasAtencao().length : '' }}</h2>
+              <small>Atrasadas na etapa atual ({{ p.atencao.length }}), ordenadas por dias além do prazo de referência.</small></div>
+              <a class="acao-secundaria acao-pequena" routerLink="/contratos/painel/lista" [queryParams]="lista('atrasadas')">Ver todas ({{ i.competencias_atrasadas }})</a></header>
+            <div class="tabela-gestao-envoltorio">
+              <table class="tabela-gestao">
+                <thead>
+                  <tr>
+                    <th [attr.aria-sort]="sentido('contrato')"><button type="button" class="ordenar-coluna" [class.ativa]="ordenarPor() === 'contrato'" (click)="ordenar('contrato')" title="Ordenar por contrato">Contrato<span aria-hidden="true">{{ seta('contrato') }}</span></button></th>
+                    <th [attr.aria-sort]="sentido('empresa')"><button type="button" class="ordenar-coluna" [class.ativa]="ordenarPor() === 'empresa'" (click)="ordenar('empresa')" title="Ordenar por empresa">Empresa<span aria-hidden="true">{{ seta('empresa') }}</span></button></th>
+                    <th [attr.aria-sort]="sentido('competencia')"><button type="button" class="ordenar-coluna" [class.ativa]="ordenarPor() === 'competencia'" (click)="ordenar('competencia')" title="Ordenar por competência">Competência<span aria-hidden="true">{{ seta('competencia') }}</span></button></th>
+                    <th [attr.aria-sort]="sentido('etapa')"><button type="button" class="ordenar-coluna" [class.ativa]="ordenarPor() === 'etapa'" (click)="ordenar('etapa')" title="Ordenar por etapa">Etapa atual<span aria-hidden="true">{{ seta('etapa') }}</span></button></th>
+                    <th class="num" [attr.aria-sort]="sentido('valor')"><button type="button" class="ordenar-coluna" [class.ativa]="ordenarPor() === 'valor'" (click)="ordenar('valor')" title="Ordenar por valor">Valor<span aria-hidden="true">{{ seta('valor') }}</span></button></th>
+                    <th class="num" [attr.aria-sort]="sentido('dias')"><button type="button" class="ordenar-coluna" [class.ativa]="ordenarPor() === 'dias'" (click)="ordenar('dias')" title="Ordenar por dias na etapa">Dias na etapa<span aria-hidden="true">{{ seta('dias') }}</span></button></th>
+                    <th [attr.aria-sort]="sentido('pendencia')"><button type="button" class="ordenar-coluna" [class.ativa]="ordenarPor() === 'pendencia'" (click)="ordenar('pendencia')" title="Ordenar por pendência">Pendência<span aria-hidden="true">{{ seta('pendencia') }}</span></button></th>
+                    <th [attr.aria-sort]="sentido('excesso')"><button type="button" class="ordenar-coluna" [class.ativa]="ordenarPor() === 'excesso'" (click)="ordenar('excesso')" title="Ordenar por dias além do prazo">Situação<span aria-hidden="true">{{ seta('excesso') }}</span></button></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (a of pagina; track a.contrato_id + a.competencia + a.etapa) {
+                    <tr class="linha-clicavel linha-link">
+                      <td data-rotulo="Contrato"><a class="link-contrato texto-codigo" [routerLink]="a.rota" [title]="'Abrir a execução de ' + a.competencia">{{ a.contrato_numero }}</a>@if (a.contrato_apelido) { <small>{{ a.contrato_apelido }}</small> }</td>
+                      <td data-rotulo="Empresa">{{ a.empresa }}</td>
+                      <td data-rotulo="Competência" class="texto-codigo">{{ a.competencia }}</td>
+                      <td data-rotulo="Etapa atual"><span class="selo-situacao inativo">{{ a.etapa_rotulo }}</span></td>
+                      <td data-rotulo="Valor" class="num">{{ a.valor | moeda }}</td>
+                      <td data-rotulo="Dias na etapa" class="num texto-codigo">{{ a.dias_na_etapa }} <small>/ {{ a.referencia }}</small></td>
+                      <td data-rotulo="Pendência">{{ a.pendencia }}</td>
+                      <td data-rotulo="Situação"><span class="selo-situacao" [class.perigo]="a.gravidade === 'alta'" [class.alerta]="a.gravidade === 'media'">+{{ a.excesso }} dias</span></td>
+                    </tr>
+                  } @empty { <tr><td colspan="8" class="estado-vazio">Nenhuma competência atrasada.</td></tr> }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      }
+
+      <!-- 4. Visão executiva do orçamento da carteira (componente compartilhado do módulo) -->
+      <div class="slide-painel">
+        <div class="slide-vivo orcamento"><app-orcamento-executivo [carteira]="p.orcamento" [hoje]="p.hoje" /></div>
+      </div>
+    </app-carrossel>
+  } @else {
+    <app-esqueleto tipo="painel" [linhas]="4" />
+  }
+</section>

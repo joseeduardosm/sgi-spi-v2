@@ -10,7 +10,7 @@ import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto
 import { DialogosService } from '../../shared/servicos/dialogos.service';
 import { CabecalhoRedeComponent } from './cabecalho-rede.component';
 import { RedeApiService } from './rede-api.service';
-import { NoTopologia, ROTULOS_FUNCAO_EQUIPAMENTO, ROTULOS_PING, ROTULOS_TIPO_EQUIPAMENTO } from './rede.models';
+import { focarArvore, NoTopologia, ROTULOS_FUNCAO_EQUIPAMENTO, ROTULOS_PING, ROTULOS_TIPO_EQUIPAMENTO } from './rede.models';
 
 /** Id do grupo "Sem ligação" (não é um equipamento: junta os que não têm cabo para outro equipamento). */
 const SEM_LIGACAO = 'sem-ligacao';
@@ -33,6 +33,8 @@ const SEM_LIGACAO = 'sem-ligacao';
     .caixa-org[data-cor='laranja'] { --cor-rack: var(--spi-atencao); }
     .caixa-org[data-cor='vermelho'] { --cor-rack: var(--spi-perigo); }
     .caixa-org.pendencia { border-style: dashed; }
+    /* Equipamento escolhido no "Focar em" */
+    .caixa-org.em-foco { outline: 2px solid var(--spi-vermelho); outline-offset: 2px; }
     .portas-baixo { color: var(--spi-perigo); }
     /* Função e ping do equipamento, embaixo do nome */
     .selos-org { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin: 2px 0; }
@@ -60,11 +62,12 @@ const SEM_LIGACAO = 'sem-ligacao';
 
         <div class="organograma-barra" role="toolbar" aria-label="Topologia">
           <span class="organograma-resumo">{{ total() }} equipamento(s) · {{ semLigacao() }} sem ligação</span>
-          @if (candidatosNucleo().length > 1) {
-            <label class="nucleo-topologia">Núcleo
-              <select aria-label="Equipamento no topo da árvore" [ngModel]="raizEscolhida()" (ngModelChange)="trocarNucleo($event)">
-                <option [ngValue]="null">Pela função (padrão)</option>
-                @for (c of candidatosNucleo(); track c.id) { <option [ngValue]="c.id">{{ c.nome }}</option> }
+          @if (candidatosFoco().length > 1) {
+            <!-- "Focar em": mostra só o ramo do equipamento (a subida até o core e o que fica abaixo dele), sem inverter a árvore -->
+            <label class="nucleo-topologia">Focar em
+              <select aria-label="Mostrar só o ramo deste equipamento" [ngModel]="foco()" (ngModelChange)="trocarFoco($event)">
+                <option [ngValue]="null">Rede inteira</option>
+                @for (c of candidatosFoco(); track c.id) { <option [ngValue]="c.id">{{ c.nome }}</option> }
               </select></label>
           }
           <div class="chips-filtro" role="group" aria-label="Exibição">
@@ -90,7 +93,7 @@ const SEM_LIGACAO = 'sem-ligacao';
 
     <ng-template #no let-n let-pai="pai">
       <li class="no-org">
-        <div class="caixa-org" [class.pendencia]="n.id === semLigacaoId" [attr.data-cor]="n.rack_cor">
+        <div class="caixa-org" [class.pendencia]="n.id === semLigacaoId" [class.em-foco]="n.id === foco()" [attr.data-cor]="n.rack_cor">
           @if (n.id === semLigacaoId) {
             <button type="button" class="titulo-org" (click)="alternar(n)">
               <span class="tipo-org">Pendência do cadastro</span>
@@ -144,11 +147,16 @@ export class TopologiaRedeComponent implements OnInit {
   protected readonly carregando = signal(true);
   /** Equipamentos abertos (mostram os filhos). Começa só com as raízes: cada clique abre um nível. */
   protected readonly abertos = signal<string[]>([]);
-  protected readonly raizEscolhida = signal<string | null>(this.lerLocal('topologia-raiz'));
+  /** Equipamento em foco ("Focar em"): só o ramo dele aparece. Nulo = rede inteira. */
+  protected readonly foco = signal<string | null>(this.lerLocal('topologia-foco'));
+  /** A árvore inteira, como veio da API (o foco recorta a partir dela, sem buscar de novo). */
+  private arvore: NoTopologia[] = [];
+  /** O grupo "Sem ligação" (só aparece na rede inteira). */
+  private grupoSolto: NoTopologia[] = [];
   protected readonly total = signal(0);
   protected readonly semLigacao = signal(0);
   /** Switches e roteadores ligados: os que podem ficar no topo. */
-  protected readonly candidatosNucleo = signal<{ id: string; nome: string }[]>([]);
+  protected readonly candidatosFoco = signal<{ id: string; nome: string }[]>([]);
   private readonly palco = viewChild<ElementRef<HTMLElement>>('palco');
   private readonly lona = viewChild<ElementRef<HTMLElement>>('lona');
   protected readonly vertical = signal(this.lerLocal('topologia-formato') === 'vertical');
@@ -163,7 +171,7 @@ export class TopologiaRedeComponent implements OnInit {
 
   private carregar(): void {
     this.carregando.set(true);
-    this.api.topologia(this.raizEscolhida()).subscribe({
+    this.api.topologia().subscribe({
       next: (t) => {
         let total = t.sem_ligacao.length;
         const candidatos: { id: string; nome: string }[] = [];
@@ -175,24 +183,40 @@ export class TopologiaRedeComponent implements OnInit {
         t.raizes.forEach(visitar);
         this.total.set(total);
         this.semLigacao.set(t.sem_ligacao.length);
-        this.candidatosNucleo.set(candidatos.sort((a, b) => a.nome.localeCompare(b.nome)));
-        const grupoSolto: NoTopologia[] = t.sem_ligacao.length ? [{
+        this.candidatosFoco.set(candidatos.sort((a, b) => a.nome.localeCompare(b.nome)));
+        this.grupoSolto = t.sem_ligacao.length ? [{
           id: SEM_LIGACAO, nome: 'Sem ligação', tipo: 'outro', funcao: null, ping_situacao: null, assumiu: false, rack_nome: '', rack_cor: null, sala: '', ip_gerencia: '', portas_total: 0, portas_up: 0, portas_down: 0,
           pontos: 0, bens: 0, porta_acima: '', porta_no_pai: '', cabos_com_pai: 0, tambem_ligado: [], filhos: t.sem_ligacao,
         }] : [];
-        this.raizes.set([...t.raizes, ...grupoSolto]);
-        this.abertos.set(t.raizes.map((r) => r.id));
+        this.arvore = t.raizes;
         this.carregando.set(false);
-        this.reajustar();
+        this.aplicarFoco();
       },
       error: (e) => { this.carregando.set(false); this.dialogos.mostrarErro(e, 'Não foi possível montar a topologia'); },
     });
   }
 
-  protected trocarNucleo(id: string | null): void {
-    this.raizEscolhida.set(id);
-    this.gravarLocal('topologia-raiz', id ?? '');
-    this.carregar();
+  /**
+   * Mostra a árvore inteira ou só o ramo do equipamento em foco (a subida até o core e o que fica abaixo dele).
+   * O topo é sempre o core: o foco só recorta, nunca inverte (decisão do usuário).
+   */
+  private aplicarFoco(): void {
+    const recorte = this.foco() ? focarArvore(this.arvore, this.foco()!) : null;
+    if (this.foco() && !recorte) this.trocarFoco(null); // o equipamento guardado saiu da árvore: volta para a rede inteira
+    if (recorte) {
+      this.raizes.set(recorte.raizes);
+      this.abertos.set(recorte.caminho);
+    } else {
+      this.raizes.set([...this.arvore, ...this.grupoSolto]);
+      this.abertos.set(this.arvore.map((r) => r.id));
+    }
+    this.reajustar();
+  }
+
+  protected trocarFoco(id: string | null): void {
+    this.foco.set(id);
+    this.gravarLocal('topologia-foco', id ?? '');
+    if (this.arvore.length) this.aplicarFoco();
   }
 
   protected aberto(n: NoTopologia): boolean {

@@ -74,7 +74,7 @@ def _inicio_do_dia() -> datetime:
 def chamados(sessao: Session, setores: set[int] | None) -> list[Chamado]:
     """Só os abertos (decisão do usuário: resolvido não aparece no painel; conta só no indicador "resolvidos hoje"). O histórico importado não entra."""
     consulta = (
-        select(Chamado).options(selectinload(Chamado.categoria))
+        select(Chamado).options(selectinload(Chamado.servico), selectinload(Chamado.marcadores))
         .where(Chamado.excluido_em.is_(None), Chamado.importado.is_(False), Chamado.status_base.in_(STATUS_ABERTOS))
         .order_by(Chamado.aberto_em).limit(MAXIMO_ITENS)
     )

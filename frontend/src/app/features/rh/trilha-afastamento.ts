@@ -14,8 +14,8 @@ export function trilhaAfastamento(a: Afastamento): EtapaTrilha[] {
   const gozo: EstadoEtapa = a.status === 'gozado' ? 'concluida' : a.status === 'aprovado' ? 'atual' : 'bloqueada';
   return [
     { id: 'solicitado', rotulo: 'Solicitado', estado: 'concluida', titulo: a.solicitado_em },
-    { id: 'ciencia', rotulo: 'Ciência do superior', estado: ciencia, subtitulo: a.ciencia_em ? `por ${a.ciencia_por_nome}` : a.aguarda_ciencia ? 'ciente e de acordo' : 'dispensada' },
-    { id: 'aprovacao', rotulo: 'Aprovação', estado: aprovacao, subtitulo: recusado ? 'recusado' : aprovacao === 'atual' ? 'autorizador, substituto ou CGP' : undefined },
+    { id: 'ciencia', rotulo: 'Autorização do líder', estado: ciencia, subtitulo: a.ciencia_em ? `por ${a.ciencia_por_nome}` : a.aguarda_ciencia ? 'autorizar' : 'dispensada' },
+    { id: 'aprovacao', rotulo: 'Ciência da autoridade', estado: aprovacao, subtitulo: recusado ? 'recusado' : aprovacao === 'atual' ? 'autoridade, substituto ou CGP' : undefined },
     { id: 'gozo', rotulo: 'Gozo', estado: gozo, subtitulo: gozo === 'atual' ? 'aprovado, aguardando o período' : undefined },
   ];
 }

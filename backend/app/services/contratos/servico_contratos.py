@@ -79,13 +79,14 @@ CAMPOS_AUDITADOS = (
     "modalidade_contratacao", "exige_garantia", "garantia_modalidade", "garantia_percentual", "garantia_valor", "garantia_emissor", "garantia_cnpj_emissor", "garantia_apolice",
 )
 # Campos do item que não mudam depois de salvo (mudar exigiria excluir e criar outro item)
-CAMPOS_ITEM_IMUTAVEIS = ("descricao", "tipo")
-# calcula_pro_rata pode ser corrigido, mas só via versionar_item() (não pelo PUT normal do contrato)
-CAMPOS_ITEM_SO_VIA_VERSAO = ("calcula_pro_rata",)
-# Campos do item que podem ser editados a qualquer momento (até a geração das competências)
+# Nada mais é imutável no PUT; tipo e calcula_pro_rata precisam passar por CorrecaoItens
+CAMPOS_ITEM_IMUTAVEIS: tuple[str, ...] = ()
+# Campos que só podem ser corrigidos via CorrecaoItens (votação coletiva), não pelo PUT direto
+CAMPOS_ITEM_SO_VIA_VERSAO = ("calcula_pro_rata", "tipo")
+# Campos editáveis livremente no PUT do contrato
 CAMPOS_ITEM_EDITAVEIS = (
-    "unidade_fornecimento", "codigo_classe", "codigo_natureza_despesa", "codigo_siafisico", "codigo_catmat_catser",
-    "quantidade_mensal", "quantidade_total", "valor_unitario",
+    "descricao", "unidade_fornecimento", "codigo_classe", "codigo_natureza_despesa", "codigo_siafisico",
+    "codigo_catmat_catser", "quantidade_mensal", "quantidade_total", "valor_unitario",
 )
 
 
@@ -747,14 +748,16 @@ def _aplicar_itens(contrato: Contrato, itens: list[GravacaoItem], usuario: Usuar
             mudancas["adicionados"].append(dados.descricao)
             continue
         item = atuais[dados.id]
-        if any(getattr(item, c) != getattr(dados, c) for c in CAMPOS_ITEM_IMUTAVEIS):
+        if CAMPOS_ITEM_IMUTAVEIS and any(getattr(item, c) != getattr(dados, c) for c in CAMPOS_ITEM_IMUTAVEIS):
             raise ErroRegraContrato(
-                f"O item \"{item.descricao}\" não pode mudar nome nem tipo. Exclua-o e crie outro."
+                f"O item \"{item.descricao}\" tem campos imutáveis que não podem ser alterados diretamente."
             )
-        if any(getattr(item, c) != getattr(dados, c) for c in CAMPOS_ITEM_SO_VIA_VERSAO):
-            raise ErroRegraContrato(
-                f"A regra de pró-rata de \"{item.descricao}\" só pode ser corrigida via versionamento (aba Histórico do item)."
-            )
+        for campo in CAMPOS_ITEM_SO_VIA_VERSAO:
+            if getattr(item, campo) != getattr(dados, campo):
+                rotulo = "tipo (contínuo/sob demanda)" if campo == "tipo" else "regra de pró-rata"
+                raise ErroRegraContrato(
+                    f"O {rotulo} de \"{item.descricao}\" só pode ser corrigido pela aba Correções de itens (requer aprovação da equipe)."
+                )
         alterados = {
             # Registra, campo a campo, o que mudou (para a auditoria)
             c: {"de": getattr(item, c), "para": getattr(dados, c)}

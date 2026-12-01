@@ -346,9 +346,13 @@ export interface SetorAtendimento {
   ve_todos: boolean;
 }
 
+export interface DestinatarioRecorrente {
+  usuario_id: number | null;
+  setor_id: number | null;
+}
+
 export interface GravacaoRecorrente {
   nome: string;
-  servico_id: string;
   titulo: string;
   descricao: string;
   periodicidade_quantidade: number;
@@ -360,11 +364,11 @@ export interface GravacaoRecorrente {
   ativo: boolean;
   necessita_patrimonio: boolean;
   solicitante_id: number | null;
+  destinatarios: DestinatarioRecorrente[];
 }
 
 export interface Recorrente extends GravacaoRecorrente {
   id: string;
-  servico_caminho: string;
   solicitante_nome: string;
   ultima_geracao_em: string | null;
 }

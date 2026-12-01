@@ -24,8 +24,8 @@ import {
 type Aba = 'geral' | 'categorias' | 'itil' | 'glpi' | 'status' | 'slas' | 'expedientes' | 'setores' | 'recorrentes' | 'respostas' | 'motivos' | 'painel' | 'rh' | 'saude';
 
 function recorrenteVazio(): GravacaoRecorrente {
-  return { nome: '', servico_id: '', titulo: '', descricao: '', periodicidade_quantidade: 1, periodicidade_unidade: 'dia', antecedencia_min: 0, so_dias_uteis: true,
-    proxima_em: '', fim_em: null, ativo: true, necessita_patrimonio: false, solicitante_id: null };
+  return { nome: '', titulo: '', descricao: '', periodicidade_quantidade: 1, periodicidade_unidade: 'dia', antecedencia_min: 0, so_dias_uteis: true,
+    proxima_em: '', fim_em: null, ativo: true, necessita_patrimonio: false, solicitante_id: null, destinatarios: [] };
 }
 
 /** ISO (UTC) → valor do campo datetime-local, no horário de São Paulo. */
@@ -351,8 +351,6 @@ function servicoVazio(): GravacaoServico {
               <form class="grade-formulario" (ngSubmit)="salvarRecorrente()" #fr="ngForm">
                 <div><label for="pr-nome">{{ editandoRecorrente() ? 'Alterar recorrente' : 'Novo recorrente' }}</label>
                   <input id="pr-nome" name="nome" required maxlength="200" placeholder="Ex.: Validar os backups" [(ngModel)]="rec.nome" /></div>
-                <div><label for="pr-cat">Serviço</label>
-                  <app-campo-escolha idCampo="pr-cat" name="cat" required [opcoes]="opCategoriasAtivas()" [(ngModel)]="rec.servico_id" /></div>
                 <div class="ocupa-duas"><label for="pr-titulo">Título do chamado</label><input id="pr-titulo" name="titulo" required minlength="3" maxlength="250" [(ngModel)]="rec.titulo" /></div>
                 <div class="ocupa-duas"><label>Descrição <small>(opcional)</small></label>
                   @defer (on idle) { <app-editor-rico [(html)]="rec.descricao" rotulo="Descrição do chamado recorrente" [colarFormatado]="true" /> } @placeholder { <textarea name="desc" rows="3" [(ngModel)]="rec.descricao"></textarea> }</div>
@@ -376,7 +374,7 @@ function servicoVazio(): GravacaoServico {
                   <thead><tr><th>Recorrente</th><th>Período</th><th>Próxima</th><th>Última</th><th></th></tr></thead>
                   <tbody>
                     @for (r of recorrentes(); track r.id) {
-                      <tr><td><strong>{{ r.nome }}</strong>@if (!r.ativo) { <span class="selo-status" data-chamado="neutro">Inativo</span> }<br /><small>{{ r.servico_caminho }} · em nome de {{ r.solicitante_nome }}</small></td>
+                      <tr><td><strong>{{ r.nome }}</strong>@if (!r.ativo) { <span class="selo-status" data-chamado="neutro">Inativo</span> }<br /><small>{{ rotuloDest(r) }} · em nome de {{ r.solicitante_nome }}</small></td>
                         <td>A cada {{ r.periodicidade_quantidade }} {{ rotuloPeriodo(r) }}{{ r.so_dias_uteis ? ' (dias úteis)' : '' }}</td>
                         <td>{{ dataHora(r.proxima_em) }}</td><td>{{ r.ultima_geracao_em ? dataHora(r.ultima_geracao_em) : '—' }}</td>
                         <td><div class="botoes-linha"><button type="button" class="acao-secundaria acao-pequena" (click)="editarRecorrente(r)">Editar</button>
@@ -910,6 +908,16 @@ export class ParametrosChamadosComponent implements OnInit {
     return { dia: 'dia(s)', semana: 'semana(s)', mes: 'mês(es)' }[r.periodicidade_unidade];
   }
 
+  protected rotuloDest(r: Recorrente): string {
+    if (!r.destinatarios?.length) return 'Sem destinatário';
+    const setores = r.destinatarios.filter((d) => d.setor_id !== null).length;
+    const pessoas = r.destinatarios.filter((d) => d.usuario_id !== null).length;
+    const partes: string[] = [];
+    if (setores) partes.push(`${setores} setor${setores > 1 ? 'es' : ''}`);
+    if (pessoas) partes.push(`${pessoas} pessoa${pessoas > 1 ? 's' : ''}`);
+    return partes.join(', ');
+  }
+
   protected novoRecorrente(): void {
     this.rec = recorrenteVazio();
     this.proximaLocal = '';
@@ -918,9 +926,10 @@ export class ParametrosChamadosComponent implements OnInit {
   }
 
   protected editarRecorrente(r: Recorrente): void {
-    this.rec = { nome: r.nome, servico_id: r.servico_id, titulo: r.titulo, descricao: r.descricao, periodicidade_quantidade: r.periodicidade_quantidade,
+    this.rec = { nome: r.nome, titulo: r.titulo, descricao: r.descricao, periodicidade_quantidade: r.periodicidade_quantidade,
       periodicidade_unidade: r.periodicidade_unidade, antecedencia_min: r.antecedencia_min, so_dias_uteis: r.so_dias_uteis, proxima_em: r.proxima_em,
-      fim_em: r.fim_em, ativo: r.ativo, necessita_patrimonio: r.necessita_patrimonio ?? false, solicitante_id: r.solicitante_id };
+      fim_em: r.fim_em, ativo: r.ativo, necessita_patrimonio: r.necessita_patrimonio ?? false, solicitante_id: r.solicitante_id,
+      destinatarios: r.destinatarios ?? [] };
     this.proximaLocal = paraCampoLocal(r.proxima_em);
     this.fimLocal = r.fim_em ? paraCampoLocal(r.fim_em) : '';
     this.editandoRecorrente.set(r.id);

@@ -332,7 +332,13 @@ def _passo_3_codigo(numero: int):
 
         projeto = Path(config.projeto_path)
         if projeto.is_dir() and (projeto / ".git").exists():
-            log(f"Repositório já presente em {projeto}")
+            log(f"Repositório já presente em {projeto} — atualizando...")
+            cod, saida = _run(["git", "-C", str(projeto), "pull", "--ff-only"])
+            for linha in saida.split("\n"):
+                if linha.strip():
+                    log(linha)
+            if cod != 0:
+                log(f"Aviso: git pull falhou ({saida.strip()[:200]}); continuando com código local.")
             cod, saida = _run(["git", "-C", str(projeto), "log", "--oneline", "-3"])
             log(f"Commits recentes:\n{saida}")
         else:
@@ -503,9 +509,18 @@ def _passo_5_banco(numero: int):
 
         log("Executando migrações (alembic upgrade head)...")
         venv = Path(config.projeto_path) / "backend" / ".venv"
+        backend_path = str(Path(config.projeto_path) / "backend")
+        # Valida a cadeia antes de migrar: detecta arquivos ausentes ou múltiplos heads
+        cod_check, saida_check = _run(
+            [str(venv / "bin" / "alembic"), "check"],
+            cwd=backend_path,
+        )
+        if cod_check != 0 and "Target database is not up to date" not in saida_check:
+            _marcar_erro(db, numero, f"Cadeia de migrations inconsistente — verifique se o repositório está atualizado (git pull). Detalhe: {saida_check[-300:]}")
+            return
         cod, saida = _run(
             [str(venv / "bin" / "alembic"), "upgrade", "head"],
-            cwd=str(Path(config.projeto_path) / "backend"),
+            cwd=backend_path,
         )
         for linha in saida.split("\n"):
             if linha.strip():

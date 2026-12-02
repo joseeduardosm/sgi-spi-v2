@@ -13,6 +13,13 @@
     </div>
 
     @if (p.exige_checklist_ativo) { <p class="aviso-bloco erro">O contrato já tem competências geradas: ative um checklist antes de prorrogar.</p> }
+    @if (p.extemporan) {
+      <p class="aviso-bloco aviso">
+        <strong>Prorrogação extemporânea:</strong> a nova vigência começa em {{ p.nova_vigencia_inicio | dataBr }}, data que já passou.
+        O instrumento formalizado pode ser cadastrado normalmente — a data corrente é usada apenas para alertas de tempestividade,
+        não restringe o cadastramento de instrumentos regularmente formalizados.
+      </p>
+    }
 
     <app-trilha-etapas [etapas]="trilha(p)" ariaLabel="Etapas da prorrogação" />
 

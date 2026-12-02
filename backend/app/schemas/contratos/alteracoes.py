@@ -243,6 +243,7 @@ class LeituraProcessoProrrogacao(BaseModel):
     memoria_atualizada: bool = Field(False, description="A última versão gerada corresponde aos dados de agora (exigido para registrar).")
     checklist: list[DocumentoProrrogacaoLeitura] = Field(default_factory=list, description="Checklist da prorrogação: ponto de partida do modelo ativo, mais os incluídos.")
     obrigatorios_pendentes: int = Field(0, description="Documentos obrigatórios do checklist ainda sem PDF (impedem registrar).")
+    extemporan: bool = Field(False, description="A nova vigência começa antes de hoje: prorrogação extemporânea. Apenas informativo — não restringe o cadastramento.")
 
 
 class LeituraProrrogacao(BaseModel):

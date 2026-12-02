@@ -980,6 +980,8 @@ export interface ProcessoProrrogacao extends CamposParecer {
   /** Checklist da prorrogação: o modelo ativo como ponto de partida, mais os documentos incluídos. */
   checklist: DocumentoProrrogacao[];
   obrigatorios_pendentes: number;
+  /** A nova vigência começa antes de hoje: prorrogação extemporânea. Apenas informativo — não restringe o cadastramento. */
+  extemporan: boolean;
 }
 
 /** Memória de cálculo da prorrogação: meses, totais por ano e da vigência, e as duas opções dos meses quebrados. */

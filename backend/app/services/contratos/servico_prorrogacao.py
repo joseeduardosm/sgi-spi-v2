@@ -155,6 +155,7 @@ def consultar(sessao: Session, contrato_id: uuid.UUID, usuario: Usuario) -> Leit
         ciencias=[LeituraCiencia(usuario_id=c.usuario_id, nome=c.nome, papel=c.papel, registrada_em=c.registrada_em) for c in (processo.ciencias if processo else [])],
         relatorio=_arquivo(processo.relatorio_anexo) if processo else None,
         exige_checklist_ativo=bool(contrato.competencias) and checklist_ativo(contrato) is None,
+        extemporan=inicio < date.today(),
         pode_editar=pode_editar(sessao, contrato, usuario), integra_equipe=pode_dar_ciencia(sessao, contrato, usuario),
         memoria=ResumoMemoriaProrrogacao(**memoria) if memoria else None,
         memorias=[LeituraMemoriaVersao(versao=m.versao, criada_em=m.criado_em, pdf=_arquivo(m.pdf_anexo), xlsx=_arquivo(m.xlsx_anexo)) for m in (processo.memorias if processo else [])],

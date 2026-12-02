@@ -44,12 +44,9 @@ def _conferencias(sessao: Session, contrato: Contrato, meses: int | None, hoje: 
 
     if contrato.data_inicio < DIREITA_14133:
         marcar(1, "nao", f"O contrato começou em {contrato.data_inicio:%d/%m/%Y}, antes da Lei nº 14.133/2021 (01/04/2021).")
-    # Data corrente usada apenas como alerta de tempestividade (regra: nunca restringe o cadastramento do instrumento)
     marcar(3, "sim" if hoje <= contrato.data_fim else "nao",
            f"A vigência atual termina em {contrato.data_fim:%d/%m/%Y} e hoje é {hoje:%d/%m/%Y}: "
-           + ("o aditivo ainda pode ser assinado dentro da vigência." if hoje <= contrato.data_fim else
-              "a vigência já expirou — prorrogação extemporânea. O instrumento formalizado pode ser cadastrado normalmente; "
-              "este item ficará como Não atendido, gerando aviso de análise jurídica."))
+           + ("o aditivo ainda pode ser assinado dentro da vigência." if hoje <= contrato.data_fim else "a vigência já terminou, o parecer não vale para vigência expirada."))
     if meses:
         marcar(5, "sim" if meses <= contrato.vigencia_inicial_meses else "nao",
                f"Prorrogação de {meses} mês(es) contra {contrato.vigencia_inicial_meses} mês(es) de vigência inicial.")

@@ -84,7 +84,7 @@ export class ProrrogacaoComponent implements OnInit {
     if (quebrados) etapas.push({ id: 'quebrados', rotulo: 'Meses quebrados', estado: escolhido ? 'concluida' : 'atual', subtitulo: p.memoria?.calculo_mes_quebrado === 'integral' ? 'integral' : escolhido ? 'pro rata' : 'escolha o cálculo' });
     etapas.push(
       { id: 'memoria', rotulo: 'Memória de cálculo', estado: p.memoria_atualizada ? 'concluida' : prazo && escolhido ? 'atual' : 'aguardando', subtitulo: p.memoria_atualizada ? `v${p.memorias.at(-1)?.versao}` : undefined },
-      { id: 'checklist', rotulo: 'Checklist', estado: p.obrigatorios_pendentes === 0 ? 'concluida' : 'atual', subtitulo: p.obrigatorios_pendentes ? `${p.obrigatorios_pendentes} obrigatório(s) pendente(s)` : undefined },
+      { id: 'checklist', rotulo: 'Checklist', estado: p.id !== null && p.obrigatorios_pendentes === 0 ? 'concluida' : 'atual', subtitulo: p.obrigatorios_pendentes ? `${p.obrigatorios_pendentes} obrigatório(s) pendente(s)` : undefined },
       { id: 'registro', rotulo: 'Termo e registro', estado: pronto && formalizada ? 'atual' : 'bloqueada', subtitulo: pronto && formalizada ? 'pronto para registrar' : undefined },
     );
     return etapas;

@@ -542,17 +542,19 @@ def _passo_4_ambiente(numero: int):
         cfg = json.loads(passo.configuracao or "{}") if passo else {}
         log = lambda msg: _atualizar_log(db, numero, msg)
 
-        env_path = Path(config.projeto_path) / "backend" / ".env"
-        if env_path.exists():
-            log(f".env já existe em {env_path} — mantendo (não será sobrescrito).")
-            _marcar_concluido(db, numero)
-            return
-
-        # Campos obrigatórios
         # modo vem do passo 3 (onde o usuário escolheu prod/homolog)
         passo3 = db.get(PassoWizard, 3)
         cfg3 = json.loads(passo3.configuracao or "{}") if passo3 else {}
         modo = cfg3.get("modo", cfg.get("modo", "producao"))
+
+        env_path = Path(config.projeto_path) / "backend" / ".env"
+        if env_path.exists() and modo != "homologacao":
+            # Produção: preserva .env existente (pode ser uma reinstalação)
+            log(f".env já existe em {env_path} — mantendo (não será sobrescrito).")
+            _marcar_concluido(db, numero)
+            return
+        # Homologação: sempre regenera o .env — o rsync copiou o .env de produção
+        # que aponta para appuser/appdb; aqui precisamos de sgi_spi/sgi_spi local
 
         dominio = cfg.get("dominio", "")
         senha_admin = cfg.get("senha_admin", "")

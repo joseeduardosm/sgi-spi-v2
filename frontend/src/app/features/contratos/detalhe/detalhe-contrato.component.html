@@ -145,8 +145,8 @@
           <div><h2 id="titulo-vigencia">Vigência e linha do tempo</h2><small>{{ c.vigencias.length }} vigência(s) · limite máximo {{ c.data_limite_maxima | dataBr }}</small></div>
           <div class="acoes-formulario">
             @if (podeProrrogar()) {
-              <a class="acao-secundaria" [routerLink]="['/contratos', c.id, 'prorrogacao']" fragment="retroativa">Retroagir</a>
-              <a class="acao-primaria" [routerLink]="['/contratos', c.id, 'prorrogacao']">Prorrogar</a>
+              <a class="acao-secundaria" [routerLink]="['/contratos', c.id, 'retroagir']" fragment="retroativa">Retroagir</a>
+              <a class="acao-primaria" [routerLink]="['/contratos', c.id, 'prorrogar']">Prorrogar</a>
             }
           </div>
         </header>

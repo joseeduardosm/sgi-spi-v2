@@ -157,9 +157,19 @@ export const ROTAS_CONTRATOS: Routes = [
   },
   {
     // Atos do contrato: prorrogação, reajuste, aditamento e supressão (os dois últimos usam a mesma tela)
-    path: ':id/prorrogacao',
+    path: ':id/prorrogar',
     title: 'Prorrogação | SGI SPI',
     loadComponent: () => import('./prorrogacao/prorrogacao.component').then((m) => m.ProrrogacaoComponent),
+  },
+  {
+    path: ':id/retroagir',
+    title: 'Retroação | SGI SPI',
+    loadComponent: () => import('./prorrogacao/prorrogacao.component').then((m) => m.ProrrogacaoComponent),
+  },
+  {
+    // rota antiga — mantida para não quebrar links em e-mails/bookmarks
+    path: ':id/prorrogacao',
+    redirectTo: ':id/prorrogar',
   },
   {
     path: ':id/reajuste',

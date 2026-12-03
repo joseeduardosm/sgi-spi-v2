@@ -436,7 +436,8 @@ def _passo_3_homologacao(db, numero: int, cfg: dict, projeto: Path, log, config)
     cod, saida = _run([
         "sshpass", "-e", "rsync", "-az", "--delete",
         "--exclude=.venv", "--exclude=node_modules", "--exclude=dist",
-        "--exclude=__pycache__", "--exclude=*.pyc", "--exclude=setup.db",
+        "--exclude=__pycache__", "--exclude=*.pyc",
+        "--exclude=setup_agent/data/",  # banco do wizard — não copiar de produção
         "-e", "ssh -o StrictHostKeyChecking=no",
         f"{prod_usuario}@{prod_ip}:{prod_projeto}/",
         str(projeto) + "/",

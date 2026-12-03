@@ -965,6 +965,14 @@ def _passo_9_finalizar(numero: int):
             return
         log("Build Angular concluído ✓")
 
+        # Nginx (www-data) precisa traversar o home para servir o frontend
+        import os, stat
+        home = Path(config.projeto_path).parent
+        current = home.stat().st_mode
+        if not (current & stat.S_IXOTH):
+            os.chmod(home, current | stat.S_IXOTH)
+            log(f"Permissão o+x aplicada em {home} ✓")
+
         log("Reiniciando SGI SPI...")
         _run(["sudo", "systemctl", "restart", "sgi-spi-api"])
 

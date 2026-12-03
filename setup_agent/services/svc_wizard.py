@@ -331,29 +331,38 @@ def _passo_3_codigo(numero: int):
         log = lambda msg: _atualizar_log(db, numero, msg)
 
         projeto = Path(config.projeto_path)
-        if projeto.is_dir() and (projeto / ".git").exists():
-            log(f"Repositório já presente em {projeto} — atualizando...")
-            cod, saida = _run(["git", "-C", str(projeto), "pull", "--ff-only"])
-            for linha in saida.split("\n"):
-                if linha.strip():
-                    log(linha)
-            if cod != 0:
-                log(f"Aviso: git pull falhou ({saida.strip()[:200]}); continuando com código local.")
-            cod, saida = _run(["git", "-C", str(projeto), "log", "--oneline", "-3"])
-            log(f"Commits recentes:\n{saida}")
-        else:
-            repositorio = cfg.get("repositorio", "https://github.com/joseeduardosm/sgi-spi-v2.git")
-            ramo = cfg.get("ramo", "estado-atual-servidor")
-            log(f"Clonando {repositorio} (ramo {ramo})...")
-            projeto.parent.mkdir(parents=True, exist_ok=True)
-            cod, saida = _run(["git", "clone", "--branch", ramo, repositorio, str(projeto)])
-            for linha in saida.split("\n"):
-                if linha.strip():
-                    log(linha)
-            if cod != 0:
-                _marcar_erro(db, numero, f"Falha ao clonar o repositório: {saida}")
+        modo = cfg.get("modo", "producao")
+
+        if modo == "homologacao":
+            # Copia código, banco e Vault diretamente do servidor de produção via SSH
+            ok = _passo_3_homologacao(db, numero, cfg, projeto, log, config)
+            if not ok:
                 return
-            log("Repositório clonado ✓")
+        else:
+            # Produção: clonar ou atualizar do GitHub
+            if projeto.is_dir() and (projeto / ".git").exists():
+                log(f"Repositório já presente em {projeto} — atualizando...")
+                cod, saida = _run(["git", "-C", str(projeto), "pull", "--ff-only"])
+                for linha in saida.split("\n"):
+                    if linha.strip():
+                        log(linha)
+                if cod != 0:
+                    log(f"Aviso: git pull falhou ({saida.strip()[:200]}); continuando com código local.")
+                cod, saida = _run(["git", "-C", str(projeto), "log", "--oneline", "-3"])
+                log(f"Commits recentes:\n{saida}")
+            else:
+                repositorio = cfg.get("repositorio", "https://github.com/joseeduardosm/sgi-spi-v2.git")
+                ramo = cfg.get("ramo", "estado-atual-servidor")
+                log(f"Clonando {repositorio} (ramo {ramo})...")
+                projeto.parent.mkdir(parents=True, exist_ok=True)
+                cod, saida = _run(["git", "clone", "--branch", ramo, repositorio, str(projeto)])
+                for linha in saida.split("\n"):
+                    if linha.strip():
+                        log(linha)
+                if cod != 0:
+                    _marcar_erro(db, numero, f"Falha ao clonar o repositório: {saida}")
+                    return
+                log("Repositório clonado ✓")
 
         log("Instalando dependências Python do backend...")
         venv = projeto / "backend" / ".venv"
@@ -374,6 +383,154 @@ def _passo_3_codigo(numero: int):
         log("Código pronto.")
 
 
+def _passo_3_homologacao(db, numero: int, cfg: dict, projeto: Path, log, config) -> bool:
+    """Copia código, banco e Vault do servidor de produção via SSH/rsync.
+    Retorna True em caso de sucesso, False em caso de falha."""
+    import paramiko, io, os, stat
+
+    prod_ip = cfg.get("prod_ip", "")
+    prod_usuario = cfg.get("prod_usuario", "")
+    prod_senha = cfg.get("prod_senha", "")
+    prod_db_usuario = cfg.get("prod_db_usuario", "")
+    prod_db_senha = cfg.get("prod_db_senha", "")
+    prod_db_nome = cfg.get("prod_db_nome", "")
+
+    if not all([prod_ip, prod_usuario, prod_senha, prod_db_usuario, prod_db_senha, prod_db_nome]):
+        _marcar_erro(db, numero, "Configure as credenciais de produção antes de executar.")
+        return False
+
+    log(f"Conectando ao servidor de produção {prod_ip}...")
+    try:
+        ssh = paramiko.SSHClient()
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        ssh.connect(prod_ip, username=prod_usuario, password=prod_senha, timeout=30)
+        log("Conexão SSH estabelecida ✓")
+    except Exception as e:
+        _marcar_erro(db, numero, f"Falha ao conectar via SSH: {e}")
+        return False
+
+    # Descobre o diretório do projeto em produção
+    _, stdout, _ = ssh.exec_command("echo $HOME/projeto")
+    prod_projeto = stdout.read().decode().strip()
+    log(f"Diretório do projeto em produção: {prod_projeto}")
+
+    # Descobre o diretório do vault em produção
+    _, stdout, _ = ssh.exec_command("echo $HOME/vault")
+    prod_vault = stdout.read().decode().strip()
+
+    ssh.close()
+
+    # Verifica se sshpass está disponível para rsync; se não, instala
+    import shutil
+    if not shutil.which("sshpass"):
+        log("Instalando sshpass para rsync...")
+        cod, saida = _run(["sudo", "apt-get", "install", "-y", "-q", "sshpass"])
+        if cod != 0:
+            _marcar_erro(db, numero, "Falha ao instalar sshpass.")
+            return False
+
+    # Rsync do código (exclui .venv, node_modules, dist para economizar tempo)
+    log("Copiando código do projeto via rsync...")
+    projeto.parent.mkdir(parents=True, exist_ok=True)
+    rsync_env = {**os.environ, "SSHPASS": prod_senha}
+    cod, saida = _run([
+        "sshpass", "-e", "rsync", "-az", "--delete",
+        "--exclude=.venv", "--exclude=node_modules", "--exclude=dist",
+        "--exclude=__pycache__", "--exclude=*.pyc", "--exclude=setup.db",
+        "-e", "ssh -o StrictHostKeyChecking=no",
+        f"{prod_usuario}@{prod_ip}:{prod_projeto}/",
+        str(projeto) + "/",
+    ], env=rsync_env)
+    if cod != 0:
+        _marcar_erro(db, numero, f"Falha no rsync do código: {saida[-300:]}")
+        return False
+    log("Código copiado ✓")
+
+    # Dump do banco de dados em produção e restauração local
+    log("Copiando banco de dados de produção...")
+    dump_remoto = f"/tmp/sgi_dump_{prod_db_nome}.dump"
+    ssh2 = paramiko.SSHClient()
+    ssh2.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    ssh2.connect(prod_ip, username=prod_usuario, password=prod_senha, timeout=30)
+    cmd_dump = f"PGPASSWORD={prod_db_senha} pg_dump -U {prod_db_usuario} -h localhost -Fc {prod_db_nome} -f {dump_remoto}"
+    _, stdout, stderr = ssh2.exec_command(cmd_dump)
+    exit_status = stdout.channel.recv_exit_status()
+    if exit_status != 0:
+        err = stderr.read().decode()
+        ssh2.close()
+        _marcar_erro(db, numero, f"Falha no pg_dump de produção: {err[:300]}")
+        return False
+    log("pg_dump de produção concluído ✓")
+
+    # Baixa o dump para o servidor local
+    dump_local = Path("/tmp") / f"sgi_dump_{prod_db_nome}.dump"
+    sftp = ssh2.open_sftp()
+    sftp.get(dump_remoto, str(dump_local))
+    sftp.close()
+    # Remove o dump do servidor de produção
+    ssh2.exec_command(f"rm -f {dump_remoto}")
+    ssh2.close()
+    log(f"Dump baixado para {dump_local} ({dump_local.stat().st_size // 1024} KB) ✓")
+
+    # Cria banco local e restaura
+    # Usuário e banco locais: herdados do .env gerado no passo 4 (ou usa o mesmo nome)
+    db_local_usuario = "sgi_spi"
+    db_local_nome = "sgi_spi"
+    # pg_restore: cria papel e banco se não existirem (passo 5 vai recriar com alembic)
+    # Aqui só restauramos a cópia — passo 5 rodará alembic upgrade head por cima
+    log("Restaurando banco local (pode demorar)...")
+    # Cria role se não existe
+    _run(["sudo", "-u", "postgres", "psql", "-tc",
+          f"SELECT 1 FROM pg_roles WHERE rolname='{db_local_usuario}'",
+          ], env={**os.environ})
+    _run(["sudo", "-u", "postgres", "psql", "-c",
+          f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='{db_local_usuario}') THEN CREATE ROLE {db_local_usuario} LOGIN PASSWORD 'temporaria'; END IF; END $$;"])
+    _run(["sudo", "-u", "postgres", "psql", "-c",
+          f"DROP DATABASE IF EXISTS {db_local_nome}"])
+    cod, saida = _run(["sudo", "-u", "postgres", "psql", "-c",
+          f"CREATE DATABASE {db_local_nome} OWNER {db_local_usuario}"])
+    if cod != 0:
+        _marcar_erro(db, numero, f"Falha ao criar banco local: {saida}")
+        return False
+    cod, saida = _run(["sudo", "-u", "postgres", "pg_restore", "-d", db_local_nome, "-U", "postgres",
+                       "--no-owner", "--role", db_local_usuario, str(dump_local)])
+    if cod not in (0, 1):  # código 1 = avisos não-fatais do pg_restore
+        _marcar_erro(db, numero, f"Falha no pg_restore: {saida[-300:]}")
+        return False
+    dump_local.unlink(missing_ok=True)
+    log("Banco de dados restaurado ✓")
+
+    # Rsync do vault
+    log("Copiando Vault de produção...")
+    vault_local = Path(config.projeto_path).parent / "vault"
+    vault_local.mkdir(parents=True, exist_ok=True)
+    cod, saida = _run([
+        "sshpass", "-e", "rsync", "-az", "--delete",
+        "-e", "ssh -o StrictHostKeyChecking=no",
+        f"{prod_usuario}@{prod_ip}:{prod_vault}/",
+        str(vault_local) + "/",
+    ], env=rsync_env)
+    if cod != 0:
+        log(f"Aviso: rsync do vault falhou ({saida[-200:]}); continuando sem vault.")
+    else:
+        log("Vault copiado ✓")
+
+    # Guarda credenciais do banco local no cfg para o passo 5
+    # (não grava a senha de produção — apenas indica que veio de homologacao)
+    passo_obj = db.get(PassoWizard, numero)
+    cfg_salvo = json.loads(passo_obj.configuracao or "{}") if passo_obj else {}
+    cfg_salvo["_banco_restaurado"] = True
+    cfg_salvo["_db_local_usuario"] = db_local_usuario
+    cfg_salvo["_db_local_nome"] = db_local_nome
+    # Remove credenciais SSH do registro permanente
+    for k in ["prod_senha", "prod_db_senha"]:
+        cfg_salvo.pop(k, None)
+    passo_obj.configuracao = json.dumps(cfg_salvo, ensure_ascii=False)
+    db.commit()
+
+    return True
+
+
 # ---------------------------------------------------------------------------
 # Passo 4 — Ambiente
 # ---------------------------------------------------------------------------
@@ -392,8 +549,12 @@ def _passo_4_ambiente(numero: int):
             return
 
         # Campos obrigatórios
+        # modo vem do passo 3 (onde o usuário escolheu prod/homolog)
+        passo3 = db.get(PassoWizard, 3)
+        cfg3 = json.loads(passo3.configuracao or "{}") if passo3 else {}
+        modo = cfg3.get("modo", cfg.get("modo", "producao"))
+
         dominio = cfg.get("dominio", "")
-        modo = cfg.get("modo", "producao")  # producao | homologacao
         senha_admin = cfg.get("senha_admin", "")
         if not dominio or not senha_admin:
             _marcar_erro(db, numero, "Configure domínio e senha do admin antes de executar.")
@@ -479,12 +640,18 @@ def _passo_5_banco(numero: int):
                         parsed = urllib.parse.urlparse(url)
                         senha_banco = parsed.password or ""
 
+        # Em homologação, o banco já foi restaurado pelo passo 3 (pg_restore)
+        # Só precisamos garantir que o usuário sgi_spi tem a senha correta do .env local
+        passo3 = db.get(PassoWizard, 3)
+        cfg3 = json.loads(passo3.configuracao or "{}") if passo3 else {}
+        banco_ja_restaurado = cfg3.get("_banco_restaurado", False)
+
         log("Criando usuário e banco do SGI...")
-        cod1, _ = _run([
+        cod1, resultado_role = _run([
             "sudo", "-u", "postgres", "psql", "-tAc",
             f"SELECT 1 FROM pg_roles WHERE rolname='sgi_spi'"
         ])
-        if "1" not in _:
+        if "1" not in resultado_role:
             cod, saida = _run([
                 "sudo", "-u", "postgres", "psql", "-c",
                 f"CREATE ROLE sgi_spi WITH LOGIN PASSWORD '{senha_banco}'"
@@ -497,21 +664,24 @@ def _passo_5_banco(numero: int):
             ])
             log("Usuário sgi_spi já existe — senha atualizada ✓")
 
-        cod, saida = _run([
-            "sudo", "-u", "postgres", "psql", "-tAc",
-            "SELECT 1 FROM pg_database WHERE datname='sgi_spi'"
-        ])
-        if "1" not in saida:
-            cod, saida = _run([
-                "sudo", "-u", "postgres", "psql", "-c",
-                "CREATE DATABASE sgi_spi OWNER sgi_spi;"
-            ])
-            if cod != 0:
-                _marcar_erro(db, numero, f"Falha ao criar banco sgi_spi: {saida.strip()[:300]}")
-                return
-            log(saida.strip() or "Banco sgi_spi criado ✓")
+        if banco_ja_restaurado:
+            log("Banco de dados já restaurado no passo 3 — pulando criação ✓")
         else:
-            log("Banco sgi_spi já existe ✓")
+            cod, saida = _run([
+                "sudo", "-u", "postgres", "psql", "-tAc",
+                "SELECT 1 FROM pg_database WHERE datname='sgi_spi'"
+            ])
+            if "1" not in saida:
+                cod, saida = _run([
+                    "sudo", "-u", "postgres", "psql", "-c",
+                    "CREATE DATABASE sgi_spi OWNER sgi_spi;"
+                ])
+                if cod != 0:
+                    _marcar_erro(db, numero, f"Falha ao criar banco sgi_spi: {saida.strip()[:300]}")
+                    return
+                log(saida.strip() or "Banco sgi_spi criado ✓")
+            else:
+                log("Banco sgi_spi já existe ✓")
 
         log("Executando migrações (alembic upgrade head)...")
         venv = Path(config.projeto_path) / "backend" / ".venv"
@@ -763,18 +933,31 @@ def _passo_9_finalizar(numero: int):
         log = lambda msg: _atualizar_log(db, numero, msg)
 
         log("Compilando o frontend Angular (pode demorar alguns minutos)...")
-        npm = "npm"
+        import shutil
+        npm = shutil.which("npm") or "/usr/bin/npm"
+        ng = str(projeto / "frontend" / "node_modules" / ".bin" / "ng")
+
+        # Instala dependências — usa o PATH completo para evitar problema de ambiente
         cod, saida = _run(
             [npm, "install", "--legacy-peer-deps"],
             cwd=str(projeto / "frontend"),
         )
-        log(saida[-300:] if len(saida) > 300 else saida or "npm install OK")
+        log(saida[-500:] if len(saida) > 500 else saida or "npm install OK")
+        if cod != 0:
+            _marcar_erro(db, numero, "Falha no npm install. Verifique o log.")
+            return
+        log("npm install OK ✓")
 
+        # Build Angular — usa o binário local do ng para evitar dependência de PATH global
+        # NODE_OPTIONS aumenta o heap para evitar OOM em servidores com pouca RAM
+        import os
+        env_build = {**os.environ, "NODE_OPTIONS": "--max-old-space-size=4096"}
         cod, saida = _run(
-            [npm, "run", "build", "--", "--configuration", "production"],
+            [ng, "build", "--configuration", "production"],
             cwd=str(projeto / "frontend"),
+            env=env_build,
         )
-        for linha in saida.split("\n")[-20:]:
+        for linha in saida.split("\n")[-30:]:
             if linha.strip():
                 log(linha)
         if cod != 0:

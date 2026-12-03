@@ -140,19 +140,16 @@ const META = {
   },
   3: {
     titulo: 'Código do sistema',
-    descricao: 'Clona o repositório do SGI SPI e instala as dependências Python.',
-    campos: [
-      { id: 'repositorio', label: 'URL do repositório Git', placeholder: 'https://github.com/joseeduardosm/sgi-spi-v2.git', tipo: 'text' },
-      { id: 'ramo', label: 'Ramo (branch)', placeholder: 'estado-atual-servidor', tipo: 'text' },
-    ],
+    descricao: 'Produção: clona do GitHub. Homologação: copia código, banco e Vault diretamente do servidor de produção via SSH.',
+    campos: [],   // renderizado dinamicamente por renderPasso3()
     executavel: true,
+    custom: true, // indica que renderPasso3() gera o formHtml
   },
   4: {
     titulo: 'Configuração do ambiente',
     descricao: 'Gera o backend/.env com as senhas e parâmetros do sistema.',
     campos: [
       { id: 'dominio', label: 'Domínio ou IP do servidor', placeholder: 'portal.spi.sp.gov.br ou 192.168.1.10', tipo: 'text', obrigatorio: true },
-      { id: 'modo', label: 'Modo', tipo: 'select', opcoes: [{ valor: 'producao', rotulo: 'Produção' }, { valor: 'homologacao', rotulo: 'Homologação' }] },
       { id: 'senha_admin', label: 'Senha do SuperRoot (login: root)', tipo: 'password', obrigatorio: true, dica: 'Mínimo 10 caracteres. Guarde em lugar seguro.' },
       { id: 'senha_admin2', label: 'Confirme a senha', tipo: 'password', obrigatorio: true },
     ],
@@ -243,7 +240,9 @@ function renderPasso(numero) {
   }
 
   let formHtml = '';
-  if (meta.campos.length > 0 && est !== 'concluido') {
+  if (meta.custom && est !== 'concluido') {
+    formHtml = renderFormCustom(numero);
+  } else if (meta.campos.length > 0 && est !== 'concluido') {
     formHtml = `<div class="card"><h3>Configuração</h3>` +
       meta.campos.map(c => {
         if (c.tipo === 'select') {
@@ -287,6 +286,77 @@ function renderPasso(numero) {
 
   // Carrega o log atual
   carregarLog(numero);
+}
+
+// ---- Formulário customizado do passo 3 ----
+function renderFormCustom(numero) {
+  if (numero === 3) {
+    return `<div class="card"><h3>Configuração</h3>
+      <div class="campo">
+        <label>Ambiente</label>
+        <select id="cfg-modo" onchange="toggleCamposPasso3()">
+          <option value="producao">Produção — clonar do GitHub</option>
+          <option value="homologacao">Homologação — copiar do servidor de produção</option>
+        </select>
+      </div>
+      <div id="campos-producao">
+        <div class="campo"><label>URL do repositório Git</label>
+          <input type="text" id="cfg-repositorio" placeholder="https://github.com/joseeduardosm/sgi-spi-v2.git" autocomplete="off"></div>
+        <div class="campo"><label>Ramo (branch)</label>
+          <input type="text" id="cfg-ramo" placeholder="estado-atual-servidor" autocomplete="off"></div>
+      </div>
+      <div id="campos-homologacao" style="display:none">
+        <div class="dica" style="margin-bottom:12px">As credenciais SSH são usadas apenas durante a cópia e não ficam gravadas nos logs.</div>
+        <div class="campo"><label>IP ou hostname do servidor de produção *</label>
+          <input type="text" id="cfg-prod_ip" placeholder="10.23.1.100" autocomplete="off"></div>
+        <div class="campo"><label>Usuário SSH de produção *</label>
+          <input type="text" id="cfg-prod_usuario" placeholder="administrador" autocomplete="off"></div>
+        <div class="campo"><label>Senha SSH de produção *</label>
+          <input type="password" id="cfg-prod_senha" autocomplete="new-password"></div>
+        <div class="campo"><label>Usuário do banco de dados em produção *</label>
+          <input type="text" id="cfg-prod_db_usuario" placeholder="appuser" autocomplete="off"></div>
+        <div class="campo"><label>Senha do banco de dados em produção *</label>
+          <input type="password" id="cfg-prod_db_senha" autocomplete="new-password"></div>
+        <div class="campo"><label>Nome do banco de dados em produção *</label>
+          <input type="text" id="cfg-prod_db_nome" placeholder="appdb" autocomplete="off"></div>
+      </div>
+      <div class="btn-row"><button class="btn btn-secundario" onclick="salvarConfigPasso3()">Salvar configuração</button></div>
+    </div>`;
+  }
+  return '';
+}
+
+function toggleCamposPasso3() {
+  const modo = document.getElementById('cfg-modo')?.value;
+  document.getElementById('campos-producao').style.display = modo === 'homologacao' ? 'none' : '';
+  document.getElementById('campos-homologacao').style.display = modo === 'homologacao' ? '' : 'none';
+}
+
+async function salvarConfigPasso3() {
+  const modo = document.getElementById('cfg-modo')?.value || 'producao';
+  const cfg = { modo };
+  if (modo === 'producao') {
+    cfg.repositorio = document.getElementById('cfg-repositorio')?.value || '';
+    cfg.ramo = document.getElementById('cfg-ramo')?.value || '';
+  } else {
+    const ip = document.getElementById('cfg-prod_ip')?.value || '';
+    const usuario = document.getElementById('cfg-prod_usuario')?.value || '';
+    const senha = document.getElementById('cfg-prod_senha')?.value || '';
+    const db_usuario = document.getElementById('cfg-prod_db_usuario')?.value || '';
+    const db_senha = document.getElementById('cfg-prod_db_senha')?.value || '';
+    const db_nome = document.getElementById('cfg-prod_db_nome')?.value || '';
+    if (!ip || !usuario || !senha || !db_usuario || !db_senha || !db_nome) {
+      alert('Preencha todos os campos de produção.'); return;
+    }
+    cfg.prod_ip = ip; cfg.prod_usuario = usuario; cfg.prod_senha = senha;
+    cfg.prod_db_usuario = db_usuario; cfg.prod_db_senha = db_senha; cfg.prod_db_nome = db_nome;
+  }
+  const r = await fetch('/wizard/passo/3/configurar', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ configuracao: cfg }),
+  });
+  if (r.ok) alert('Configuração salva. Clique em "Executar este passo" para continuar.');
+  else alert('Erro ao salvar: ' + (await r.text()));
 }
 
 // ---- Ações ----

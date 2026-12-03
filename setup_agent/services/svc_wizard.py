@@ -516,6 +516,12 @@ def _passo_3_homologacao(db, numero: int, cfg: dict, projeto: Path, log, config)
         log("Vault copiado ✓")
 
     # Guarda credenciais do banco local no cfg para o passo 5
+    # Remove o .env copiado da produção — o passo 4 vai gerar um novo .env local
+    env_path_copiado = projeto / "backend" / ".env"
+    if env_path_copiado.exists():
+        env_path_copiado.unlink()
+        log(".env de produção removido — passo 4 irá gerar um .env local ✓")
+
     # (não grava a senha de produção — apenas indica que veio de homologacao)
     passo_obj = db.get(PassoWizard, numero)
     cfg_salvo = json.loads(passo_obj.configuracao or "{}") if passo_obj else {}

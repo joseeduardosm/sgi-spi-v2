@@ -80,8 +80,8 @@ export class ProrrogacaoComponent implements OnInit {
     const formalizada = !!this.assinadaEm && !!this.termo;
     const pronto = prazo && escolhido && p.memoria_atualizada && p.obrigatorios_pendentes === 0;
     const etapas: EtapaTrilha[] = [{ id: 'prazo', rotulo: 'Meses', estado: prazo ? 'concluida' : 'atual', subtitulo: prazo ? `${p.meses} mês(es)` : undefined }];
-    if (quebrados) etapas.push({ id: 'quebrados', rotulo: 'Meses quebrados', estado: escolhido ? 'concluida' : 'atual', subtitulo: p.memoria?.calculo_mes_quebrado === 'integral' ? 'integral' : escolhido ? 'pro rata' : 'escolha o cálculo' });
     if (p.itens_sob_demanda.length) etapas.push({ id: 'itens', rotulo: 'Itens sob demanda', estado: prazo ? 'concluida' : 'aguardando', opcional: true });
+    if (quebrados) etapas.push({ id: 'quebrados', rotulo: 'Meses quebrados', estado: escolhido ? 'concluida' : 'atual', subtitulo: p.memoria?.calculo_mes_quebrado === 'integral' ? 'integral' : escolhido ? 'pro rata' : 'escolha o cálculo' });
     etapas.push(
       { id: 'memoria', rotulo: 'Memória de cálculo', estado: p.memoria_atualizada ? 'concluida' : prazo && escolhido ? 'atual' : 'aguardando', subtitulo: p.memoria_atualizada ? `v${p.memorias.at(-1)?.versao}` : undefined },
       { id: 'checklist', rotulo: 'Checklist', estado: p.obrigatorios_pendentes === 0 ? 'concluida' : 'atual', subtitulo: p.obrigatorios_pendentes ? `${p.obrigatorios_pendentes} obrigatório(s) pendente(s)` : undefined },
@@ -92,7 +92,7 @@ export class ProrrogacaoComponent implements OnInit {
 
   /** Número da etapa na tela (meses quebrados e sob demanda só contam quando existem). */
   protected numero(p: ProcessoProrrogacao, etapa: 'quebrados' | 'itens' | 'memoria' | 'checklist' | 'registro'): number {
-    const ordem = ['prazo', ...(p.memoria?.meses_quebrados.length ? ['quebrados'] : []), ...(p.itens_sob_demanda.length ? ['itens'] : []), 'memoria', 'checklist', 'registro'];
+    const ordem = ['prazo', ...(p.itens_sob_demanda.length ? ['itens'] : []), ...(p.memoria?.meses_quebrados.length ? ['quebrados'] : []), 'memoria', 'checklist', 'registro'];
     return ordem.indexOf(etapa) + 1;
   }
 

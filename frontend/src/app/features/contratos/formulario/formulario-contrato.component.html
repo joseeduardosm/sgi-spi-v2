@@ -3,16 +3,7 @@
 @if (carregando()) {
   <app-esqueleto tipo="formulario" [linhas]="5" />
 } @else {
-  <form (ngSubmit)="salvar()" #formulario="ngForm">
-    <div class="barra-fixa">
-      <span class="dica-formulario" style="margin: 0">Campos com * são obrigatórios.</span>
-      <div class="acoes-formulario">
-        <a class="acao-secundaria" [routerLink]="original() ? ['/contratos', original()!.id] : ['/contratos']">Cancelar</a>
-        <button [class.carregando]="salvando()" type="submit" class="acao-primaria" [disabled]="salvando() || (!somenteProcesso() && formulario.invalid)">
-          {{ salvando() ? 'Salvando…' : somenteProcesso() ? 'Salvar processo financeiro' : original() ? 'Salvar alterações' : 'Salvar contrato' }}
-        </button>
-      </div>
-    </div>
+  <form (ngSubmit)="salvar()" #formulario="ngForm" (change)="aoSairCampo()">
 
     @if (rascunhoSgi(); as r) {
       <!-- Contrato lido no SGI (botão "Importar do SGI"): nada foi gravado até salvar -->
@@ -279,6 +270,17 @@
       </div>
     </section>
     </fieldset>
+    <div class="acoes-formulario" style="justify-content: flex-end; margin-top: 24px">
+      <a class="acao-secundaria" [routerLink]="original() ? ['/contratos', original()!.id] : ['/contratos']">Cancelar</a>
+      <button [class.carregando]="salvando() || autoSalvando()" type="submit" class="acao-primaria"
+              [disabled]="salvando() || autoSalvando() || (!somenteProcesso() && formulario.invalid)">
+        {{ salvando() || autoSalvando() ? 'Salvando…'
+           : autoSalvo() ? 'Salvo ✓'
+           : somenteProcesso() ? 'Salvar processo financeiro'
+           : original() ? 'Salvar alterações'
+           : 'Salvar contrato' }}
+      </button>
+    </div>
   </form>
 }
 
@@ -382,7 +384,11 @@
           @if (item.tipo === 'sob_demanda') {
             <div>
               <label for="item-qtd-total">Qtd. total da vigência *</label>
-              <input id="item-qtd-total" name="quantidade_total" inputmode="decimal" [(ngModel)]="item.quantidade_total" placeholder="0" />
+              <input id="item-qtd-total" name="quantidade_total" inputmode="decimal" [(ngModel)]="item.quantidade_total" placeholder="0"
+                     [class.invalido]="numero(item.quantidade_total) > 0 && numero(item.quantidade_total) < numero(item.quantidade_mensal)" />
+              @if (numero(item.quantidade_total) > 0 && numero(item.quantidade_total) < numero(item.quantidade_mensal)) {
+                <small class="aviso-formulario erro">O total não pode ser menor que a quantidade mensal ({{ item.quantidade_mensal }}/mês).</small>
+              }
             </div>
           } @else {
             <div class="campo-calculado">

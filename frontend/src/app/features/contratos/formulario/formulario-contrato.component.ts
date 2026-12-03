@@ -73,6 +73,9 @@ export class FormularioContratoComponent implements OnInit {
   // Estado da tela
   protected readonly carregando = signal(true);
   protected readonly salvando = signal(false);
+  protected readonly autoSalvando = signal(false);
+  protected readonly autoSalvo = signal(false);
+  private autoSalvoTimer: ReturnType<typeof setTimeout> | null = null;
   protected readonly empresas = signal<OpcaoEmpresa[]>([]);
   protected readonly original = signal<DetalheContrato | null>(null);
   // Com prorrogação, as datas iniciais ficam travadas
@@ -394,7 +397,10 @@ export class FormularioContratoComponent implements OnInit {
   protected itemCompleto(): boolean {
     const i = this.item;
     const codigos = [i.codigo_classe, i.codigo_natureza_despesa, i.codigo_siafisico, i.codigo_catmat_catser].every((c) => c.trim());
-    const quantidades = i.tipo === 'continuo' ? this.numero(i.quantidade_mensal) > 0 : this.numero(i.quantidade_total) > 0;
+    const qtdTotal = this.numero(i.quantidade_total);
+    const qtdMensal = this.numero(i.quantidade_mensal);
+    // Para sob demanda: total deve ser >= mensal (não faz sentido consumir X/mês com total < X)
+    const quantidades = i.tipo === 'continuo' ? qtdMensal > 0 : qtdTotal > 0 && qtdTotal >= qtdMensal;
     // A UF também é exigida aqui: itens antigos (sem UF) precisam recebê-la ao serem editados
     return codigos && quantidades && !!i.unidade_fornecimento.trim() && i.valor_unitario !== '' && this.casasValidas(i.valor_unitario) && this.numero(i.valor_unitario) >= 0;
   }
@@ -448,11 +454,17 @@ export class FormularioContratoComponent implements OnInit {
   }
 
   // --- Gravação ---
+  /** Auto-save no blur de campo (somente em modo edição, formulário válido). */
+  protected aoSairCampo(): void {
+    if (!this.original() || this.somenteProcesso() || this.salvando() || this.autoSalvando()) return;
+    this.salvar(true);
+  }
+
   /** Monta o corpo no formato da API e cadastra ou altera o contrato. */
-  protected salvar(): void {
+  protected salvar(auto = false): void {
     const original = this.original();
-    // Financeiro (DOF): grava só o processo financeiro
-    if (this.somenteProcesso() && original) {
+    // Financeiro (DOF): grava só o processo financeiro (não disponível no auto-save)
+    if (!auto && this.somenteProcesso() && original) {
       this.salvando.set(true);
       this.api.informarProcessoFinanceiro(original.id, this.dados.processo_financeiro.trim()).subscribe({
         next: () => void this.roteador.navigate(['/contratos', original.id]),
@@ -483,6 +495,21 @@ export class FormularioContratoComponent implements OnInit {
       // Na alteração, a versão lida garante que ninguém salvou por cima (senão a API responde 409)
       versao: original?.versao ?? null,
     };
+    // Auto-save: só altera (não cria), não navega, mostra indicador "Salvo ✓"
+    if (auto && original) {
+      this.autoSalvando.set(true);
+      this.api.alterar(original.id, corpo).subscribe({
+        next: (contrato) => {
+          this.autoSalvando.set(false);
+          this.autoSalvo.set(true);
+          this.original.set(contrato);
+          if (this.autoSalvoTimer !== null) clearTimeout(this.autoSalvoTimer);
+          this.autoSalvoTimer = setTimeout(() => this.autoSalvo.set(false), 3000);
+        },
+        error: () => this.autoSalvando.set(false),
+      });
+      return;
+    }
     this.salvando.set(true);
     const requisicao = original ? this.api.alterar(original.id, corpo) : this.api.criar(corpo);
     requisicao.pipe(

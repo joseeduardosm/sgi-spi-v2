@@ -41,7 +41,48 @@
         <div><label>Início da nova vigência</label><input [value]="p.nova_vigencia_inicio | dataBr" disabled /></div>
         <div><label>Fim da nova vigência</label><input [value]="p.nova_vigencia_fim ? (p.nova_vigencia_fim | dataBr) : 'Salve o rascunho para calcular'" disabled /></div>
       </div>
+      @if (p.pode_editar) {
+        <footer style="display: flex; justify-content: flex-end; padding: 12px 22px; border-top: 1px solid var(--cor-borda)">
+          <button type="button" class="acao-secundaria" (click)="salvar()">Salvar rascunho</button>
+        </footer>
+      }
     </section>
+
+    @if (p.itens_sob_demanda.length) {
+      <section class="cartao-dados" aria-labelledby="titulo-sob-demanda">
+        <header>
+          <div><h2 id="titulo-sob-demanda">{{ numero(p, 'itens') }}. Itens sob demanda (opcional)</h2><small>Nenhum limite pode passar da quantidade original. Para ampliar o objeto, registre aditamento.</small></div>
+          <select aria-label="Regra para itens sob demanda" class="campo-tabela" style="width: auto; height: 36px; padding: 0 10px; border: 1px solid var(--cor-e2e5e8); border-radius: 7px"
+                  [disabled]="!p.pode_editar" [(ngModel)]="regra" (ngModelChange)="aoMudarRegra()">
+            <option value="saldo_remanescente">Prorrogar com o saldo remanescente</option>
+            <option value="repetir_inicial">Repetir o saldo inicial</option>
+            <option value="manual">Alimentar manualmente</option>
+          </select>
+        </header>
+        @if (!p.meses_nova_vigencia.length) { <p class="dica-formulario" style="margin: 14px 22px">Informe o prazo e salve o rascunho para distribuir os meses da nova vigência.</p> }
+        <div class="tabela-gestao-envoltorio">
+          <table class="tabela-gestao">
+            <thead>
+              <tr><th>Item</th><th class="num">Qtd. original</th><th class="num">Limite da nova vigência</th>
+                @for (m of p.meses_nova_vigencia; track m) { <th class="num">{{ m | competencia }}</th> }<th class="num">Saldo</th></tr>
+            </thead>
+            <tbody>
+              @for (i of p.itens_sob_demanda; track i.item_id) {
+                <tr [class.linha-erro]="saldo(i.item_id) < 0">
+                  <td><strong>{{ i.descricao }}</strong><small>saldo remanescente {{ i.saldo_remanescente | quantidade }}</small></td>
+                  <td class="num">{{ i.quantidade_original | quantidade }}</td>
+                  <td class="num"><input class="campo-tabela" inputmode="decimal" [attr.aria-label]="'Limite de ' + i.descricao" [disabled]="!p.pode_editar || regra !== 'manual'" [(ngModel)]="limites[i.item_id]" /></td>
+                  @for (m of p.meses_nova_vigencia; track m) {
+                    <td class="num"><input class="campo-tabela" inputmode="decimal" [attr.aria-label]="i.descricao + ' em ' + (m | competencia)" [disabled]="!p.pode_editar" [(ngModel)]="grade[i.item_id][m]" /></td>
+                  }
+                  <td class="num"><strong [class.texto-erro]="saldo(i.item_id) < 0">{{ saldo(i.item_id) | quantidade }}</strong></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
 
     <!-- Meses quebrados: a nova vigência começa ou termina no meio do mês; uma escolha (pro rata ou integral) para todos, como no reajuste -->
     @if (p.memoria?.meses_quebrados?.length) {
@@ -81,42 +122,6 @@
               </section>
             }
           </div>
-        </div>
-      </section>
-    }
-
-    @if (p.itens_sob_demanda.length) {
-      <section class="cartao-dados" aria-labelledby="titulo-sob-demanda">
-        <header>
-          <div><h2 id="titulo-sob-demanda">{{ numero(p, 'itens') }}. Itens sob demanda (opcional)</h2><small>Nenhum limite pode passar da quantidade original. Para ampliar o objeto, registre aditamento.</small></div>
-          <select aria-label="Regra para itens sob demanda" class="campo-tabela" style="width: auto; height: 36px; padding: 0 10px; border: 1px solid var(--cor-e2e5e8); border-radius: 7px"
-                  [disabled]="!p.pode_editar" [(ngModel)]="regra" (ngModelChange)="aoMudarRegra()">
-            <option value="saldo_remanescente">Prorrogar com o saldo remanescente</option>
-            <option value="repetir_inicial">Repetir o saldo inicial</option>
-            <option value="manual">Alimentar manualmente</option>
-          </select>
-        </header>
-        @if (!p.meses_nova_vigencia.length) { <p class="dica-formulario" style="margin: 14px 22px">Informe o prazo e salve o rascunho para distribuir os meses da nova vigência.</p> }
-        <div class="tabela-gestao-envoltorio">
-          <table class="tabela-gestao">
-            <thead>
-              <tr><th>Item</th><th class="num">Qtd. original</th><th class="num">Limite da nova vigência</th>
-                @for (m of p.meses_nova_vigencia; track m) { <th class="num">{{ m | competencia }}</th> }<th class="num">Saldo</th></tr>
-            </thead>
-            <tbody>
-              @for (i of p.itens_sob_demanda; track i.item_id) {
-                <tr [class.linha-erro]="saldo(i.item_id) < 0">
-                  <td><strong>{{ i.descricao }}</strong><small>saldo remanescente {{ i.saldo_remanescente | quantidade }}</small></td>
-                  <td class="num">{{ i.quantidade_original | quantidade }}</td>
-                  <td class="num"><input class="campo-tabela" inputmode="decimal" [attr.aria-label]="'Limite de ' + i.descricao" [disabled]="!p.pode_editar || regra !== 'manual'" [(ngModel)]="limites[i.item_id]" /></td>
-                  @for (m of p.meses_nova_vigencia; track m) {
-                    <td class="num"><input class="campo-tabela" inputmode="decimal" [attr.aria-label]="i.descricao + ' em ' + (m | competencia)" [disabled]="!p.pode_editar" [(ngModel)]="grade[i.item_id][m]" /></td>
-                  }
-                  <td class="num"><strong [class.texto-erro]="saldo(i.item_id) < 0">{{ saldo(i.item_id) | quantidade }}</strong></td>
-                </tr>
-              }
-            </tbody>
-          </table>
         </div>
       </section>
     }
@@ -234,7 +239,7 @@
 
     <!-- Vigência retroativa: volta no tempo, com termo próprio; serve de base para o reajuste retroativo -->
     @if (retroativas().length || p.pode_editar) {
-      <section class="cartao-dados" aria-labelledby="titulo-retroativas">
+      <section id="retroativa" class="cartao-dados" aria-labelledby="titulo-retroativas">
         <header><div><h2 id="titulo-retroativas">Vigências retroativas</h2>
           <small>Vigências anteriores ao início do contrato. Funcionam como as demais (competências, checklists, NEs e avaliação) e permitem o reajuste retroativo.</small></div></header>
         @if (retroativas().length) {

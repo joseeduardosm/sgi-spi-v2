@@ -151,7 +151,7 @@ export interface ChamadoResumo {
   substatus_id: string | null;
   prioridade: Prioridade;
   prioridade_origem: string;
-  servico_id: string;
+  servico_id: string | null;
   servico_caminho: string;
   setor_id: number;
   setor_nome: string;
@@ -294,7 +294,7 @@ export interface ValidacaoChamado {
 /** O que o `PATCH /chamados/{numero}` aceita (só os campos enviados mudam). */
 export interface AlteracaoChamado {
   versao: number;
-  servico_id?: string;
+  servico_id?: string | null;
   setor_id?: number;
   responsavel_id?: number | null;
   prioridade?: Prioridade;

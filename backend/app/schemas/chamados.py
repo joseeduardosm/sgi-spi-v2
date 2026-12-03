@@ -224,7 +224,7 @@ class ChamadoResumo(BaseModel):
     substatus_id: uuid.UUID | None = None
     prioridade: Prioridade
     prioridade_origem: str
-    servico_id: uuid.UUID
+    servico_id: uuid.UUID | None = None
     servico_caminho: str
     setor_id: int
     setor_nome: str

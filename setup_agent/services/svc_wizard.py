@@ -493,7 +493,7 @@ def _passo_3_homologacao(db, numero: int, cfg: dict, projeto: Path, log, config)
         _marcar_erro(db, numero, f"Falha ao criar banco local: {saida}")
         return False
     cod, saida = _run(["sudo", "-u", "postgres", "pg_restore", "-d", db_local_nome, "-U", "postgres",
-                       "--no-owner", "--role", db_local_usuario, str(dump_local)])
+                       "--no-owner", str(dump_local)])
     if cod not in (0, 1):  # código 1 = avisos não-fatais do pg_restore
         _marcar_erro(db, numero, f"Falha no pg_restore: {saida[-300:]}")
         return False

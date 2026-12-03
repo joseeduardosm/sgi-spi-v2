@@ -62,7 +62,7 @@ _lock_execucao = threading.Lock()
 # Utilitários internos
 # ---------------------------------------------------------------------------
 
-def _run(cmd: list[str], *, cwd: str | None = None, env: dict | None = None) -> tuple[int, str]:
+def _run(cmd: list[str], *, cwd: str | None = None, env: dict | None = None, timeout: int = 600) -> tuple[int, str]:
     """Executa um comando, retorna (código, saída combinada). Nunca usa shell=True."""
     try:
         resultado = subprocess.run(
@@ -72,7 +72,7 @@ def _run(cmd: list[str], *, cwd: str | None = None, env: dict | None = None) -> 
             stdin=subprocess.DEVNULL,  # impede sudo de pedir senha e travar
             cwd=cwd,
             env=env,
-            timeout=600,  # 10 min máximo por comando
+            timeout=timeout,
         )
         saida = (resultado.stdout + resultado.stderr).strip()
         return resultado.returncode, saida
@@ -493,7 +493,7 @@ def _passo_3_homologacao(db, numero: int, cfg: dict, projeto: Path, log, config)
         _marcar_erro(db, numero, f"Falha ao criar banco local: {saida}")
         return False
     cod, saida = _run(["sudo", "-u", "postgres", "pg_restore", "-d", db_local_nome, "-U", "postgres",
-                       "--no-owner", str(dump_local)])
+                       "--no-owner", str(dump_local)], timeout=3600)
     if cod not in (0, 1):  # código 1 = avisos não-fatais do pg_restore
         _marcar_erro(db, numero, f"Falha no pg_restore: {saida[-300:]}")
         return False

@@ -973,6 +973,10 @@ def _passo_9_finalizar(numero: int):
             os.chmod(home, current | stat.S_IXOTH)
             log(f"Permissão o+x aplicada em {home} ✓")
 
+        # Reseta o estado do serviço de atualização para evitar falso "failed"
+        # (o serviço só é acionado manualmente pela tela Administração › Versões)
+        _run(["sudo", "systemctl", "reset-failed", "sgi-spi-atualizar.service"])
+
         log("Reiniciando SGI SPI...")
         _run(["sudo", "systemctl", "restart", "sgi-spi-api"])
 

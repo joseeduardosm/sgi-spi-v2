@@ -22,9 +22,6 @@
               <button type="button" class="acao-secundaria" (click)="alternarEdicaoSelada(v.sequencia)">{{ editandoSelada().has(v.sequencia) ? 'Cancelar edição' : 'Editar previsão salva' }}</button>
             }
             <button type="button" class="acao-secundaria" (click)="exportar(v.sequencia)">Exportar XLSX</button>
-            @if (editavel(v)) {
-              <button type="button" class="acao-primaria" [disabled]="temSaldoNegativo(v)" (click)="salvar(v)">Salvar previsão</button>
-            }
           </div>
         </header>
         <div class="tabela-gestao-envoltorio">
@@ -54,6 +51,11 @@
             </tbody>
           </table>
         </div>
+        @if (editavel(v)) {
+          <footer style="display: flex; justify-content: flex-end; padding: 12px 22px; border-top: 1px solid var(--cor-borda)">
+            <button type="button" class="acao-primaria" [disabled]="temSaldoNegativo(v)" (click)="salvar(v)">Salvar previsão</button>
+          </footer>
+        }
       </section>
     }
 

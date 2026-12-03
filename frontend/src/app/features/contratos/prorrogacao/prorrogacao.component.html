@@ -6,7 +6,6 @@
       @if (p.pode_editar) {
         <div class="acoes-formulario">
           @if (p.id) { <button type="button" class="acao-perigo" (click)="descartar()">Descartar rascunho</button> }
-          <button type="button" class="acao-secundaria" (click)="salvar()">Salvar rascunho</button>
           <button type="button" class="acao-primaria" [disabled]="!meses || !assinadaEm || !termo || p.exige_checklist_ativo" (click)="registrar()">Registrar prorrogação</button>
         </div>
       }

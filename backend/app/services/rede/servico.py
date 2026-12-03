@@ -929,14 +929,15 @@ def pode_ficar_acima(de: EquipamentoRede, acima: EquipamentoRede) -> bool:
     if de.tipo == "switch":
         permitidas = {"core_secundario": ("core_primario",), "distribuicao": FUNCOES_CORE + ("distribuicao",), "acesso": FUNCOES_CORE + ("distribuicao", "acesso")}
         return acima.funcao in permitidas.get(de.funcao or "", ())
-    return de.tipo not in TIPOS_PASSIVOS and acima.funcao == "acesso"
+    # Servidor, AP, roteador, firewall e "outro" podem conectar em qualquer switch
+    return de.tipo not in TIPOS_PASSIVOS and acima.funcao is not None
 
 
 ROTULO_ACIMA = {"core_secundario": "o core primário", "distribuicao": "um core ou outra distribuição", "acesso": "uma distribuição, um core ou outro switch de acesso"}
 
 
 def rotulo_acima(e: EquipamentoRede) -> str:
-    return ROTULO_ACIMA.get(e.funcao or "", "um switch de acesso") if e.tipo == "switch" else "um switch de acesso"
+    return ROTULO_ACIMA.get(e.funcao or "", "qualquer switch") if e.tipo == "switch" else "qualquer switch"
 
 
 def ligacoes_para_cima(sessao: Session, e: EquipamentoRede, ignorar=None) -> int:

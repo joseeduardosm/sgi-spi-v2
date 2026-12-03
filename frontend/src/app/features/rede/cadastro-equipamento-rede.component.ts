@@ -72,10 +72,10 @@ function configVazia(): GravacaoPorta {
 }
 
 /** Quem pode ficar acima do equipamento novo (a mesma regra do backend, para filtrar a lista): core secundário → primário; distribuição → core ou
- *  outra distribuição (cascata); acesso → distribuição, core ou outro acesso (cascata); access point, roteador, firewall, servidor e "outro" → switch de acesso. */
+ *  outra distribuição (cascata); acesso → distribuição, core ou outro acesso (cascata); access point, roteador, firewall, servidor e "outro" → qualquer switch. */
 function podeFicarAcima(tipo: TipoEquipamento, funcao: FuncaoEquipamento | null, acima: EquipamentoResumo): boolean {
   if (acima.tipo !== 'switch') return false;
-  if (tipo !== 'switch') return acima.funcao === 'acesso';
+  if (tipo !== 'switch') return acima.funcao !== null;
   const permitidas: Partial<Record<FuncaoEquipamento, FuncaoEquipamento[]>> = {
     core_secundario: ['core_primario'], distribuicao: ['core_primario', 'core_secundario', 'distribuicao'], acesso: ['core_primario', 'core_secundario', 'distribuicao', 'acesso'],
   };
@@ -458,7 +458,7 @@ export class CadastroEquipamentoRedeComponent implements OnInit {
   }
 
   protected rotuloAcima(): string {
-    if (this.dados.tipo !== 'switch') return 'um switch de acesso';
+    if (this.dados.tipo !== 'switch') return 'qualquer switch';
     const rotulos: Partial<Record<FuncaoEquipamento, string>> = { core_secundario: 'o core primário', distribuicao: 'um core', acesso: 'uma distribuição, um core ou outro switch de acesso' };
     return (this.dados.funcao && rotulos[this.dados.funcao]) || 'quem fica acima';
   }

@@ -24,9 +24,6 @@ import { GradeMesParcial, LinhaItemMesParcial } from '../compartilhado/contratos
           <h2 id="titulo-meses-parciais">Meses parciais</h2>
           <small>O contrato inicia ou encerra no meio do mês. Informe a quantidade real que será medida nesses meses; deixar em branco usa o cálculo automático (pró-rata ou integral, conforme o item).</small>
         </div>
-        @if (grade() && grade()!.meses.length > 0) {
-          <button type="button" class="acao-primaria" (click)="salvar()" [disabled]="ocupado()">Salvar</button>
-        }
       </header>
       <div class="corpo">
         @if (grade() === null) {
@@ -68,6 +65,11 @@ import { GradeMesParcial, LinhaItemMesParcial } from '../compartilhado/contratos
           <p class="dica-formulario">Deixe o campo em branco para usar o cálculo automático (exibido abaixo de cada campo). O valor digitado substitui apenas aquele mês.</p>
         }
       </div>
+      @if (grade() && grade()!.meses.length > 0) {
+        <footer style="display: flex; justify-content: flex-end; padding: 12px 22px; border-top: 1px solid var(--cor-borda)">
+          <button type="button" class="acao-primaria" (click)="salvar()" [disabled]="ocupado()">Salvar</button>
+        </footer>
+      }
     </section>
 
     <!-- Modal de confirmação com timer de 5s quando as quantidades não batem com os dias -->

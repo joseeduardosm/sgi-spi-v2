@@ -128,8 +128,8 @@ def main() -> int:
     try:
         pedido = json.loads((servico_versoes.pasta() / servico_versoes.PEDIDO).read_text())
     except (FileNotFoundError, json.JSONDecodeError):
-        servico_versoes.registrar_andamento("erro", "Não há pedido de atualização.", etapa="conferir")
-        return 1
+        # Sem pedido pendente não é um erro — o serviço foi acionado sem necessidade (ex.: restart no wizard)
+        return 0
 
     etapa, backup, migrou, trocou_codigo = "conferir", None, False, False
     try:

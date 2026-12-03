@@ -1,0 +1,7 @@
+# Dependências do instalador Codex — separadas do backend do SGI
+# Instalar via: pip install -r requirements.txt (dentro do venv /opt/sgi-codex/)
+rich>=13.7
+paramiko>=3.4
+bcrypt>=4.1
+cryptography>=42.0
+psutil>=5.9

@@ -42,7 +42,7 @@ from ..lib.seguranca import (
 _FIXOS = {
     "ALGORITMO_JWT": "HS256",
     "MINUTOS_EXPIRACAO_TOKEN": "480",
-    "ORIGENS_CORS": "*",
+    "ORIGENS_CORS": "[]",
     "INTERVALO_SINCRONIZACAO_LDAP_MINUTOS": "60",
     "TEMPO_LIMITE_LDAP_SEGUNDOS": "10",
     "ANEXOS_TAMANHO_MAXIMO_MB": "50",

@@ -95,13 +95,36 @@ class E09Finalizar(EtapaBase):
 
     def _ajustar_permissoes(self, dir_projeto: Path) -> None:
         """
-        O nginx executa como www-data e precisa traversar /home/administrador
-        para servir os arquivos estáticos do frontend.
+        O nginx precisa traversar /home/administrador.
+        O serviço sgi-spi-api (User=administrador) precisa ser dono dos arquivos
+        para criar/escrever em uploads/, logs/, etc.
+        O instalador roda como root (git clone / rsync como root), então
+        todos os arquivos ficam owned by root — precisa corrigir.
         """
+        import subprocess
+        import grp
         home_admin = dir_projeto.parent  # /home/administrador
         if home_admin.name == "administrador":
             os.chmod(home_admin, 0o755)  # o+x para o nginx traversar
             self._ok(f"Permissão 755 definida em {home_admin}")
+
+        # Corrige ownership do projeto para o usuário administrador
+        # (clone/rsync rodou como root — todos os arquivos ficam owned by root)
+        try:
+            import pwd
+            uid = pwd.getpwnam("administrador").pw_uid
+            gid = pwd.getpwnam("administrador").pw_gid
+            # Usa subprocess para fazer chown -R (mais rápido que Python recursivo)
+            cod_chown, _ = rodar(
+                ["chown", "-R", "administrador:administrador", str(dir_projeto)],
+                timeout=120,
+            )
+            if cod_chown == 0:
+                self._ok(f"Ownership corrigida: {dir_projeto} → administrador:administrador")
+            else:
+                self._log("Aviso: chown -R parcialmente falhou — pode haver arquivos inacessíveis")
+        except KeyError:
+            self._log("Aviso: usuário 'administrador' não encontrado — ownership não corrigida")
 
     def _reiniciar_api(self) -> None:
         """Reinicia o serviço da API para carregar o .env e o novo código."""

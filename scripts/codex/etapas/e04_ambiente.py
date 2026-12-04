@@ -80,7 +80,7 @@ class E04Ambiente(EtapaBase):
         hash_admin = hash_bcrypt(config["senha_admin"])
 
         # Monta a URL do banco
-        url_banco = f"postgresql+psycopg2://sgi_spi:{db_senha}@localhost:5432/{PG_BANCO}"
+        url_banco = f"postgresql+psycopg://sgi_spi:{db_senha}@localhost:5432/{PG_BANCO}"
 
         # Salva no estado (a senha do banco é necessária na etapa 5)
         self.estado.definir_configs({

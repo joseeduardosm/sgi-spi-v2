@@ -244,7 +244,13 @@ def passo04_banco(prod_host, prod_user, prod_pass, db_user, db_pass, db_nome):
     Retorna a senha gerada para o role local (isolada de produção).
     """
     Path(DIR_ESTADO).mkdir(parents=True, exist_ok=True)
-    os.chmod(DIR_ESTADO, 0o700)
+    # 750 = root rwx, postgres r-x — postgres precisa entrar para ler o dump
+    import grp as _grp
+    try:
+        os.chown(DIR_ESTADO, 0, _grp.getgrnam("postgres").gr_gid)
+        os.chmod(DIR_ESTADO, 0o750)
+    except KeyError:
+        os.chmod(DIR_ESTADO, 0o700)
 
     # pg_dump via SSH pipe (nenhum arquivo temporário fica em produção)
     _log(f"pg_dump de produção ({db_nome}) via SSH...")
@@ -266,7 +272,14 @@ def passo04_banco(prod_host, prod_user, prod_pass, db_user, db_pass, db_nome):
     if proc.returncode != 0:
         raise RuntimeError(f"pg_dump falhou: {proc.stderr.decode()[:500]}")
 
-    os.chmod(DUMP_PATH, 0o600)
+    # 640 = root lê/escreve, postgres (grupo) só lê — necessário para pg_restore via sudo -u postgres
+    os.chmod(DUMP_PATH, 0o640)
+    import grp
+    try:
+        pg_gid = grp.getgrnam("postgres").gr_gid
+        os.chown(DUMP_PATH, 0, pg_gid)
+    except KeyError:
+        pass
     dump_mb = os.path.getsize(DUMP_PATH) / (1024 * 1024)
     _ok(f"Dump salvo: {DUMP_PATH} ({dump_mb:.1f} MB)")
 
@@ -285,6 +298,15 @@ def passo04_banco(prod_host, prod_user, prod_pass, db_user, db_pass, db_nome):
             f"CREATE ROLE {HOLOG_PG_ROLE} WITH LOGIN CREATEDB PASSWORD '{db_local_pass}';"
         ), f"CREATE ROLE {HOLOG_PG_ROLE}")
         _ok(f"Role '{HOLOG_PG_ROLE}' criado")
+
+    # Para a API antes de dropar o banco (conexões ativas impedem DROP DATABASE)
+    _run(["systemctl", "stop", "sgi-spi-api"], timeout=15)
+
+    # Encerra conexões remanescentes ao banco (timers/workers podem ter ficado)
+    _psql(
+        f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+        f"WHERE datname = '{HOLOG_PG_BANCO}' AND pid <> pg_backend_pid();"
+    )
 
     # Recria o banco do zero (garante estado limpo)
     _psql(f"DROP DATABASE IF EXISTS {HOLOG_PG_BANCO};")

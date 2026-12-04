@@ -164,8 +164,12 @@ def passo01_prereqs():
     ], timeout=180), "apt-get install base")
 
     # Node.js 22 via NodeSource (ng build requer >= 18)
-    cod, out = _run(["node", "--version"], timeout=10)
-    if not (cod == 0 and re.search(r"v(2[2-9]|[3-9]\d)\.", out)):
+    try:
+        cod, out = _run(["node", "--version"], timeout=10)
+        node_ok = cod == 0 and bool(re.search(r"v(2[2-9]|[3-9]\d)\.", out))
+    except (FileNotFoundError, OSError):
+        node_ok = False
+    if not node_ok:
         _log("Instalando Node.js 22 via NodeSource...")
         _chk(*_run([
             "bash", "-c",

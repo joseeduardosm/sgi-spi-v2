@@ -154,9 +154,14 @@ def perguntar(
     """
     while True:
         if senha:
-            # Rich não tem prompt de senha nativo — usamos getpass
             import getpass
-            valor = getpass.getpass(f"  {pergunta}: ")
+            import sys
+            # Se stdin não for TTY (ex: pipe em teste automatizado), usa input() em vez de
+            # getpass.getpass() — que tentaria abrir /dev/tty e bloquearia
+            if not sys.stdin.isatty():
+                valor = input(f"  {pergunta}: ")
+            else:
+                valor = getpass.getpass(f"  {pergunta}: ")
         else:
             dica = f" [dim](padrão: {padrao})[/dim]" if padrao else ""
             valor = Prompt.ask(f"  {pergunta}{dica}", console=console, default=padrao or "")

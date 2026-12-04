@@ -144,9 +144,12 @@ class E05Banco(EtapaBase):
         cod, saida = rodar(["python3", "-m", "venv", str(dir_venv)], timeout=30)
         checar_ou_errar(cod, saida, "python3 -m venv falhou")
 
-        self._log("Instalando dependências do backend (pip install)...")
+        self._log("Instalando dependências do backend (pip install -r requirements.txt)...")
+        reqs = dir_backend / "requirements.txt"
+        if not reqs.exists():
+            raise RuntimeError(f"requirements.txt não encontrado em {dir_backend}")
         cod, saida = rodar(
-            [str(dir_venv / "bin" / "pip"), "install", "-q", "-e", "."],
+            [str(dir_venv / "bin" / "pip"), "install", "-q", "-r", str(reqs)],
             cwd=str(dir_backend),
             timeout=300,
         )

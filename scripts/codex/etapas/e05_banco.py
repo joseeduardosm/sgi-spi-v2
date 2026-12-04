@@ -136,7 +136,8 @@ class E05Banco(EtapaBase):
         dir_backend = dir_projeto / "backend"
         dir_venv = dir_backend / ".venv"
 
-        if (dir_venv / "bin" / "python").exists():
+        # Verifica se o venv está completo (alembic instalado)
+        if (dir_venv / "bin" / "alembic").exists():
             self._ok("Venv do backend já existe")
             return
 

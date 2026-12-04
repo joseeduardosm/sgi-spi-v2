@@ -125,6 +125,10 @@ class E04Ambiente(EtapaBase):
             # Grupo não existe — 600 por root (funciona se o serviço rodar como root)
             os.chmod(env_path, 0o600)
 
+        # Quando o .env é regenerado (nova senha), E05 precisa re-rodar
+        # para atualizar a senha do role no PostgreSQL
+        self.estado.resetar_etapa("e05_banco")
+
         self._ok(f".env gerado em {env_path} (640 root:administrador)")
         self._log(f"Login admin: {config['login_admin']}")
         # Não loga a senha

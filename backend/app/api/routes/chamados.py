@@ -31,7 +31,7 @@ from app.schemas.chamados import (
     GravacaoRecorrente, GravacaoSetorAtendimento, GravacaoStatus, GravacaoSubstatus, ParametrosGerais, RecorrenteLeitura, SaudeChamados, SetorAtendimentoLeitura,
     StatusLeitura, SubstatusLeitura, TarefaSaude,
     AberturaChamado, Alteracao, AprovacaoPendente, CampoAdicional, CampoLeitura, ChamadoRelacionavel, CondicaoCampo, ContextoAbertura, EmCopia, GravacaoCampo,
-    GravacaoMarcadorChamado, InclusaoEmCopia, LocalResumo, MarcacaoTarefa, MarcadorChamadoAdminLeitura, MarcadorChamadoLeitura, Motivo, NovaTarefa,
+    GravacaoMarcadorChamado, InclusaoEmCopia, LocalResumo, MarcacaoTarefa, MarcadorChamadoAdminLeitura, MarcadorChamadoLeitura, Motivo, MotivoPendencia, NovaTarefa,
     PedidoAprovacao, PessoaResumo, RespostaAprovacao, RespostaCampo, TarefaLeitura,
     ValidacaoLeitura, AcoesChamado, AnexoLeitura, Assumir, ServicoCatalogo, ServicoLeitura, ChamadoDetalhe, ChamadoResumo, ContextoChamados,
     Direcao, ExpedienteLeitura, FaixaExpediente, FiltroFila, FiltroMeus, GravacaoServico, GravacaoExpediente, GravacaoSla, ItemLinhaTempo, ListaChamados,
@@ -1067,10 +1067,10 @@ def responsaveis(numero: int, ctx: tuple[Usuario, Papeis] = Depends(papeis_do_us
 @roteador.post("/{numero}/pendente", response_model=ChamadoDetalhe, summary="Pôr em pendente",
                description="Pausa o prazo de solução (o tempo útil parado empurra o prazo). `motivo` opcional, avisado ao solicitante. A resposta do solicitante "
                "retoma o atendimento sozinha.", responses=_ERROS_ACAO)
-def pendente(numero: int, corpo: Motivo, ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario), sessao: Session = Depends(obter_sessao)) -> ChamadoDetalhe:
+def pendente(numero: int, corpo: MotivoPendencia, ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario), sessao: Session = Depends(obter_sessao)) -> ChamadoDetalhe:
     usuario, p = ctx
     with _traduzir(sessao):
-        acoes.pendente(sessao, usuario, p, numero, corpo.motivo)
+        acoes.pendente(sessao, usuario, p, numero, corpo.motivo, corpo.tipo, corpo.retorno_em)
         sessao.commit()
     return _acao(sessao, usuario, p, numero)
 

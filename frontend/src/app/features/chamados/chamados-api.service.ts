@@ -98,8 +98,8 @@ export class ChamadosApiService {
     return this.http.get<PessoaResumo[]>(`${this.base}/${numero}/responsaveis`);
   }
 
-  pendente(numero: number, motivo: string): Observable<ChamadoDetalhe> {
-    return this.http.post<ChamadoDetalhe>(`${this.base}/${numero}/pendente`, { motivo });
+  pendente(numero: number, motivo: string, tipo: string = 'retorno_manual', retorno_em?: string | null): Observable<ChamadoDetalhe> {
+    return this.http.post<ChamadoDetalhe>(`${this.base}/${numero}/pendente`, { motivo, tipo, retorno_em: retorno_em ?? null });
   }
 
   retomar(numero: number): Observable<ChamadoDetalhe> {

@@ -14,4 +14,4 @@ roteador = APIRouter(tags=["Sistema"])
 def verificar_saude() -> RespostaSaude:
     """Responde "ok" com a versão da API. Não consulta o banco: indica só que o processo está no ar."""
     config = obter_configuracao()
-    return RespostaSaude(situacao="ok", versao=config.versao_aplicacao, homologacao=config.modo_homologacao)
+    return RespostaSaude(situacao="ok", versao=config.versao_aplicacao, homologacao=config.modo_homologacao, ambiente=config.ambiente)

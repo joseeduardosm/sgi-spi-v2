@@ -1,5 +1,26 @@
-// Criado por José Eduardo Santana Martins
-// Este arquivo serve para desenhar um alerta no canto inferior direito da tela, perto do relógio, sem roubar o foco.
+// ==============================================================================
+// ARQUIVO: FormAlerta.cs
+// AUTOR: José Eduardo Santana Martins
+//
+// FINALIDADE:
+// Cartão de alerta que aparece no canto inferior direito da tela sem
+// roubar o foco de quem está digitando.
+//
+// RESUMO TÉCNICO:
+// - FormAlerta: Form sem borda, TopMost, WS_EX_NOACTIVATE (não ativa janela).
+// - Faixa vermelha lateral, sobretítulo, assunto e rodapé.
+// - Alerta comum some após N segundos; persistente fica até o usuário fechar.
+// - Evento Abrir disparado quando o usuário clica no cartão.
+//
+// FINALIDADE DE NEGÓCIO:
+// Avisa o usuário sobre mensagens, prazos e pendências do SGI sem
+// interromper o que ele está fazendo na tela.
+//
+// CONTEXTO NO SISTEMA:
+// Instanciado por GerenciadorAlertas.cs. Usado para mensagens da caixa de
+// entrada e para notificações do módulo de inventário Patrimônio.
+//
+// ==============================================================================
 
 using System.Drawing;
 

@@ -166,6 +166,8 @@ Cada linha é um evento que a pessoa pode ligar por e-mail, navegador e desktop 
 | Contratos | `contratos.alteracao_concluida` | Prorrogação, reajuste ou alteração concluídos | A equipe do contrato recebe quando uma prorrogação, um reajuste ou uma alteração é concluída. |
 | Contratos | `contratos.vencimento_contrato` | Vencimento do contrato (90, 60 e 30 dias) | A equipe do contrato recebe quando faltam 90, 60 e 30 dias para o fim da vigência. |
 | Contratos | `contratos.medicao_atrasada` | Medição atrasada | A equipe do contrato recebe quando a medição de uma competência está atrasada. |
+| Contratos | `contratos.ob_para_conferir` | OB do SIGEO para conferir | A equipe do contrato recebe quando a conferência do SIGEO acha uma OB que pode ser de uma competência, mas precisa que alguém confira e junte. Um aviso por OB (chave `ob-sigeo:{competencia}:{codigo}`), encerrado quando a competência recebe a OB. |
+| Contratos | `contratos.ob_para_conferir_resumo` | Resumo diário das OBs para conferir | A equipe do contrato recebe, depois da conferência diária do SIGEO, a lista das OBs que continuam esperando conferência (sem as que geraram aviso na mesma rodada). Chave `ob-sigeo-resumo:{contrato}:{AAAAMMDD}`; o do dia anterior é encerrado. |
 | Contratos | `contratos.correcao_itens` | Correção de itens do contrato | A equipe do contrato recebe quando uma correção de itens é proposta, aplicada ou recusada. |
 | Contratos | `contratos.portaria` | Portaria de designação | Você recebe quando uma portaria de designação precisa do seu aceite ou muda de situação. |
 | Contratos | `contratos.portaria_nomeacao` | Nomeação em portaria (ciência) | Você recebe quando é indicado em uma portaria de designação e precisa dar ciência. |

@@ -68,8 +68,8 @@ export interface TarefaResumo {
   titulo: string;
   status: StatusTarefa;
   prioridade: PrioridadeTarefa;
-  prazo: string;
-  prazo_original: string;
+  prazo: string | null;
+  prazo_original: string | null;
   prorrogacoes: number;
   atrasada: boolean;
   equipe: EquipeResumo | null;
@@ -92,10 +92,6 @@ export interface TarefaResumo {
   subtarefas_total: number;
   subtarefas_concluidas: number;
   subtarefas_em_validacao: number;
-  /** Há tarefa bloqueadora ainda não concluída: a tarefa não pode iniciar. */
-  bloqueada: boolean;
-  /** Números das tarefas que bloqueiam esta (inclui as já concluídas); o Gantt desenha as setas. */
-  bloqueada_por_numeros: number[];
   /** Coluna (estágio) atual na equipe; vazio em tarefa pessoal. */
   estagio_id: string | null;
   /** Marco (milestone) da equipe a que a tarefa pertence. */
@@ -113,7 +109,7 @@ export interface TarefaResumo {
 /** Coluna do quadro da equipe; a `categoria` é a situação do pipeline que ela representa. */
 export interface Estagio { id: string; nome: string; categoria: StatusTarefa; posicao: number; cor_indice: number }
 
-/** Tarefa relacionada (mãe, subtarefa, bloqueadora ou bloqueada). */
+/** Tarefa relacionada (mãe ou subtarefa). */
 export interface TarefaLigada { numero: number; titulo: string; status: StatusTarefa; prazo: string; responsavel: Pessoa | null }
 
 /** Contadores mostrados no topo do quadro (atrasadas, vencem hoje, carga etc.). */
@@ -150,8 +146,6 @@ export interface TarefaDetalhe extends TarefaResumo {
   recorrencia: RecorrenciaResumo | null;
   tarefa_pai: TarefaLigada | null;
   subtarefas: TarefaLigada[];
-  bloqueada_por: TarefaLigada[];
-  bloqueia: TarefaLigada[];
   pode_criar_subtarefa: boolean;
   /** Rota do portal onde a etapa é tratada (ex.: a competência do contrato) e o texto do link. */
   origem_link?: string | null;
@@ -350,6 +344,7 @@ export type SituacaoPrazo = 'concluida' | 'atrasada' | 'proxima' | 'normal';
 // "Próxima" vale até 23:59:59 de amanhã; `Pick` pega só os campos usados.
 export function situacaoPrazo(t: Pick<TarefaResumo, 'status' | 'prazo'>, agora = new Date()): SituacaoPrazo {
   if (t.status === 'concluida') return 'concluida';
+  if (!t.prazo) return 'normal';
   const prazo = new Date(t.prazo);
   if (prazo.getTime() < agora.getTime()) return 'atrasada';
   const amanha = new Date(agora);
@@ -412,9 +407,10 @@ export function semanasDoMes(ano: number, mes: number): Date[][] {
 
 /** Tarefas agrupadas pelo dia do prazo (chave de `chaveDia`), cada dia em ordem de horário. */
 // Ordena por prazo antes de agrupar, assim cada dia já fica em ordem de horário.
-export function porDiaDoPrazo<T extends { prazo: string }>(itens: T[]): Map<string, T[]> {
+export function porDiaDoPrazo<T extends { prazo: string | null }>(itens: T[]): Map<string, T[]> {
   const mapa = new Map<string, T[]>();
-  for (const t of [...itens].sort((a, b) => a.prazo.localeCompare(b.prazo))) {
+  for (const t of [...itens].sort((a, b) => (a.prazo ?? '').localeCompare(b.prazo ?? ''))) {
+    if (!t.prazo) continue;
     const chave = chaveDia(new Date(t.prazo));
     mapa.set(chave, [...(mapa.get(chave) ?? []), t]);
   }

@@ -148,9 +148,6 @@ export class JanelaDetalheTarefaComponent {
   protected feedbackAtividade = '';
   protected novaAtividade: { tipo: string; resumo: string; prazo: string; responsavel_id: number | null } = { tipo: 'fazer', resumo: '', prazo: '', responsavel_id: null };
   protected readonly marcosEquipe = signal<Marco[]>([]);
-  // Subtarefas e dependências
-  protected buscaDependencia = '';
-  private readonly equipeTarefas = signal<TarefaResumo[]>([]);
   /** Pessoa cuja agenda aparece ao escolher responsáveis (a última incluída). */
   protected readonly pessoaAgenda = signal<number | null>(null);
 
@@ -534,35 +531,6 @@ export class JanelaDetalheTarefaComponent {
 
   protected concluidasSub(t: TarefaDetalhe): number {
     return t.subtarefas.filter((x) => x.status === 'concluida').length;
-  }
-
-  /** Tarefas da equipe que ainda podem bloquear esta (abertas, fora ela mesma, a mãe, as subtarefas e as já escolhidas). */
-  protected candidatas(t: TarefaDetalhe): TarefaResumo[] {
-    const fora = new Set([t.numero, t.tarefa_pai?.numero, ...t.subtarefas.map((s) => s.numero), ...t.bloqueada_por.map((b) => b.numero)]);
-    return this.equipeTarefas().filter((c) => c.status !== 'concluida' && !fora.has(c.numero));
-  }
-
-  protected carregarCandidatas(t: TarefaDetalhe): void {
-    if (!t.equipe || this.equipeTarefas().length) return;
-    const vazio = { status: [], prioridade: '' as const, marcador_id: '', responsavel_id: null, busca: '' };
-    this.api.listar({ tipo: 'equipe', equipeId: t.equipe.id }, vazio).subscribe({ next: (l) => this.equipeTarefas.set(l.itens), error: () => undefined });
-  }
-
-  /** O campo é um datalist: ao escolher uma opção ("#12 Título"), grava a dependência. */
-  protected escolherDependencia(t: TarefaDetalhe, texto: string): void {
-    this.buscaDependencia = texto;
-    const numero = /^#(\d+)\s/.exec(texto)?.[1];
-    if (!numero) return;
-    this.buscaDependencia = '';
-    this.gravarDependencias(t, [...t.bloqueada_por.map((b) => b.numero), Number(numero)]);
-  }
-
-  protected removerDependencia(t: TarefaDetalhe, numero: number): void {
-    this.gravarDependencias(t, t.bloqueada_por.map((b) => b.numero).filter((n) => n !== numero));
-  }
-
-  private gravarDependencias(t: TarefaDetalhe, numeros: number[]): void {
-    this.dialogos.executar(this.api.definirDependencias(t.numero, numeros)).subscribe({ next: (n) => this.atualizar(n), error: (e) => this.falha(e) });
   }
 
   // --- Atividades agendadas, seguidores e menções ---

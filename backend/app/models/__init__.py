@@ -56,7 +56,7 @@ from app.models.rh import AlteracaoCadastral, Afastamento, DadosFuncionais, Even
 from app.models.servidor_smtp import ServidorSmtp
 from app.models.setor import MembroSetor, Setor
 from app.models.tarefas import (
-    AnexoEventoTarefa, AtividadeTarefa, AtualizacaoStatusEquipe, DependenciaTarefa, EquipeTarefas, EstagioTarefa, EventoTarefa, ItemChecklistTarefa, LiderEquipeTarefas, MarcadorTarefa, MarcoTarefa, MembroEquipeTarefas,
+    AnexoEventoTarefa, AtividadeTarefa, AtualizacaoStatusEquipe, EquipeTarefas, EstagioTarefa, EventoTarefa, ItemChecklistTarefa, LiderEquipeTarefas, MarcadorTarefa, MarcoTarefa, MembroEquipeTarefas,
     RdmTarefa, RecorrenciaTarefa, ResponsavelRecorrencia, ResponsavelTarefa, SeguidorTarefa, Tarefa, VinculoMarcadorRecorrencia, VinculoMarcadorTarefa,
 )
 from app.models.usuario import OrigemUsuario, Papel, Usuario
@@ -126,7 +126,6 @@ __all__ = [
     "AtividadeTarefa",
     "AtualizacaoStatusEquipe",
     "MarcoTarefa",
-    "DependenciaTarefa",
     "SeguidorTarefa",
     "EstagioTarefa",
     "RdmTarefa",

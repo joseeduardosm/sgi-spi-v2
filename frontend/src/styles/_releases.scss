@@ -1,0 +1,242 @@
+// Estilos do módulo Releases — esteira CI/CD dev → holog → produção
+
+// Badge de estado com cor por data-attribute
+.chip-estado {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: var(--spi-raio-pilula);
+  font-size: var(--spi-texto-legenda);
+  font-weight: 600;
+  background: var(--spi-superficie-alt);
+  color: var(--spi-apagado);
+
+  &[data-estado='info']    { color: var(--spi-info);    background: var(--spi-info-suave); }
+  &[data-estado='alerta']  { color: var(--spi-alerta);  background: var(--spi-alerta-suave); }
+  &[data-estado='sucesso'] { color: var(--spi-sucesso); background: var(--spi-sucesso-suave); }
+  &[data-estado='perigo']  { color: var(--spi-perigo);  background: var(--spi-perigo-suave); }
+  &[data-estado='atencao'] { color: var(--spi-atencao, var(--spi-alerta)); background: var(--spi-atencao-suave, var(--spi-alerta-suave)); }
+  &[data-estado='neutro']  { color: var(--spi-apagado); background: var(--spi-superficie-alt); }
+}
+
+// Esteira visual de estados
+.esteira-cicd {
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+  margin: 0 0 var(--spi-espaco-24);
+  flex-wrap: wrap;
+}
+
+.esteira-etapa {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  position: relative;
+  color: var(--spi-apagado);
+
+  &:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    width: 100%;
+    height: 2px;
+    background: var(--spi-borda);
+    z-index: 0;
+  }
+
+  &.etapa-concluida {
+    color: var(--spi-sucesso);
+    &::after { background: var(--spi-sucesso); }
+  }
+
+  &.etapa-atual {
+    color: var(--spi-info);
+  }
+
+  &.etapa-falha {
+    color: var(--spi-perigo);
+  }
+}
+
+.etapa-bolinha {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--spi-superficie-alt);
+  border: 2px solid var(--spi-borda);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  position: relative;
+  z-index: 1;
+
+  .etapa-concluida & { background: var(--spi-sucesso); border-color: var(--spi-sucesso); color: #fff; }
+  .etapa-atual &      { border-color: var(--spi-info); color: var(--spi-info); }
+  .etapa-falha &      { background: var(--spi-perigo-suave); border-color: var(--spi-perigo); color: var(--spi-perigo); }
+}
+
+.etapa-rotulo {
+  margin-top: 6px;
+  font-size: var(--spi-texto-legenda);
+  text-align: center;
+}
+
+// Grupo de ações de uma release
+.grupo-acoes-releases {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.acao-release-bloco {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: var(--spi-espaco-16);
+  border: 1px solid var(--spi-borda);
+  border-radius: var(--spi-raio);
+  background: var(--spi-superficie);
+
+  > div {
+    flex: 1;
+    p { margin: 4px 0 0; font-size: var(--spi-texto-legenda); color: var(--spi-apagado); }
+  }
+
+  &.destaque-verde {
+    border-color: var(--spi-sucesso);
+    background: var(--spi-sucesso-suave);
+  }
+}
+
+.grupo-botoes-decisao {
+  display: flex;
+  gap: 8px;
+}
+
+.aviso-inline {
+  color: var(--spi-alerta) !important;
+  font-weight: 600;
+}
+
+.commit-push-form {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+
+  textarea.campo-texto {
+    flex: 1;
+    resize: vertical;
+    min-height: 84px;
+    padding: 10px 12px;
+    border: 1px solid var(--spi-borda);
+    border-radius: var(--spi-raio);
+    background: var(--spi-superficie);
+    color: var(--spi-texto);
+    font-size: var(--spi-texto-corpo);
+    font-family: inherit;
+    line-height: 1.5;
+
+    &:focus {
+      outline: none;
+      border-color: var(--spi-primario);
+      box-shadow: 0 0 0 3px var(--spi-primario-suave, #3b82f61a);
+    }
+
+    &:disabled { opacity: 0.5; cursor: not-allowed; }
+  }
+
+  button { flex: none; }
+}
+
+// Log em tempo real
+.painel-terminal {
+  .terminal-log {
+    background: var(--cor-171c23, #1e1e2e);
+    color: #e2e8f0;
+    padding: var(--spi-espaco-16);
+    border-radius: var(--spi-raio);
+    font-family: var(--spi-fonte-mono, monospace);
+    font-size: 13px;
+    line-height: 1.6;
+    max-height: 400px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    margin: 0;
+  }
+}
+
+// Coluna de ações em tabelas
+.coluna-acoes {
+  text-align: right;
+  white-space: nowrap;
+}
+
+// Info grade (dt/dl)
+.grade-info {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 16px;
+  margin: 0;
+
+  dt { font-weight: 600; color: var(--spi-apagado); white-space: nowrap; }
+  dd { margin: 0; }
+}
+
+// Formulário "Dados da release" (nova release): espaçamento interno do painel e campos ocupando a largura
+.formulario-release {
+  padding: var(--spi-espaco-24);
+
+  .grade-formulario {
+    max-width: 900px;
+
+    textarea {
+      display: block;
+      width: 100%;
+      min-height: 120px;
+      margin-bottom: 16px;
+    }
+  }
+
+  .acoes-formulario {
+    max-width: 900px;
+    margin-top: 8px;
+    padding-top: 16px;
+    border-top: 1px solid var(--cor-ecedef);
+  }
+}
+
+// Corpo dos painéis do módulo: espaçamento interno para nada ficar colado na borda
+.corpo-release {
+  padding: var(--spi-espaco-24);
+}
+
+.painel-release + .painel-release {
+  margin-top: var(--spi-espaco-16);
+}
+
+.vazio-release {
+  margin: 0;
+}
+
+.tabela-releases td {
+  vertical-align: middle;
+}
+
+.codigo-inline {
+  padding: 2px 6px;
+  border-radius: var(--spi-raio-p);
+  background: var(--spi-superficie-alt);
+  font-family: var(--spi-fonte-mono, monospace);
+  font-size: 12px;
+}
+
+// Aviso de outra release sendo atualizada, entre os painéis
+.aviso-release {
+  margin: var(--spi-espaco-16) 0 0;
+}

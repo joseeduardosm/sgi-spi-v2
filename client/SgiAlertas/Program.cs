@@ -1,5 +1,25 @@
-// Criado por José Eduardo Santana Martins
-// Este arquivo serve para iniciar o SGI SPI Alertas: uma instância por sessão do Windows, rodando na bandeja.
+// ==============================================================================
+// ARQUIVO: Program.cs
+// AUTOR: José Eduardo Santana Martins
+//
+// FINALIDADE:
+// Ponto de entrada do SGI SPI Alertas: garante que só uma instância rode
+// por sessão do Windows e inicializa o contexto da bandeja do sistema.
+//
+// RESUMO TÉCNICO:
+// - Mutex "Local\SgiSpiAlertas" impede múltiplas instâncias por sessão.
+// - ApplicationConfiguration.Initialize() aplica DPI e visuais do Windows.
+// - Application.Run(AplicativoBandeja) inicia o loop de mensagens do WinForms.
+//
+// FINALIDADE DE NEGÓCIO:
+// Garante que o agente de alertas e inventário fique ativo na bandeja após
+// o logon do usuário no domínio, sem duplicar processos.
+//
+// CONTEXTO NO SISTEMA:
+// Arquivo de entrada; depende de AplicativoBandeja.cs para o comportamento
+// principal. Iniciado via GPO na sessão do Windows.
+//
+// ==============================================================================
 
 namespace SgiSpi.Alertas;
 

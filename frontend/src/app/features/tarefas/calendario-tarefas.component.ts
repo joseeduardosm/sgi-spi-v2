@@ -121,6 +121,6 @@ export class CalendarioTarefasComponent {
     const t = this.arrastando();
     this.arrastando.set(null);
     this.alvo.set(null);
-    if (t && chaveDia(new Date(t.prazo)) !== chaveDia(dia)) this.reprogramar.emit({ tarefa: t, dia });
+    if (t && t.prazo && chaveDia(new Date(t.prazo)) !== chaveDia(dia)) this.reprogramar.emit({ tarefa: t, dia });
   }
 }

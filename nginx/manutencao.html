@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>SGI SPI — Em atualização</title>
+<!--
+  Página de manutenção do SGI SPI. O nginx a serve (503) enquanto existir
+  dados/setup/manutencao.lock, criado por scripts/atualizar-servidor.sh.
+  Arquivo único, sem dependências externas: o frontend está fora do ar nesse momento.
+  Volta sozinha: consulta "/" a cada 5 s e recarrega quando deixa de receber 503.
+-->
+<style>
+  :root {
+    --fundo: #f6f7f8; --superficie: #ffffff; --texto: #18222e; --apagado: #586372;
+    --borda: #e8eaec; --vermelho: #c82331; --vermelho-escuro: #a91c28; --vermelho-suave: #fcecee;
+    --pele: #f1c7a5; --calca: #2f3b4a; --metal: #8e99a6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fundo: #12171c; --superficie: #1b2330; --texto: #e8ecef; --apagado: #a3adb8;
+      --borda: #2a3442; --vermelho-suave: #3a2226; --calca: #44505c;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--fundo); color: var(--texto);
+    min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .cartao {
+    width: 100%; max-width: 520px; text-align: center;
+    background: var(--superficie); border: 1px solid var(--borda); border-radius: 16px;
+    padding: 40px 32px 32px;
+  }
+  .marca { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 8px;
+    color: var(--vermelho); font-size: 13px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+  .marca::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--vermelho); }
+  .cena { width: 240px; max-width: 100%; height: auto; margin: 8px auto 20px; display: block; overflow: visible; }
+  h1 { font-size: 22px; line-height: 1.3; font-weight: 700; margin-bottom: 10px; }
+  .subtitulo { color: var(--apagado); font-size: 14px; line-height: 1.55; margin-bottom: 24px; }
+  .status { display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 999px;
+    background: var(--vermelho-suave); color: var(--vermelho); font-size: 13px; font-weight: 600; }
+  .pontos span { display: inline-block; width: 6px; height: 6px; margin: 0 2px; border-radius: 50%;
+    background: currentColor; animation: piscar 1.2s infinite; }
+  .pontos span:nth-child(2) { animation-delay: .2s; }
+  .pontos span:nth-child(3) { animation-delay: .4s; }
+  .rodape { margin-top: 24px; color: var(--apagado); font-size: 12px; }
+
+  /* ---- bonequinho ---- */
+  .boneco   { animation: respirar 1.6s ease-in-out infinite; transform-origin: 120px 170px; }
+  .braco    { animation: martelar .8s ease-in-out infinite; transform-origin: 138px 104px; }
+  .engrenagem { animation: girar 6s linear infinite; transform-origin: 190px 150px; }
+  .engrenagem-p { animation: girar-rev 4s linear infinite; transform-origin: 214px 122px; }
+  .faisca   { opacity: 0; animation: faisca .8s ease-out infinite; }
+  .faisca:nth-of-type(2) { animation-delay: .05s; }
+  .faisca:nth-of-type(3) { animation-delay: .1s; }
+  .olho     { animation: piscar-olho 4s infinite; transform-origin: center; transform-box: fill-box; }
+
+  @keyframes martelar { 0%, 100% { transform: rotate(-38deg); } 45% { transform: rotate(18deg); } 55% { transform: rotate(14deg); } }
+  @keyframes respirar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+  @keyframes girar    { to { transform: rotate(360deg); } }
+  @keyframes girar-rev{ to { transform: rotate(-360deg); } }
+  @keyframes faisca   { 0%, 40% { opacity: 0; transform: translate(0, 0); } 50% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
+  @keyframes piscar-olho { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+  @keyframes piscar   { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<main class="cartao">
+  <div class="marca">SGI SPI</div>
+
+  <svg class="cena" viewBox="0 0 260 200" role="img" aria-label="Bonequinho de capacete consertando uma engrenagem">
+    <!-- chão -->
+    <ellipse cx="130" cy="186" rx="110" ry="8" fill="var(--borda)"/>
+
+    <!-- engrenagens -->
+    <g class="engrenagem">
+      <circle cx="190" cy="150" r="26" fill="var(--metal)"/>
+      <g fill="var(--metal)">
+        <rect x="185" y="116" width="10" height="12" rx="2"/>
+        <rect x="185" y="172" width="10" height="12" rx="2"/>
+        <rect x="156" y="145" width="12" height="10" rx="2"/>
+        <rect x="212" y="145" width="12" height="10" rx="2"/>
+        <rect x="185" y="116" width="10" height="12" rx="2" transform="rotate(45 190 150)"/>
+        <rect x="185" y="172" width="10" height="12" rx="2" transform="rotate(45 190 150)"/>
+        <rect x="156" y="145" width="12" height="10" rx="2" transform="rotate(45 190 150)"/>
+        <rect x="212" y="145" width="12" height="10" rx="2" transform="rotate(45 190 150)"/>
+      </g>
+      <circle cx="190" cy="150" r="9" fill="var(--superficie)"/>
+    </g>
+    <g class="engrenagem-p">
+      <circle cx="214" cy="122" r="12" fill="var(--vermelho)"/>
+      <g fill="var(--vermelho)">
+        <rect x="211" y="105" width="6" height="7" rx="1"/>
+        <rect x="211" y="132" width="6" height="7" rx="1"/>
+        <rect x="197" y="119" width="7" height="6" rx="1"/>
+        <rect x="224" y="119" width="7" height="6" rx="1"/>
+      </g>
+      <circle cx="214" cy="122" r="4" fill="var(--superficie)"/>
+    </g>
+
+    <!-- faíscas no ponto da martelada -->
+    <g fill="#f5b301">
+      <circle class="faisca" cx="168" cy="132" r="2.5" style="--dx:-10px; --dy:-14px"/>
+      <circle class="faisca" cx="168" cy="132" r="2"   style="--dx:4px;  --dy:-18px"/>
+      <circle class="faisca" cx="168" cy="132" r="2"   style="--dx:-16px; --dy:-4px"/>
+    </g>
+
+    <g class="boneco">
+      <!-- pernas -->
+      <rect x="98" y="140" width="14" height="40" rx="6" fill="var(--calca)"/>
+      <rect x="120" y="140" width="14" height="40" rx="6" fill="var(--calca)"/>
+      <rect x="92" y="174" width="24" height="9" rx="4" fill="var(--texto)"/>
+      <rect x="118" y="174" width="24" height="9" rx="4" fill="var(--texto)"/>
+
+      <!-- corpo (macacão vermelho) -->
+      <rect x="90" y="92" width="54" height="56" rx="16" fill="var(--vermelho)"/>
+      <rect x="104" y="104" width="26" height="18" rx="4" fill="var(--vermelho-escuro)"/>
+      <circle cx="98" cy="102" r="3" fill="#f5b301"/>
+      <circle cx="136" cy="102" r="3" fill="#f5b301"/>
+
+      <!-- braço de trás -->
+      <rect x="80" y="100" width="13" height="36" rx="6" fill="var(--vermelho-escuro)"/>
+      <circle cx="86" cy="138" r="6" fill="var(--pele)"/>
+
+      <!-- cabeça -->
+      <circle cx="117" cy="70" r="24" fill="var(--pele)"/>
+      <ellipse class="olho" cx="109" cy="70" rx="3" ry="3.5" fill="var(--texto)"/>
+      <ellipse class="olho" cx="126" cy="70" rx="3" ry="3.5" fill="var(--texto)"/>
+      <path d="M109 81 q8 7 17 0" stroke="var(--texto)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+      <circle cx="102" cy="78" r="4" fill="#f29b8f" opacity=".6"/>
+      <circle cx="133" cy="78" r="4" fill="#f29b8f" opacity=".6"/>
+
+      <!-- capacete -->
+      <path d="M91 64 a26 26 0 0 1 52 0 z" fill="#f5b301"/>
+      <rect x="86" y="61" width="62" height="7" rx="3.5" fill="#e0a526"/>
+      <rect x="113" y="40" width="8" height="22" rx="3" fill="#e0a526"/>
+
+      <!-- braço com martelo -->
+      <g class="braco">
+        <rect x="134" y="100" width="13" height="32" rx="6" fill="var(--vermelho-escuro)"/>
+        <circle cx="141" cy="133" r="6" fill="var(--pele)"/>
+        <rect x="139" y="118" width="5" height="34" rx="2" fill="#8a5a33" transform="rotate(-60 141 133)"/>
+        <rect x="160" y="112" width="12" height="20" rx="3" fill="var(--texto)" transform="rotate(-60 141 133)"/>
+      </g>
+    </g>
+  </svg>
+
+  <h1>Estamos em atualização para melhor atendê-los</h1>
+  <p class="subtitulo">O SGI SPI está recebendo melhorias. Isso normalmente leva poucos minutos.</p>
+
+  <div class="status" role="status" aria-live="polite">
+    <span id="mensagem">Atualizando</span>
+    <span class="pontos" aria-hidden="true"><span></span><span></span><span></span></span>
+  </div>
+
+  <p class="rodape">Esta página volta sozinha assim que o sistema estiver no ar.</p>
+</main>
+
+<script>
+  /* Quando "/" deixa de responder 503 (o lock de manutenção foi removido), recarrega. */
+  function verificar() {
+    fetch('/', { method: 'HEAD', cache: 'no-store' })
+      .then(function (r) {
+        if (r.status !== 503 && r.ok) {
+          document.getElementById('mensagem').textContent = 'Pronto! Recarregando';
+          setTimeout(function () { window.location.reload(); }, 1200);
+          return;
+        }
+        setTimeout(verificar, 5000);
+      })
+      .catch(function () { setTimeout(verificar, 5000); });  /* nginx reiniciando: tenta de novo */
+  }
+  setTimeout(verificar, 5000);
+</script>
+</body>
+</html>

@@ -308,13 +308,8 @@ export class TarefasApiService {
   }
 
   /** Cria uma subtarefa (herda equipe, marcadores, responsáveis e prazo da mãe quando não informados). */
-  criarSubtarefa(numero: number, dados: { titulo: string; descricao?: string; prazo?: string; prioridade?: PrioridadeTarefa; responsaveis_ids?: number[]; bloqueada_por_numeros?: number[]; depende_da_anterior?: boolean }) {
+  criarSubtarefa(numero: number, dados: { titulo: string; descricao?: string; prazo?: string; prioridade?: PrioridadeTarefa; responsaveis_ids?: number[] }) {
     return this.http.post<TarefaDetalhe>(`${this.base}/${numero}/subtarefas`, dados);
-  }
-
-  /** Substitui a lista de tarefas que bloqueiam esta (por número). */
-  definirDependencias(numero: number, numeros: number[]) {
-    return this.http.put<TarefaDetalhe>(`${this.base}/${numero}/dependencias`, { numeros });
   }
 
   /** "O que aconteceu": atividade diária da equipe (só a liderança). */

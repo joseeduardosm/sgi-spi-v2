@@ -18,7 +18,7 @@ RESUMO TÉCNICO:
   Tarefa.responsavel_id, o primeiro); a carga conta para cada um.
 - EventoTarefa: linha do tempo somente de inclusão, com o nome do autor
   gravado como retrato e dados com de/para e justificativas.
-- MarcadorTarefa, ItemChecklistTarefa, RecorrenciaTarefa, DependenciaTarefa,
+- MarcadorTarefa, ItemChecklistTarefa, RecorrenciaTarefa,
   EstagioTarefa, AtividadeTarefa, SeguidorTarefa, MarcoTarefa,
   AtualizacaoStatusEquipe e RdmTarefa completam o módulo.
 Os valores permitidos ficam nas tuplas do topo e em CheckConstraints.
@@ -296,14 +296,6 @@ class VinculoMarcadorRecorrencia(Base):
     recorrencia_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tarefas_recorrencias.id", ondelete="CASCADE"), primary_key=True)
     marcador_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tarefas_marcadores.id", ondelete="CASCADE"), primary_key=True)
 
-
-class DependenciaTarefa(Base):
-    """A tarefa `tarefa_id` fica bloqueada (não inicia) enquanto `bloqueada_por_id` não for concluída."""
-    __tablename__ = "tarefas_dependencias"
-    __table_args__ = (CheckConstraint("tarefa_id <> bloqueada_por_id", name="ck_tarefas_dependencias_propria"),)
-
-    tarefa_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tarefas.id", ondelete="CASCADE"), primary_key=True)
-    bloqueada_por_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tarefas.id", ondelete="CASCADE"), primary_key=True, index=True)
 
 
 class EstagioTarefa(Base):

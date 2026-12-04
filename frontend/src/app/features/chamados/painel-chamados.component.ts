@@ -20,7 +20,7 @@ const DESTAQUE_MS = 8000;
 const LINHA_ESTIMADA_PX = 56;
 
 const ROTULOS_COLUNA: Record<ColunaPainel, string> = {
-  abertura: 'Abertura', titulo: 'Título', usuario: 'Usuário', local: 'Local', espera: 'Espera', situacao: 'Situação', responsavel: 'Responsável',
+  abertura: 'Abertura', titulo: 'Título', usuario: 'Usuário', local: 'Local', espera: 'Espera', situacao: 'Situação', responsavel: 'Técnico', prazo: 'Prazo final',
 };
 
 @Component({
@@ -98,6 +98,11 @@ const ROTULOS_COLUNA: Record<ColunaPainel, string> = {
                           </td>
                         }
                         @case ('responsavel') { <td>{{ item.responsavel || '—' }}</td> }
+                        @case ('prazo') {
+                          <td class="texto-codigo painel-td-prazo" [attr.data-nivel]="item.prazo_final && isPrazoVencido(item.prazo_final) ? 'perigo' : null">
+                            {{ item.prazo_final ? formatarPrazo(item.prazo_final) : '—' }}
+                          </td>
+                        }
                       }
                     }
                   </tr>
@@ -376,6 +381,14 @@ export class PainelChamadosComponent implements OnInit {
 
   protected situacao(item: ItemPainel): string {
     return textoNivelPainel(item);
+  }
+
+  protected formatarPrazo(iso: string): string {
+    return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  protected isPrazoVencido(iso: string): boolean {
+    return new Date(iso) < new Date();
   }
 
   protected espera(abertoEm: string): string {

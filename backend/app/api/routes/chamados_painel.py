@@ -70,6 +70,7 @@ def _estado(sessao: Session, setores: set[int] | None, area: str) -> EstadoPaine
             estourado=bool(pior and pior.estourado), pausado=c.status_base == STATUS_PENDENTE,
             marcadores=[MarcadorChamadoLeitura(id=m.id, nome=m.nome, cor_indice=m.cor_indice) for m in c.marcadores],
             aguarda_patrimonio_em=c.aguarda_patrimonio_em,
+            prazo_final=c.prazo_ttr,
         )
         aberto = c.aberto_em if c.aberto_em.tzinfo else c.aberto_em.replace(tzinfo=UTC)
         # Sempre pela cor (decisão do usuário): todos os vermelhos, depois os laranjas, os amarelos e os brancos;

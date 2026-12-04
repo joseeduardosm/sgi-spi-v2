@@ -260,6 +260,12 @@ export const rotas: Routes = [
         loadComponent: () => import('./features/setup/setup-admin.component').then((m) => m.SetupAdminComponent),
       },
       {
+        path: 'admin/releases',
+        canActivate: [guardaPapel],
+        data: { papeis: ['SuperRoot'] },
+        loadChildren: () => import('./features/releases/releases.routes').then((m) => m.RELEASES_ROUTES),
+      },
+      {
         // Versões do sistema: homologação atualiza pelo GitHub e aprova; produção instala versões aprovadas. Só o SuperRoot
         path: 'admin/versoes',
         title: 'Versões do sistema | SGI SPI',

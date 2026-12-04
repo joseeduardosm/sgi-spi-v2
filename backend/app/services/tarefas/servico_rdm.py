@@ -6,7 +6,7 @@
 |---|---|---|---|
 | Em aprovação | salvar rascunho / **enviar** | responsáveis (e liderança) | Enviar reserva o número no Protocolo (tipo "RDM SGI", só na 1ª vez), RDM **pendente**; tarefa permanece em Em aprovação |
 | Em aprovação, RDM pendente | **aprovar** | liderança | RDM **aprovada**; tarefa vai a Em andamento; PDF anexado; e-mail com o PDF |
-| Em aprovação, RDM pendente | **reprovar** (motivo) | liderança | RDM **reprovada**, sem PDF; tarefa permanece em Em aprovação; executor corrige e reenvia |
+| Em aprovação, RDM pendente | **reprovar** (motivo) | liderança | RDM **reprovada**, sem PDF; tarefa volta a Não iniciado (a_fazer) |
 | Em andamento (legado) | salvar rascunho / **enviar** | responsáveis (e liderança) | Mesmo fluxo anterior: tarefa vai a Em validação |
 | Em validação, RDM pendente | **aprovar** | liderança | RDM **aprovada**; tarefa volta a Em andamento |
 | Em validação, RDM pendente | **reprovar** (motivo) | liderança | RDM **reprovada**; tarefa volta a Em andamento |
@@ -226,6 +226,17 @@ def enviar(sessao: Session, autor: Usuario, tarefa: Tarefa, formulario: Formular
 # Decisão da liderança
 # ---------------------------------------------------------------------------------------------
 
+def _voltar_para_a_fazer(sessao: Session, autor: Usuario, tarefa: Tarefa, titulo: str, texto: str):
+    """Em aprovação → Não iniciado: cancela o pedido de aprovação, limpa estágio e encerra notificações pendentes."""
+    de = tarefa.status
+    tarefa.status, tarefa.versao = "a_fazer", tarefa.versao + 1
+    tarefa.estagio_id = tarefas.estagio_da_categoria(sessao, tarefa.equipe_id, "a_fazer")
+    tarefas.reavaliar_marco(sessao, tarefa.marco_id)
+    notificacoes.encerrar(sessao, prefixo=f"tarefa-aprovacao:{tarefa.id}:")
+    tarefas._evento(sessao, tarefa, "rdm", autor, titulo, texto, de=de, para="a_fazer")
+    tarefas.registrar_nas_subtarefas(sessao, tarefa, autor, f"{tarefas.ROTULOS_STATUS[de]} → {tarefas.ROTULOS_STATUS['a_fazer']}", de=de, para="a_fazer")
+
+
 def _voltar_para_andamento(sessao: Session, autor: Usuario, tarefa: Tarefa, tipo_evento: str, titulo: str, texto: str):
     """Em validação → Em andamento sem passar pelo "Devolver" (outros avisos): tempo em andamento, estágio, marco e histórico."""
     agora = agora_utc()
@@ -257,45 +268,66 @@ def _buscar_usuario_por_nome(sessao: Session, nome: str) -> Usuario | None:
     )
 
 
-def _criar_subtarefas_rdm(sessao: Session, autor: Usuario, tarefa: Tarefa, formulario: FormularioRdm) -> None:
-    """Cria subtarefas para as seções 8 (comunicação), 9 (rollback), 10 (conhecimento) e 11 (complementares) da RDM."""
-    prazo = tarefa.prazo or agora_utc() + timedelta(days=7)
+def _criar_subtarefas_rdm(sessao: Session, autor: Usuario, tarefa: Tarefa, formulario: FormularioRdm, rdm: "RdmTarefa") -> None:
+    """Cria subtarefas para as seções 7–11 da RDM com prefixo 'RDM SGI XXXXX/AAAA - '."""
+    prazo_mae = tarefa.prazo or agora_utc() + timedelta(days=7)
+    # Prefixo padrão: "RDM SGI 00001/2026 - " (ou só "RDM SGI - " enquanto sem número)
+    prefixo = f"RDM SGI {rdm.numero} - " if rdm.numero else "RDM SGI - "
 
-    def _sub(titulo: str, responsavel_nome: str) -> None:
+    def _sub(titulo: str, responsavel_nome: str, prazo_override=None) -> None:
+        # Limita o tamanho, descontando o prefixo já incluído no título
         titulo = titulo.strip()[:300]
         if not titulo:
             return
         resp = _buscar_usuario_por_nome(sessao, responsavel_nome)
         tarefas.criar(sessao, autor, DadosTarefa(
-            titulo=titulo, descricao="", prazo=prazo,
+            titulo=titulo, descricao="", prazo=prazo_override or prazo_mae,
             equipe_id=tarefa.equipe_id,
             responsaveis_ids=(resp.id,) if resp else (),
             tarefa_pai_id=tarefa.id, automatica=True,
         ))
 
+    # Seção 7 — Plano de execução (cada tarefa vira subtarefa com data própria)
+    for a in formulario.plano_execucao:
+        if a.atividade.strip():
+            prazo_sub = a.data_fim or prazo_mae
+            # Converte date para datetime com fuso UTC se necessário
+            if hasattr(prazo_sub, 'hour') is False:
+                from datetime import datetime, timezone
+                prazo_sub = datetime(prazo_sub.year, prazo_sub.month, prazo_sub.day, 23, 59, 0, tzinfo=timezone.utc)
+            _sub(prefixo + a.atividade, "", prazo_sub)
+
     # Seção 8 — Plano de comunicação
     for l in formulario.comunicacao:
         if l.quem.strip():
             partes = [p for p in [l.quem, l.momento, l.meio] if p.strip()]
-            titulo = "Comunicar: " + " — ".join(partes)
-            _sub(titulo, l.responsavel)
+            titulo = prefixo + "Comunicar: " + " — ".join(partes)
+            prazo_sub = None
+            if l.data:
+                from datetime import datetime, timezone
+                prazo_sub = datetime(l.data.year, l.data.month, l.data.day, 23, 59, 0, tzinfo=timezone.utc)
+            _sub(titulo, l.responsavel, prazo_sub)
 
     # Seção 9 — Rollback (cada atividade de remediação)
     for l in formulario.rollback:
         if l.atividade.strip():
-            _sub(l.atividade.strip() + " (Rollback)", l.executor)
+            _sub(prefixo + l.atividade.strip() + " (Rollback)", l.executor)
 
     # Seção 10 — Gestão do conhecimento (ações que não são NÃO SE APLICA)
     for l in formulario.conhecimento:
         if l.acao.strip() and l.acao != "NÃO SE APLICA":
-            _sub(f"{l.acao}: {l.tipo_documento}", l.responsavel)
+            prazo_sub = None
+            if l.data:
+                from datetime import datetime, timezone
+                prazo_sub = datetime(l.data.year, l.data.month, l.data.day, 23, 59, 0, tzinfo=timezone.utc)
+            _sub(prefixo + f"{l.acao}: {l.tipo_documento}", l.responsavel, prazo_sub)
 
     # Seção 11 — Complementares: responsável pela execução e pela análise técnica
     x = formulario.complementares
     if x.responsavel_execucao.strip():
-        _sub(f"Executar mudança: {formulario.titulo}", x.responsavel_execucao)
+        _sub(prefixo + f"Executar mudança: {formulario.titulo}", x.responsavel_execucao)
     if x.responsavel_analise_tecnica.strip():
-        _sub(f"Análise técnica: {formulario.titulo}", x.responsavel_analise_tecnica)
+        _sub(prefixo + f"Análise técnica: {formulario.titulo}", x.responsavel_analise_tecnica)
 
 
 def _exigir_decisao(sessao: Session, autor: Usuario, tarefa: Tarefa) -> RdmTarefa:
@@ -345,9 +377,75 @@ def _enviar_email(sessao: Session, rdm: RdmTarefa, tarefa: Tarefa, aprovador: Us
         return f"não enviado: {erro}"
 
 
+def _datas_expiradas(formulario: FormularioRdm) -> list[date]:
+    """Retorna todas as datas de etapas da RDM que já passaram (anteriores a hoje)."""
+    hoje = date.today()
+    expiradas: list[date] = []
+    for a in formulario.plano_execucao:
+        for d in (a.data_inicio, a.data_fim):
+            if d and d < hoje:
+                expiradas.append(d)
+    for c in formulario.comunicacao:
+        if c.data and c.data < hoje:
+            expiradas.append(c.data)
+    for k in formulario.conhecimento:
+        if k.data and k.data < hoje:
+            expiradas.append(k.data)
+    # Janela: parsear inicio (formato "DD/MM/YYYY HH:MM")
+    try:
+        inicio_rdm = datetime.strptime(formulario.janela.inicio, "%d/%m/%Y %H:%M").date()
+        if inicio_rdm < hoje:
+            expiradas.append(inicio_rdm)
+    except (ValueError, AttributeError):
+        pass
+    return expiradas
+
+
+def verificar_e_revogar_rdm_expirada(sessao: Session, sistema: Usuario, tarefa: Tarefa) -> bool:
+    """Se a tarefa está em em_aprovacao com RDM com etapas expiradas, reverte para a_fazer e notifica o responsável. Retorna True se revogou."""
+    if tarefa.status != "em_aprovacao":
+        return False
+    rdm = da_tarefa(sessao, tarefa)
+    if rdm is None or rdm.situacao != "pendente":
+        return False
+    formulario = FormularioRdm.model_validate(rdm.dados or {})
+    expiradas = _datas_expiradas(formulario)
+    if not expiradas:
+        return False
+    mais_antiga = min(expiradas).strftime("%d/%m/%Y")
+    rdm.situacao = "reprovada"
+    rdm.motivo_reprovacao = (
+        f"RDM revogada automaticamente: a etapa de {mais_antiga} já passou sem que a aprovação fosse concedida. "
+        "Corrija as datas do plano e reenvie a RDM."
+    )
+    texto = (
+        f"A RDM foi revogada automaticamente pois a etapa prevista para {mais_antiga} já passou "
+        "sem que a aprovação fosse concedida. Acesse a tarefa, corrija as datas do plano e reenvie a RDM."
+    )
+    _voltar_para_a_fazer(sessao, sistema, tarefa, "RDM expirada — tarefa voltou para Não iniciado", texto)
+    # Notificar responsáveis da tarefa
+    responsaveis = tarefas.envolvidos(tarefa)
+    if responsaveis:
+        tarefas._avisar(sessao, responsaveis, f"RDM expirada: {tarefas._rotulo(tarefa)}", texto,
+                        tarefa, f"tarefa-rdm-expirada:{tarefa.id}:{tarefa.versao}", autor=sistema,
+                        categoria="aviso", prioridade="alta", evento="tarefas.rdm_expirada")
+    sessao.commit()
+    return True
+
+
 def aprovar(sessao: Session, autor: Usuario, tarefa: Tarefa) -> RdmTarefa:
     """Aprova: PDF, e-mail e tarefa vai para Em andamento (de Em aprovação ou Em validação)."""
     rdm = _exigir_decisao(sessao, autor, tarefa)
+    # Bloquear aprovação se alguma etapa da RDM já passou
+    formulario_check = FormularioRdm.model_validate(rdm.dados or {})
+    expiradas = _datas_expiradas(formulario_check)
+    if expiradas:
+        mais_antiga = min(expiradas).strftime("%d/%m/%Y")
+        raise ErroTarefa(
+            f"Não é possível aprovar: a etapa de {mais_antiga} já passou. "
+            "Corrija as datas do plano e reenvie a RDM antes de aprovar.",
+            409, "conflito",
+        )
     _decidir(rdm, autor)
     rdm.situacao, rdm.motivo_reprovacao = "aprovada", ""
     pdf = pdf_rdm.gerar(rdm, tarefa)
@@ -385,10 +483,10 @@ def aprovar(sessao: Session, autor: Usuario, tarefa: Tarefa) -> RdmTarefa:
                     tarefa, f"tarefa-rdm-aprovada:{tarefa.id}:{tarefa.versao}", autor=autor, categoria="comunicado", evento="tarefas.entrega_validada")
     auditar(sessao, autor.login, "tarefas.rdm.aprovar", rotulo(rdm), autor_id=autor.id, alvo_tipo="tarefa_rdm", alvo_id=rdm.id,
             dados={"tarefa": tarefa.numero, "email": resultado_email})
-    # Subtarefas para seções 8-11 (criadas na mesma transação, antes do commit)
+    # Subtarefas para seções 7-11 (criadas na mesma transação, antes do commit)
     if tarefa.status == "em_andamento":
         try:
-            _criar_subtarefas_rdm(sessao, autor, tarefa, formulario)
+            _criar_subtarefas_rdm(sessao, autor, tarefa, formulario, rdm)
         except Exception:
             pass  # Falha na criação de subtarefas não desfaz a aprovação
     sessao.commit()
@@ -407,9 +505,8 @@ def reprovar(sessao: Session, autor: Usuario, tarefa: Tarefa, motivo: str) -> Rd
     _decidir(rdm, autor)
     rdm.situacao, rdm.motivo_reprovacao = "reprovada", motivo[:4000]
     if tarefa.status == "em_aprovacao":
-        # Novo fluxo: tarefa permanece em Em aprovação; apenas registra o evento e avisa o executor
-        tarefa.versao += 1
-        tarefas._evento(sessao, tarefa, "rdm", autor, f"{rotulo(rdm)} reprovada", motivo, acao="reprovada")
+        # Tarefa volta para Não iniciado: Em aprovação é só a transição entre Não iniciado e Em andamento
+        _voltar_para_a_fazer(sessao, autor, tarefa, f"{rotulo(rdm)} reprovada", motivo)
         tarefas._avisar(sessao, tarefas.envolvidos(tarefa), f"RDM reprovada: {tarefas._rotulo(tarefa)}",
                         f"{tarefas._nome(autor)} reprovou a {rotulo(rdm)}.\n\nMotivo: {motivo}\n\nCorrija a RDM e envie de novo (o número continua o mesmo).",
                         tarefa, f"tarefa-rdm-reprovada:{tarefa.id}:{tarefa.versao}", autor=autor, categoria="pendencia", prioridade="alta", evento="tarefas.entrega_devolvida")

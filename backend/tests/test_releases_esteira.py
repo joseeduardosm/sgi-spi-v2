@@ -1,0 +1,218 @@
+# Criado por José Eduardo Santana Martins
+# Testes da esteira de releases: estados de falha, trava de uma operação por vez e execução em segundo plano.
+
+import asyncio
+import uuid
+
+import pytest
+
+from app.core.banco import FabricaSessao
+from app.models.release import (
+    ESTADO_APROVADA,
+    ESTADO_CONCLUIDA,
+    ESTADO_EM_HOLOG,
+    ESTADO_FALHA_HOLOG,
+    ESTADO_FALHA_PRODUCAO,
+    Release,
+)
+from app.services.releases import executor, servico_releases
+from app.services.releases.servico_releases import ErroRelease
+
+
+def _criar_release(estado: str = "desenvolvimento") -> uuid.UUID:
+    with FabricaSessao() as sessao:
+        release = Release(nome="Teste", ramo=f"feat/teste-{uuid.uuid4().hex[:6]}", estado=estado)
+        sessao.add(release)
+        sessao.commit()
+        return release.id
+
+
+def _estado(release_id: uuid.UUID) -> str:
+    with FabricaSessao() as sessao:
+        return sessao.get(Release, release_id).estado
+
+
+@pytest.fixture
+def logs(tmp_path, monkeypatch):
+    """Logs e trava num diretório temporário."""
+    monkeypatch.setattr(executor, "DIR_LOGS", tmp_path)
+    monkeypatch.setattr(executor, "ARQUIVO_TRAVA", tmp_path / "trava.json")
+    return tmp_path
+
+
+# ------------------------------------------------------------------ estados
+def test_falha_holog_permite_provisionar_de_novo():
+    rid = _criar_release(ESTADO_EM_HOLOG)
+    with FabricaSessao() as sessao:
+        servico_releases.registrar_resultado(sessao, rid, "holog", sucesso=False)
+        sessao.commit()
+    assert _estado(rid) == ESTADO_FALHA_HOLOG
+    with FabricaSessao() as sessao:
+        servico_releases.marcar_em_holog(sessao, rid)
+        sessao.commit()
+    assert _estado(rid) == ESTADO_EM_HOLOG
+
+
+def test_falha_holog_nao_permite_aprovar():
+    rid = _criar_release(ESTADO_FALHA_HOLOG)
+    with FabricaSessao() as sessao, pytest.raises(ErroRelease):
+        servico_releases.aprovar(sessao, rid, usuario=type("U", (), {"id": None})(), comentario=None)
+
+
+def test_falha_producao_permite_novo_deploy():
+    rid = _criar_release(ESTADO_APROVADA)
+    with FabricaSessao() as sessao:
+        servico_releases.marcar_em_producao(sessao, rid)
+        servico_releases.registrar_resultado(sessao, rid, "prod", sucesso=False)
+        sessao.commit()
+    assert _estado(rid) == ESTADO_FALHA_PRODUCAO
+    with FabricaSessao() as sessao:
+        servico_releases.marcar_em_producao(sessao, rid)
+        servico_releases.registrar_resultado(sessao, rid, "prod", sucesso=True)
+        sessao.commit()
+    assert _estado(rid) == ESTADO_CONCLUIDA
+
+
+def test_deploy_exige_aprovacao():
+    rid = _criar_release(ESTADO_FALHA_HOLOG)
+    with FabricaSessao() as sessao, pytest.raises(ErroRelease):
+        servico_releases.marcar_em_producao(sessao, rid)
+
+
+# ------------------------------------------------------------------ trava
+def test_uma_operacao_por_vez(logs):
+    a, b = uuid.uuid4(), uuid.uuid4()
+    executor._adquirir_trava(a, "holog")
+    assert executor.operacao_em_andamento()["release_id"] == str(a)
+    with pytest.raises(executor.OperacaoEmAndamento):
+        executor._adquirir_trava(b, "prod")
+    executor._liberar_trava()
+    executor._adquirir_trava(b, "prod")
+    assert executor.operacao_em_andamento()["operacao"] == "prod"
+
+
+def test_trava_orfa_e_removida(logs):
+    # Trava de um processo que não existe mais (API reiniciada no meio)
+    (logs / "trava.json").write_text('{"release_id": "x", "operacao": "holog", "pid": 999999999, "inicio": 0}')
+    assert executor.operacao_em_andamento() is None
+    executor._adquirir_trava(uuid.uuid4(), "holog")
+
+
+# ------------------------------------------------------------------ execução em segundo plano
+def _simular_ssh(monkeypatch, linhas: list[str], codigo: int, comandos: list[str]):
+    def falso(host, usuario, senha, comando, arquivo, senha_sudo):
+        comandos.append(comando)
+        for linha in linhas:
+            arquivo.write(linha + "\n")
+        return codigo
+
+    monkeypatch.setattr(executor, "_executar_ssh", falso)
+
+
+@pytest.mark.parametrize(("codigo", "esperado"), [(0, ESTADO_EM_HOLOG), (1, ESTADO_FALHA_HOLOG)])
+def test_holog_grava_resultado_pelo_codigo_de_saida(logs, monkeypatch, codigo, esperado):
+    rid = _criar_release(ESTADO_EM_HOLOG)
+    comandos: list[str] = []
+    _simular_ssh(monkeypatch, ["==> Ativando modo de manutenção", "✓ ok"], codigo, comandos)
+
+    async def cenario():
+        executor.iniciar_operacao(rid, "holog", "feat/x")
+        recebidas = [linha async for linha in executor.acompanhar_log(rid, "holog")]
+        await asyncio.gather(*executor._tarefas)
+        return recebidas
+
+    recebidas = asyncio.run(cenario())
+    assert "==> Ativando modo de manutenção" in recebidas
+    assert _estado(rid) == esperado
+    assert executor.operacao_em_andamento() is None  # trava liberada
+    assert executor.ler_log(rid, "holog")["codigo_saida"] == codigo
+    assert "--copiar-banco-producao" in comandos[0] and "--backup-rollback" not in comandos[0]
+
+
+def test_prod_usa_backup_e_rollback_sem_testes(logs, monkeypatch):
+    rid = _criar_release(ESTADO_APROVADA)
+    comandos: list[str] = []
+    _simular_ssh(monkeypatch, [], 0, comandos)
+
+    async def cenario():
+        executor.iniciar_operacao(rid, "prod", "feat/x")
+        await asyncio.gather(*executor._tarefas)
+
+    asyncio.run(cenario())
+    assert "--backup-rollback" in comandos[0] and "--sem-testes" in comandos[0]
+    assert _estado(rid) == ESTADO_CONCLUIDA
+
+
+def test_erro_de_ssh_vira_falha(logs, monkeypatch):
+    rid = _criar_release(ESTADO_EM_HOLOG)
+
+    def explode(*_a, **_k):
+        raise RuntimeError("Senha SSH de 10.23.0.253 não configurada")
+
+    monkeypatch.setattr(executor, "_executar_ssh", explode)
+
+    async def cenario():
+        executor.iniciar_operacao(rid, "holog", "feat/x")
+        await asyncio.gather(*executor._tarefas)
+
+    asyncio.run(cenario())
+    assert _estado(rid) == ESTADO_FALHA_HOLOG
+    assert any("não configurada" in linha for linha in executor.ler_log(rid, "holog")["linhas"])
+
+
+def test_ramo_e_escapado_no_comando(logs, monkeypatch):
+    rid = _criar_release(ESTADO_EM_HOLOG)
+    comandos: list[str] = []
+    _simular_ssh(monkeypatch, [], 0, comandos)
+
+    async def cenario():
+        executor.iniciar_operacao(rid, "holog", "feat/x; rm -rf /")
+        await asyncio.gather(*executor._tarefas)
+
+    asyncio.run(cenario())
+    assert "'feat/x; rm -rf /'" in comandos[0]
+
+
+# ------------------------------------------------------------------ commit & push local
+def _git(cwd, *args):
+    import subprocess
+    subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True)
+
+
+def test_commit_push_troca_para_o_branch_da_release_e_envia(tmp_path, monkeypatch):
+    import io
+    import os
+    import subprocess
+
+    monkeypatch.setattr(executor, "_ambiente_git_com_token", lambda: dict(os.environ))
+    remoto, dev = tmp_path / "remoto.git", tmp_path / "dev"
+    _git(tmp_path, "init", "-q", "--bare", str(remoto))
+    _git(tmp_path, "clone", "-q", str(remoto), str(dev))
+    _git(dev, "config", "user.email", "t@t"); _git(dev, "config", "user.name", "t")
+    (dev / "a.txt").write_text("1")
+    _git(dev, "add", "."); _git(dev, "commit", "-qm", "base"); _git(dev, "branch", "-M", "main")
+    _git(dev, "push", "-q", "origin", "main")
+    _git(dev, "push", "-q", "origin", "main:feat/release")      # branch criado no GitHub pela release
+    _git(dev, "checkout", "-qb", "feat/outro")                  # srvdev em outro branch...
+    (dev / "b.txt").write_text("pendente")                      # ...com alteração pendente
+
+    log = io.StringIO()
+    assert executor._commit_push_local(str(dev), "feat/release", "minha mensagem", log) == 0
+    atual = subprocess.run(["git", "-C", str(dev), "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
+    assert atual == "feat/release"
+    msg = subprocess.run(["git", "-C", str(remoto), "log", "-1", "--format=%s", "feat/release"], capture_output=True, text=True).stdout.strip()
+    assert msg == "minha mensagem"
+
+
+def test_commit_push_sem_token_falha_com_mensagem(monkeypatch):
+    import io
+
+    def sem_token():
+        raise RuntimeError("GITHUB_TOKEN não configurado no backend/.env.")
+
+    monkeypatch.setattr(executor, "_ambiente_git_com_token", sem_token)
+    log = io.StringIO()
+    try:
+        executor._commit_push_local("/nao/existe", "feat/x", "m", log)
+    except RuntimeError as exc:
+        assert "GITHUB_TOKEN" in str(exc)

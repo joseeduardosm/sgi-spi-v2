@@ -481,19 +481,19 @@ def _passo_3_homologacao(db, numero: int, cfg: dict, projeto: Path, log, config)
     # Aqui só restauramos a cópia — passo 5 rodará alembic upgrade head por cima
     log("Restaurando banco local (pode demorar)...")
     # Cria role se não existe
-    _run(["sudo", "-u", "postgres", "psql", "-tc",
+    _run(["sudo", "-n", "-u", "postgres", "psql", "-tc",
           f"SELECT 1 FROM pg_roles WHERE rolname='{db_local_usuario}'",
           ], env={**os.environ})
-    _run(["sudo", "-u", "postgres", "psql", "-c",
+    _run(["sudo", "-n", "-u", "postgres", "psql", "-c",
           f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='{db_local_usuario}') THEN CREATE ROLE {db_local_usuario} LOGIN PASSWORD 'temporaria'; END IF; END $$;"])
-    _run(["sudo", "-u", "postgres", "psql", "-c",
+    _run(["sudo", "-n", "-u", "postgres", "psql", "-c",
           f"DROP DATABASE IF EXISTS {db_local_nome}"])
-    cod, saida = _run(["sudo", "-u", "postgres", "psql", "-c",
+    cod, saida = _run(["sudo", "-n", "-u", "postgres", "psql", "-c",
           f"CREATE DATABASE {db_local_nome} OWNER {db_local_usuario}"])
     if cod != 0:
         _marcar_erro(db, numero, f"Falha ao criar banco local: {saida}")
         return False
-    cod, saida = _run(["sudo", "-u", "postgres", "pg_restore", "-d", db_local_nome, "-U", "postgres",
+    cod, saida = _run(["sudo", "-n", "-u", "postgres", "pg_restore", "-d", db_local_nome, "-U", "postgres",
                        "--no-owner", str(dump_local)], timeout=3600)
     if cod not in (0, 1):  # código 1 = avisos não-fatais do pg_restore
         _marcar_erro(db, numero, f"Falha no pg_restore: {saida[-300:]}")
@@ -657,18 +657,18 @@ def _passo_5_banco(numero: int):
 
         log("Criando usuário e banco do SGI...")
         cod1, resultado_role = _run([
-            "sudo", "-u", "postgres", "psql", "-tAc",
+            "sudo", "-n", "-u", "postgres", "psql", "-tAc",
             f"SELECT 1 FROM pg_roles WHERE rolname='sgi_spi'"
         ])
         if "1" not in resultado_role:
             cod, saida = _run([
-                "sudo", "-u", "postgres", "psql", "-c",
+                "sudo", "-n", "-u", "postgres", "psql", "-c",
                 f"CREATE ROLE sgi_spi WITH LOGIN PASSWORD '{senha_banco}'"
             ])
             log(saida or "Usuário sgi_spi criado ✓")
         else:
             cod, saida = _run([
-                "sudo", "-u", "postgres", "psql", "-c",
+                "sudo", "-n", "-u", "postgres", "psql", "-c",
                 f"ALTER ROLE sgi_spi WITH LOGIN PASSWORD '{senha_banco}'"
             ])
             log("Usuário sgi_spi já existe — senha atualizada ✓")
@@ -677,12 +677,12 @@ def _passo_5_banco(numero: int):
             log("Banco de dados já restaurado no passo 3 — pulando criação ✓")
         else:
             cod, saida = _run([
-                "sudo", "-u", "postgres", "psql", "-tAc",
+                "sudo", "-n", "-u", "postgres", "psql", "-tAc",
                 "SELECT 1 FROM pg_database WHERE datname='sgi_spi'"
             ])
             if "1" not in saida:
                 cod, saida = _run([
-                    "sudo", "-u", "postgres", "psql", "-c",
+                    "sudo", "-n", "-u", "postgres", "psql", "-c",
                     "CREATE DATABASE sgi_spi OWNER sgi_spi;"
                 ])
                 if cod != 0:

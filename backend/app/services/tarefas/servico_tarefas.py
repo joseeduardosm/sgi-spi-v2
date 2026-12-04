@@ -37,7 +37,7 @@ from app.core.banco import agora_utc
 from app.core.configuracao import obter_configuracao
 from app.models.tarefas import (
     AnexoEventoTarefa, EquipeTarefas, EventoTarefa, ItemChecklistTarefa, LiderEquipeTarefas, MarcadorTarefa,
-    DependenciaTarefa, EstagioTarefa, MarcoTarefa, MembroEquipeTarefas, ResponsavelTarefa, SeguidorTarefa, Tarefa, VinculoMarcadorTarefa,
+    EstagioTarefa, MarcoTarefa, MembroEquipeTarefas, ResponsavelTarefa, SeguidorTarefa, Tarefa, VinculoMarcadorTarefa,
 )
 from app.models.usuario import Usuario
 from app.services.tarefas.descricao import sanitizar_descricao, texto_da_descricao
@@ -82,10 +82,12 @@ def _data_hora(valor: datetime) -> str:
     return valor.astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y %H:%M")
 
 
-def _comparavel(valor: datetime) -> datetime:
-    """SQLite devolve datas sem fuso: trata como UTC para comparar."""
+def _comparavel(valor: datetime | None) -> datetime:
+    """SQLite devolve datas sem fuso: trata como UTC para comparar. None retorna datetime.max (futuro distante)."""
     from datetime import timezone
 
+    if valor is None:
+        return datetime.max.replace(tzinfo=timezone.utc)
     return valor if valor.tzinfo else valor.replace(tzinfo=timezone.utc)
 
 
@@ -549,13 +551,6 @@ def registrar_nas_subtarefas(sessao: Session, mae: Tarefa, autor: Usuario, movim
         _evento(sessao, sub, "editada", autor, f"Tarefa mãe #{mae.numero} movida: {movimento}", mae=mae.numero, **dados)
 
 
-def bloqueadoras_abertas(sessao: Session, tarefa: Tarefa) -> list[Tarefa]:
-    """Tarefas que bloqueiam esta e ainda não foram concluídas."""
-    return list(sessao.scalars(
-        select(Tarefa).join(DependenciaTarefa, DependenciaTarefa.bloqueada_por_id == Tarefa.id)
-        .where(DependenciaTarefa.tarefa_id == tarefa.id, Tarefa.status != "concluida").order_by(Tarefa.numero)
-    ))
-
 
 def _numeros(tarefas: list[Tarefa]) -> str:
     return ", ".join(f"#{t.numero}" for t in tarefas)
@@ -588,9 +583,6 @@ def mover(sessao: Session, autor: Usuario, tarefa: Tarefa, acao: str, texto: str
     # Tarefa sem equipe não passa por validação: a entrega já conclui
     if acao == "entregar" and tarefa.equipe is None:
         para = "concluida"
-    # Dependências: tarefa bloqueada não inicia. As subtarefas têm andamento próprio: a mãe se move livremente e cada subtarefa só registra o fato
-    if acao in ("iniciar", "solicitar_aprovacao") and (bloqueio := bloqueadoras_abertas(sessao, tarefa)):
-        raise ErroTarefa(f"Esta tarefa está bloqueada: conclua antes {_numeros(bloqueio)}.")
     agora = agora_utc()
     # Contabiliza o tempo em andamento (inclui tarefas vindas de "atrasado", que ainda carregam em_andamento_desde)
     if tarefa.em_andamento_desde is not None:

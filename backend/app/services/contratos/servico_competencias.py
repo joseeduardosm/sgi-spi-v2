@@ -966,13 +966,13 @@ def detalhar(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID,
     anexos = {a.id: a for a in sessao.scalars(select(Anexo).where(Anexo.id.in_(_ids_anexos(competencia))))}
     selecionadas = [n.nota_id for n in competencia.notas]
     notas = {n.id: n for n in contrato.notas_empenho}
-    # Saldo reservado por OUTRAS competências (esta fica de fora, pois é a que está sendo editada)
-    reservado = compromissos(contrato, exceto=competencia.id)
     # Documentos iguais, ainda válidos, de outros contratos da mesma empresa (só com o checklist aberto)
     sugestoes = _candidatos_outros_contratos(sessao, contrato, competencia) if "checklist" in etapas_abertas(competencia) else {}
     # Nomes de quem incluiu documentos durante o processo (uma consulta só)
     ids_inclusao = {d.incluido_por_id for d in competencia.documentos if d.incluido_por_id}
     quem_incluiu = {u.id: u.nome_completo or u.login for u in sessao.scalars(select(Usuario).where(Usuario.id.in_(ids_inclusao)))} if ids_inclusao else {}
+
+    reservado = compromissos(contrato, exceto=competencia.id)
 
     def opcao_nota(nota: NotaEmpenho) -> NotaSelecionada:
         """NE no formato da tela, com o saldo livre já descontado do reservado."""
@@ -1303,8 +1303,6 @@ def salvar_medicao(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid
     elif competencia.excedente_justificativa:
         competencia.excedente_justificativa = ""
         competencia.excedente_por_nome = ""
-    # As NEs precisam cobrir o valor a pagar, descontado o que outras competências já reservaram
-    _exigir_saldo(notas, valor_a_pagar(competencia), compromissos(contrato, exceto=competencia.id))
     # Se a seleção de NEs mudou, substitui a lista (a posição define a ordem de consumo)
     anteriores = [n.nota_id for n in competencia.notas]
     if anteriores != dados.notas_empenho_ids:
@@ -1421,7 +1419,6 @@ def concluir_medicao(
     notas = _resolver_notas(contrato, notas_ids)
     # Desconto de reajuste maior que a medição: a sobra segue para a próxima competência
     ajustar_abatimentos(sessao, contrato, competencia)
-    _exigir_saldo(notas, valor_a_pagar(competencia), compromissos(contrato, exceto=competencia.id))
     # De novo na conclusão: uma glosa pode ter sido registrada depois de a medição ser salva
     excedentes = excedentes_da_medicao(contrato, competencia)
     if excedentes:
@@ -1997,7 +1994,6 @@ def registrar_nota_fiscal(
     total = calculos.arredondar(sum((Decimal(lido[1]["valor_bruto"]) for _, _, _, lido, _ in preparadas), ZERO))
     total_despesas = calculos.arredondar(sum((item["valor"] for item, *_ in preparadas_despesas), ZERO))
     ne = _resolver_notas(contrato, [n.nota_id for n in competencia.notas])
-    _exigir_saldo(ne, total + total_despesas, compromissos(contrato, exceto=competencia.id))
 
     # Remove as notas que ficaram de fora e libera a ordem (a restrição de unicidade é por competência e ordem)
     mantidas = {e.id for e, *_ in preparadas if e is not None}

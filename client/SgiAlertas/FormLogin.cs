@@ -1,5 +1,26 @@
-// Criado por José Eduardo Santana Martins
-// Este arquivo serve para pedir login e senha no centro da tela, no início de cada sessão do Windows.
+// ==============================================================================
+// ARQUIVO: FormLogin.cs
+// AUTOR: José Eduardo Santana Martins
+//
+// FINALIDADE:
+// Janela de entrada: pede login e senha do usuário do SGI no início de cada
+// sessão do Windows (o Windows não entrega a senha de quem está logado).
+//
+// RESUMO TÉCNICO:
+// - FormLogin: Form fixo, centralizado, TopMost, 380×292 px.
+// - EntrarAsync(): chama ClienteApi.EntrarAsync() e fecha o form em OK.
+// - Exibe aviso de erro quando login/senha estiverem errados.
+// - SetOcupado(): desabilita campos durante a chamada à API.
+//
+// FINALIDADE DE NEGÓCIO:
+// Autentica o usuário no SGI para que ele receba alertas de mensagens
+// e prazos durante toda a sessão de trabalho no Windows.
+//
+// CONTEXTO NO SISTEMA:
+// Aberto por AplicativoBandeja.cs no início da sessão e ao expirar o token.
+// Chama ClienteApi.EntrarAsync() via POST /api/autenticacao/login.
+//
+// ==============================================================================
 
 using System.Drawing;
 

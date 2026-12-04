@@ -247,7 +247,7 @@ export class QuadroTarefasComponent {
       // Tarefa sem estágio (ou com estágio que saiu da equipe) fica na primeira coluna da situação dela
       const todos = itens.filter((t) => (estagios.length && t.estagio_id && estagios.some((e) => e.id === t.estagio_id) ? t.estagio_id : primeiraDe.get(t.status)) === c.chave);
       // Abertas: sempre em ordem crescente de prazo (as mais urgentes no alto), desempate pelo número
-      if (c.categoria !== 'concluida') return { ...c, itens: [...todos].sort((a, b) => a.prazo.localeCompare(b.prazo) || a.numero - b.numero), total: todos.length };
+      if (c.categoria !== 'concluida') return { ...c, itens: [...todos].sort((a, b) => (a.prazo ?? '').localeCompare(b.prazo ?? '') || a.numero - b.numero), total: todos.length };
       // Concluídas: as mais recentes primeiro, limitadas até o "ver todas"
       const recentes = [...todos].sort((a, b) => (b.concluida_em ?? b.atualizado_em).localeCompare(a.concluida_em ?? a.atualizado_em));
       return { ...c, itens: this.todasConcluidas() ? recentes : recentes.slice(0, LIMITE_CONCLUIDAS), total: todos.length };

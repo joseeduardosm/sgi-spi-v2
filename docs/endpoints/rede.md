@@ -119,13 +119,17 @@ Erros: `{"detalhe", "codigo"}`; `403 acesso_negado` sem o nível; `404 nao_encon
   sua árvore, na ordem da função**: o Core primário primeiro; se o ping der o primário **fora do ar**, o secundário passa à frente (`assumiu`), sem
   mudar o cadastro. Quantidade de cabos e ordem alfabética não decidem entre os cores. Grupo sem core marcado: a raiz é o equipamento da camada
   mais alta (distribuição antes de acesso; **patch panel nunca é a raiz**); no empate, o que tem mais switches/roteadores vizinhos, depois menos
-  coisa de ponta, o roteador e o nome. `raiz_id` só muda a visão (põe aquele equipamento como raiz única do grupo).
+  coisa de ponta, o roteador e o nome. **A subida para o core é sempre respeitada:** não há parâmetro para trocar o topo. O campo "Focar em"
+  das telas (versões 01 e 02) só recorta a árvore para o ramo do equipamento escolhido: a subida até o core e tudo abaixo dele.
   **Árvore por camadas (decisão do usuário):** Core → Distribuição → Acesso → demais (sem função). Um equipamento só fica embaixo de alguém de
   camada mais alta; o **patch panel** aparece entre duas camadas quando o cabo passa por ele (ex.: distribuição → patch panel → acesso) e no fim do
   ramo quando só serve aquele switch. Quem só se liga a equipamentos da mesma camada ou de baixo (cadastro incompleto, ex.: acesso empilhado)
   fica embaixo do primeiro a que se liga. Filhos em ordem de camada, com os patch panels por último, depois o nome. Cada equipamento aparece uma
   vez; um cabo a mais para outro ramo (uplink redundante, anel) aparece em `tambem_ligado`. Quem não tem cabo para outro equipamento vai
   para `sem_ligacao`, a pendência do cadastro.
+- **Topologia versão 02** (tela `/rede/topologia/v2`, no menu do botão Topologia): a mesma árvore, com a face real de cada equipamento e
+  cada cabo desenhado da porta exata até a porta exata (`GET /api/rede/topologia/faces`). No patch panel, o cabo do fundo chega por cima e o da
+  frente sai por baixo. A versão 01 continua em `/rede/topologia`.
 - **Chamados**: o chamado pode apontar `rede_porta_id` ou `rede_ponto_id` na abertura (`POST /api/chamados`); a porta mostra os chamados
   dela e do ponto que chega nela, filtrados pela visibilidade dos Chamados.
 
@@ -152,7 +156,8 @@ Erros: `{"detalhe", "codigo"}`; `403 acesso_negado` sem o nível; `404 nao_encon
 | `GET` · `POST /api/rede/modelos` · `PUT` · `DELETE …/{id}` | Leitura / Controle total | `{nome, fabricante, linhas, colunas, numeracao, portas_extras[{numero, rotulo, tipo}], altura_u}` (+ `equipamentos` na leitura). Em uso, a grade e as extras não mudam: `409 modelo_em_uso` |
 | `GET` · `POST /api/rede/vlans` · `PUT` · `DELETE …/{id}` | Leitura / Controle total | `{numero (1–4094), nome, descricao, cor_indice?}` (+ `cor_indice` e `portas` na leitura); em uso: `409 em_uso`. `cor_indice` (0–11, paleta dos marcadores das Tarefas): ausente mantém a cor; na criação, sorteia de 1 a 11 |
 | `GET` · `POST /api/rede/racks` · `PUT` · `DELETE …/{rack_id}` | Leitura / Controle total | `{nome, cor, localizacao_id, altura_u, observacao}` (+ `sala` e `equipamentos` na leitura) |
-| `GET /api/rede/topologia?raiz_id=` | Leitura | `{raizes[NoTopologia], sem_ligacao[NoTopologia]}`; `NoTopologia` = `{id, nome, tipo, funcao, ping_situacao, assumiu, rack_nome, rack_cor, sala, ip_gerencia, portas_total, portas_up, portas_down, pontos, bens, porta_acima, porta_no_pai, cabos_com_pai, tambem_ligado[], filhos[]}` (`porta_acima`: porta deste equipamento que liga ao de cima; `porta_no_pai`: onde chega; sala vazia usa a do rack) |
+| `GET /api/rede/topologia` | Leitura | `{raizes[NoTopologia], sem_ligacao[NoTopologia]}`; `NoTopologia` = `{id, nome, tipo, funcao, ping_situacao, assumiu, rack_nome, rack_cor, sala, ip_gerencia, portas_total, portas_up, portas_down, pontos, bens, porta_acima, porta_no_pai, cabos_com_pai, tambem_ligado[], filhos[]}` (`porta_acima`: porta deste equipamento que liga ao de cima; `porta_no_pai`: onde chega; sala vazia usa a do rack) |
+| `GET /api/rede/topologia/faces` | Leitura | Topologia **versão 02**: `{raizes[NoTopologia], sem_ligacao[NoTopologia], faces[FaceTopologia], cabos[CaboTopologia]}`. A árvore é a mesma de `GET /api/rede/topologia`. `FaceTopologia` = `{equipamento_id, modelo, posicoes, portas[]}` (as portas com a configuração completa, como na face do equipamento; `modelo` nulo se o equipamento não tem modelo). `CaboTopologia` = `{id, porta_a_id, lado_a, equipamento_a_id, porta_b_id, lado_b, equipamento_b_id}`: **todos** os cabos entre portas de equipamentos ativos diferentes (inclusive os redundantes), com o lado `fundo`/`frente` quando a ponta é de patch panel. Cabo para bem ou texto não entra. Usado para desenhar a ligação de porta a porta |
 | `GET /api/rede/portas/{id}/caminho` | Leitura | Do core até a porta: `{etapas[{tipo (equipamento\|ponto), nome, cabo, equipamento_id, tipo_equipamento, funcao, ping_situacao, porta_entrada, porta_saida, lado_entrada, lado_saida}], dispositivos[{texto, bem_id}], cabo_dispositivos, aviso}`. A subida é a mesma árvore da topologia; depois o caminho **segue o fio da porta**: no patch panel, entra por um lado (`lado_entrada`) e sai pelo outro (`lado_saida`). Porta de patch panel sobe pelo lado que leva ao equipamento mais alto; se nenhum lado leva a um switch, para nela com o `aviso` (nunca usa o cabo de outra porta do mesmo patch panel). Porta que é a subida do próprio equipamento para nele |
 | `GET` · `PUT /api/rede/parametros` | Controle total | `{ping_intervalo_min}` (1 a 60; fora disso, 422). Vale a partir da próxima rodada |
 | `GET /api/rede/salas?busca=&todas=` | Leitura | Até 20 salas do Patrimônio pelo código ou nome; com `todas=true`, todas as salas ativas por andar. `[{id, codigo, nome, rotulo, andar}]`. O cadastro do rack usa a lista inteira num campo único que filtra enquanto se digita (o mesmo campo de sala do Patrimônio) |
@@ -231,3 +236,25 @@ coisa no SGI não é mexida: vira aviso no relatório.
   lado o cabo entra e sai.
 - **Cadastro do bem** (Patrimônio): para quem tem acesso à Rede, o quadro "Rede" mostra em qual equipamento e porta o bem está ligado (com o
   lado, no patch panel); quem edita a rede liga (escolhendo o lado, se for patch panel) ou desliga dali mesmo. É a mesma ligação da porta: o que se faz num lugar aparece no outro.
+- **Scan MAC** (`/rede/equipamentos/:id` → seção Acesso SSH → botão Scan MAC): disponível para quem tem o recurso `rede-scan-mac` em qualquer nível ou `rede` em Controle total. Só aparece em equipamentos que não são patch panel e que tenham usuário SSH configurado. O scan conecta ao switch por SSH (somente comandos `display mac-address` / `show mac address-table`), cruza cada MAC lido com os bens do Patrimônio e exibe as propostas (bem encontrado em porta livre, prontas para confirmar) e os conflitos (porta já ligada a outro bem, para resolver manualmente). Ao confirmar, o SGI cria as ligações porta ↔ bem no cadastro da rede. As credenciais SSH (usuário, senha e porta) só o administrador da rede altera; a senha nunca volta na API.
+
+## Novos endpoints — Scan MAC e acesso SSH
+
+| Método | Rota | Acesso | Descrição |
+|---|---|---|---|
+| `PUT` | `/rede/equipamentos/{id}/acesso-ssh` | Controle total (`rede`) | Atualiza usuário, senha (cifrada) e porta SSH. Senha vazia = mantém. Usuário vazio = remove o acesso. |
+| `POST` | `/rede/equipamentos/{id}/scan-mac` | `rede` Controle total **ou** `rede-scan-mac` Leitura | Lê a tabela MAC por SSH e devolve `ResultadoScanMac` com `propostas`, `conflitos` e `sem_correspondencia`. Sem acesso SSH: `400 sem_acesso`. Falha SSH: `409 leitura_falhou`. |
+| `POST` | `/rede/equipamentos/{id}/scan-mac/aplicar` | `rede` Controle total **ou** `rede-scan-mac` Modificação | Cria `ConexaoRede` para cada par `porta_id → bem_id` confirmado. Corpo: `{"porta_bem": {uuid: uuid}}`. Devolve o `EquipamentoDetalhe` atualizado. |
+
+### Schemas do scan MAC
+
+```json
+// ResultadoScanMac
+{
+  "propostas": [{ "bem": { "id", "chapa", "descricao", "mac" }, "porta_id", "porta_nome", "porta_numero_logico", "vlan", "perifericos": [{ "id", "chapa", "descricao" }] }],
+  "conflitos":  [{ "bem": {...}, "porta_id", "porta_nome", "porta_numero_logico", "bem_atual": { "id", "chapa", "descricao", "mac" } | null }],
+  "sem_correspondencia": 3
+}
+// AcessoSshGravacao (PUT acesso-ssh)
+{ "acesso_usuario": "jesmartins", "acesso_senha": "...", "acesso_porta": 22 }
+```

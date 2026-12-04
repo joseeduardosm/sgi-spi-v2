@@ -1,5 +1,27 @@
-// Criado por José Eduardo Santana Martins
-// Este arquivo serve para lembrar, por usuário, quais mensagens já viraram alerta (para não repetir a cada abertura do programa).
+// ==============================================================================
+// ARQUIVO: Vistos.cs
+// AUTOR: José Eduardo Santana Martins
+//
+// FINALIDADE:
+// Lembra, por usuário e por computador, quais mensagens do SGI já viraram
+// alerta na tela, para não repetir a cada inicialização do aplicativo.
+//
+// RESUMO TÉCNICO:
+// - Vistos.Carregar(login): lê vistos-<login>.json em %LOCALAPPDATA%.
+// - Contem(id): true se o ID já foi exibido.
+// - Adicionar(ids): marca os IDs como vistos e persiste o JSON (máx. 400).
+// - Se o arquivo não existir, PrimeiraVez = true (não dispara todos os
+//   alertas antigos de uma vez).
+//
+// FINALIDADE DE NEGÓCIO:
+// Evita que o usuário seja bombardeado com alertas repetidos ao reiniciar
+// o computador ou ao reinstalar o aplicativo.
+//
+// CONTEXTO NO SISTEMA:
+// Usado por AplicativoBandeja.cs após cada consulta de mensagens. Arquivo
+// gravado em %LOCALAPPDATA%\SgiSpiAlertas\vistos-<login>.json.
+//
+// ==============================================================================
 
 using System.Text.Json;
 

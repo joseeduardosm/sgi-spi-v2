@@ -580,9 +580,13 @@ def responder(sessao: Session, usuario: Usuario, p: Papeis, numero: int, texto: 
         chamado.acompanhamentos.append(AcompanhamentoChamado(autor_id=usuario.id, texto=f"{_nome(usuario)} assumiu o chamado ao responder.", automatico=True,
                                                              criado_em=agora))
         tempo_real.marcar_acao(sessao, chamado, "assumido")
-    # Pendente aguardando o solicitante: a resposta dele retoma o atendimento (e o relógio do prazo)
-    if chamado.status_base == STATUS_PENDENTE and not privado and not atendente:
+    # Pendente aguardando resposta do solicitante: a 1ª resposta pública dele retoma o atendimento
+    if (chamado.status_base == STATUS_PENDENTE and not privado and not atendente
+            and chamado.tipo_pendencia == "aguardar_resposta"):
         retomar_relogio(sessao, chamado, agora)
+        chamado.status_base = STATUS_EM_ATENDIMENTO
+        chamado.tipo_pendencia = None
+        chamado.retorno_agendado_em = None
         chamado.acompanhamentos.append(AcompanhamentoChamado(autor_id=usuario.id, texto="Atendimento retomado pela resposta do solicitante.", automatico=True,
                                                              criado_em=agora))
     chamado.versao += 1

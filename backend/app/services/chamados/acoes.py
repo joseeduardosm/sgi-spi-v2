@@ -57,24 +57,43 @@ def _conferir_versao(chamado: Chamado, versao: int | None) -> None:
 # Pendência
 # ---------------------------------------------------------------------------------------------
 
-def pendente(sessao: Session, usuario: Usuario, p: Papeis, numero: int, motivo: str) -> Chamado:
-    """Põe o chamado em pendente: o prazo de solução para de contar até retomar (ou até o solicitante responder)."""
+TIPOS_PENDENCIA = ("aguardar_resposta", "retorno_agendado", "retorno_manual")
+
+
+def pendente(sessao: Session, usuario: Usuario, p: Papeis, numero: int, motivo: str,
+             tipo: str = "retorno_manual", retorno_em=None) -> Chamado:
+    """Põe o chamado em pendente. motivo obrigatório. tipo define como o chamado retorna:
+    aguardar_resposta (auto-retoma na 1ª resposta do solicitante),
+    retorno_agendado (auto-retoma em retorno_em),
+    retorno_manual (só retoma manualmente)."""
     chamado = _exigir_atendente(sessao, usuario, p, numero, "Só quem atende o chamado põe em pendente.")
     _exigir_aberto(chamado)
+    motivo_texto = motivo.strip()
+    if not motivo_texto:
+        from app.core.erros import ErroChamado
+        raise ErroChamado("Informe a justificativa para colocar o chamado em pendente.", 422, "dados_invalidos")
+    if tipo not in TIPOS_PENDENCIA:
+        tipo = "retorno_manual"
+    if tipo == "retorno_agendado" and retorno_em is None:
+        from app.core.erros import ErroChamado
+        raise ErroChamado("Informe a data/hora do retorno agendado.", 422, "dados_invalidos")
     if chamado.status_base == STATUS_PENDENTE:
         return chamado
     chamado.status_base = STATUS_PENDENTE
     chamado.espera_desde = agora_utc()
+    chamado.tipo_pendencia = tipo
+    chamado.retorno_agendado_em = retorno_em if tipo == "retorno_agendado" else None
     chamado.versao += 1
-    motivo_texto = motivo.strip() if motivo.strip() else ""
-    texto = f"{_nome(usuario)} pôs o chamado em pendente" + (f": {motivo_texto}" if motivo_texto else ".")
-    _registrar(chamado, usuario, texto)
+    _registrar(chamado, usuario, f"{_nome(usuario)} pôs o chamado em pendente ({_rotulo_tipo(tipo)}): {motivo_texto}")
     if chamado.solicitante_id:
-        corpo = (f"{_nome(usuario)} pausou o atendimento do seu chamado \"{chamado.titulo}\" e aguarda uma informação sua."
-                 + (f"\n\nMotivo: {motivo_texto}" if motivo_texto else ""))
+        corpo = f"{_nome(usuario)} pausou o atendimento do seu chamado \"{chamado.titulo}\".\n\nMotivo: {motivo_texto}"
         _avisar(sessao, [chamado.solicitante_id], f"Seu chamado #{chamado.numero} aguarda uma informação sua", corpo, chamado,
                 f"pendente:{chamado.versao}", "chamados.pendente", usuario, forcar_email=True)
     return chamado
+
+
+def _rotulo_tipo(tipo: str) -> str:
+    return {"aguardar_resposta": "aguardando resposta", "retorno_agendado": "retorno agendado", "retorno_manual": "retorno manual"}.get(tipo, tipo)
 
 
 def retomar(sessao: Session, usuario: Usuario, p: Papeis, numero: int) -> Chamado:
@@ -83,6 +102,8 @@ def retomar(sessao: Session, usuario: Usuario, p: Papeis, numero: int) -> Chamad
     if chamado.status_base != STATUS_PENDENTE:
         return chamado
     retomar_relogio(sessao, chamado, agora_utc())
+    chamado.tipo_pendencia = None
+    chamado.retorno_agendado_em = None
     chamado.versao += 1
     _registrar(chamado, usuario, f"{_nome(usuario)} retomou o atendimento.")
     if chamado.solicitante_id:

@@ -160,8 +160,8 @@ export class EspacoTarefasComponent implements OnInit {
         && (!this.marco() || t.marco_id === this.marco())
         && (!pessoas.size || t.responsaveis.some((p) => pessoas.has(p.id)))
         && (r !== 'atrasadas' || (t.atrasada && aberta))
-        && (r !== 'hoje' || (aberta && new Date(t.prazo).toDateString() === hoje))
-        && (r !== 'semana' || (aberta && new Date(t.prazo) < fimSemana))
+        && (r !== 'hoje' || (aberta && !!t.prazo && new Date(t.prazo).toDateString() === hoje))
+        && (r !== 'semana' || (aberta && !!t.prazo && new Date(t.prazo) < fimSemana))
         && (r !== 'criticas' || (aberta && t.prioridade === 'critica'))
         && (r !== 'validacao' || t.status === 'em_validacao')
         && (!termo || t.titulo.toLowerCase().includes(termo) || String(t.numero) === termo.replace('#', '')
@@ -438,7 +438,7 @@ export class EspacoTarefasComponent implements OnInit {
     const escopo = this.escopo();
     // No quadro de subtarefas, a criação rápida cria uma subtarefa da tarefa-mãe
     if (escopo.tipo === 'subtarefas' && escopo.tarefa) {
-      this.api.criarSubtarefa(escopo.tarefa, { titulo, depende_da_anterior: true }).subscribe({
+      this.api.criarSubtarefa(escopo.tarefa, { titulo }).subscribe({
         next: (t) => {
           this.destacado.set(t.numero);
           setTimeout(() => { if (this.destacado() === t.numero) this.destacado.set(null); }, SEGUNDOS_DESTAQUE * 1000);
@@ -479,7 +479,7 @@ export class EspacoTarefasComponent implements OnInit {
 
   /** Calendário: tarefa solta em outro dia → janela "Alterar prazo" com o dia novo e o mesmo horário. */
   protected reprogramar(r: Reprogramacao): void {
-    const antigo = new Date(r.tarefa.prazo);
+    const antigo = r.tarefa.prazo ? new Date(r.tarefa.prazo) : new Date();
     const novo = new Date(r.dia.getFullYear(), r.dia.getMonth(), r.dia.getDate(), antigo.getHours(), antigo.getMinutes());
     this.prazoSugerido.set(novo);
     this.tarefaJanela.set(r.tarefa);

@@ -332,6 +332,8 @@ class Chamado(Base):
     tomado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     espera_desde: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     espera_minutos_uteis: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    tipo_pendencia: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    retorno_agendado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     tto_estourado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ttr_estourado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     aberto_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)

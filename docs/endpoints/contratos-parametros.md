@@ -63,6 +63,17 @@ Reúne os números que antes estavam fixos no código (cortes de alertas, prazos
 | `parecer_referencial_validade_dias` | 365 | Validade do Parecer Referencial da PGE (NLC nº 1/2026), desde a emissão |
 | `parecer_referencial_vigencia_ate` | 09/02/2027 | Data limite do parecer vigente |
 
+**Prazos das etapas (painel)**: dias corridos que cada etapa da execução deve levar, contados do fim da etapa anterior. O [painel](contratos-painel.md) usa nos gargalos e para dizer que uma competência está atrasada. A medição usa `dias_atraso`.
+
+| Campo | Padrão | Faixa | Efeito |
+|---|---|---|---|
+| `prazo_etapa_avaliacao_dias` | 5 | 1–365 | Avaliação, desde a conclusão da medição |
+| `prazo_etapa_nota_fiscal_dias` | 10 | 1–365 | Nota fiscal, desde a avaliação (ou a medição, sem avaliação) |
+| `prazo_etapa_retencao_dias` | 3 | 1–365 | Retenção de tributos (Financeiro), desde a nota fiscal |
+| `prazo_etapa_checklist_cadin_dias` | 5 | 1–365 | Checklist (desde a nota fiscal) e CADIN (desde a retenção e o checklist) |
+| `prazo_etapa_consolidado_dias` | 3 | 1–365 | Documento consolidado, desde o CADIN |
+| `prazo_etapa_ob_dias` | 30 | 1–365 | Ordem Bancária, desde o consolidado, quando a competência não tem vencimento do pagamento |
+
 **Arquivos e limites**
 
 | Campo | Padrão | Faixa | Efeito |

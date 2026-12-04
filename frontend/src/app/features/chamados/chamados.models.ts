@@ -551,6 +551,7 @@ export interface ItemPainel {
   nivel: NivelPainel; percentual: number | null; estourado: boolean; pausado: boolean;
   marcadores: MarcadorChamado[];
   aguarda_patrimonio_em?: string | null;
+  prazo_final?: string | null;
 }
 
 export interface EstadoPainel {
@@ -560,7 +561,7 @@ export interface EstadoPainel {
 }
 
 /** Colunas que o painel pode mostrar (Parâmetros > Painel). */
-export type ColunaPainel = 'abertura' | 'titulo' | 'usuario' | 'local' | 'espera' | 'situacao' | 'responsavel';
+export type ColunaPainel = 'abertura' | 'titulo' | 'usuario' | 'local' | 'espera' | 'situacao' | 'responsavel' | 'prazo';
 export interface ConfigPainel {
   linhas_por_pagina: number; tamanho: 'compacto' | 'normal' | 'grande'; segundos_pagina: number; voz: boolean; cor_linha: boolean;
   colunas: ColunaPainel[];

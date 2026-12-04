@@ -342,12 +342,13 @@ def passo04_banco(prod_host, prod_user, prod_pass, db_user, db_pass, db_nome):
     return db_local_pass
 
 
-def passo05_env(creds_prod, db_local_pass):
+def passo05_env(creds_prod, db_local_pass, modo: str = "homologacao"):
     """
-    Gera o .env de homologação.
+    Gera o .env de homologação ou desenvolvimento.
     Secrets novos (isolados de produção) + admin login/hash de produção.
+    modo: 'homologacao' ou 'desenvolvimento'
     """
-    _log("Gerando .env de homologação...")
+    _log(f"Gerando .env de {modo}...")
 
     # Fernet key válida sem dependência da lib cryptography
     jwt_secret = secrets.token_urlsafe(48)
@@ -362,8 +363,19 @@ def passo05_env(creds_prod, db_local_pass):
     hash_admin  = creds_prod.get("HASH_SENHA_ADMIN", "")
     nome_admin  = creds_prod.get("NOME_ADMIN", "Administrador do Sistema")
 
+    # URL pública: detecta IP local do servidor destino
+    import socket
+    try:
+        ip_local = socket.gethostbyname(socket.gethostname())
+        if ip_local.startswith("127.") or not ip_local:
+            ip_local = HOLOG_DOMAIN
+    except Exception:
+        ip_local = HOLOG_DOMAIN
+    # Holog usa HTTPS (certificado autoassinado já configurado); dev usa HTTP simples
+    url_publica = f"https://{ip_local}" if modo == "homologacao" else f"http://{ip_local}"
+
     conteudo = "\n".join([
-        "AMBIENTE=homologacao",
+        f"AMBIENTE={modo}",
         f"CHAVE_SECRETA_JWT={jwt_secret}",
         "ALGORITMO_JWT=HS256",
         "MINUTOS_EXPIRACAO_TOKEN=480",
@@ -377,7 +389,7 @@ def passo05_env(creds_prod, db_local_pass):
         "TEMPO_LIMITE_LDAP_SEGUNDOS=10",
         "ANEXOS_TAMANHO_MAXIMO_MB=50",
         "MIGRACAO_LOCAL_HOST=1",
-        f"URL_PUBLICA=https://{HOLOG_DOMAIN}",
+        f"URL_PUBLICA={url_publica}",
         "MODO_HOMOLOGACAO=true",
     ]) + "\n"
 
@@ -599,19 +611,75 @@ def passo11_reiniciar_e_verificar():
 # ===========================================================================
 # Main
 # ===========================================================================
+def _parse_args():
+    import argparse
+    p = argparse.ArgumentParser(description="Provisiona o servidor de homologação/desenvolvimento do SGI-SPI.")
+    p.add_argument("--ramo", default=None, metavar="BRANCH",
+                   help="Branch git a usar após o rsync (ex: feat/melhoria-x). "
+                        "Padrão: mantém o branch que estava em produção.")
+    p.add_argument("--modo", default="homologacao", choices=["homologacao", "desenvolvimento"],
+                   help="Tipo de ambiente a provisionar. Padrão: homologacao.")
+    p.add_argument("--somente-banco", action="store_true",
+                   help="Só substitui o banco pela cópia da produção e ajusta a senha no .env "
+                        "(usado pelo atualizar-servidor.sh na esteira de releases).")
+    return p.parse_args()
+
+
+def _atualizar_senha_banco_env(db_local_pass: str) -> None:
+    """Troca só a URL_BANCO_DADOS do .env da homologação pela senha nova do role local."""
+    env_path = Path(HOLOG_PROJ) / "backend" / ".env"
+    url = f"postgresql+psycopg://{HOLOG_PG_ROLE}:{db_local_pass}@localhost:5432/{HOLOG_PG_BANCO}"
+    linhas = env_path.read_text().splitlines()
+    novas = [f"URL_BANCO_DADOS={url}" if l.startswith("URL_BANCO_DADOS=") else l for l in linhas]
+    if novas == linhas:
+        novas.append(f"URL_BANCO_DADOS={url}")
+    env_path.write_text("\n".join(novas) + "\n")
+    _ok("URL_BANCO_DADOS atualizada no .env")
+
+
+def somente_banco() -> int:
+    """Substitui o banco da homologação pela cópia da produção, sem mexer no código."""
+    prod_host, prod_user, prod_pass, prod_proj = _carregar_config()
+    try:
+        _, db_user, db_pass, db_nome = passo02_credenciais_banco(prod_host, prod_user, prod_pass, prod_proj)
+        db_local_pass = passo04_banco(prod_host, prod_user, prod_pass, db_user, db_pass, db_nome)
+        _atualizar_senha_banco_env(db_local_pass)
+    except RuntimeError as e:
+        print(f"  \033[31m✗ Falha: {_mascarar(str(e))}\033[0m", file=sys.stderr)
+        return 1
+    return 0
+
+
+def passo03b_checkout_ramo(ramo: str):
+    """Faz checkout do ramo solicitado no código já copiado via rsync."""
+    _log(f"Fazendo checkout do ramo '{ramo}'...")
+    _chk(*_run(["git", "-C", HOLOG_PROJ, "fetch", "origin", ramo], timeout=120),
+         f"git fetch origin {ramo}")
+    _chk(*_run(["git", "-C", HOLOG_PROJ, "checkout", ramo], timeout=30),
+         f"git checkout {ramo}")
+    _ok(f"Ramo '{ramo}' ativo")
+
+
 def main() -> int:
     if os.geteuid() != 0:
         print("  ✗ Execute como root: sudo bash provisionar-homologacao.sh", file=sys.stderr)
         return 1
 
+    args = _parse_args()
+    if args.somente_banco:
+        return somente_banco()
+
     # Lê credenciais ANTES de qualquer coisa
     prod_host, prod_user, prod_pass, prod_proj = _carregar_config()
 
     print()
+    modo_label = "Desenvolvimento" if args.modo == "desenvolvimento" else "Homologação"
     print("  ╔════════════════════════════════════════════════════════╗")
-    print("  ║  SGI-SPI — Provisionamento de Homologação (auto)       ║")
+    print(f"  ║  SGI-SPI — Provisionamento de {modo_label:<26}║")
     print(f"  ║  Destino  : {HOLOG_DOMAIN}                             ║")
     print(f"  ║  Fonte    : {prod_host}                             ║")
+    if args.ramo:
+        print(f"  ║  Ramo     : {args.ramo:<45}║")
     print("  ╚════════════════════════════════════════════════════════╝")
     print()
 
@@ -621,8 +689,10 @@ def main() -> int:
             prod_host, prod_user, prod_pass, prod_proj
         )
         passo03_rsync(prod_host, prod_user, prod_pass, prod_proj)
+        if args.ramo:
+            passo03b_checkout_ramo(args.ramo)
         db_local_pass = passo04_banco(prod_host, prod_user, prod_pass, db_user, db_pass, db_nome)
-        passo05_env(creds_prod, db_local_pass)
+        passo05_env(creds_prod, db_local_pass, modo=args.modo)
         passo06_venv_e_alembic()
         passo07_nginx()
         passo08_systemd()

@@ -1,5 +1,33 @@
-// Criado por José Eduardo Santana Martins
-// Este arquivo serve para falar com a API do SGI: DNS do portal e, se ele falhar, o IP alternativo (mesmo certificado).
+// ==============================================================================
+// ARQUIVO: ClienteApi.cs
+// AUTOR: José Eduardo Santana Martins
+//
+// FINALIDADE:
+// Centraliza toda a comunicação HTTP com a API do SGI: autenticação,
+// renovação de token e métodos para alertas e inventário de patrimônio.
+//
+// RESUMO TÉCNICO:
+// - ClienteApi: wraper do HttpClient com DNS primário + IP alternativo.
+// - EntrarAsync(): POST /api/autenticacao/login, guarda token em memória.
+// - ObterAsync<T>(): GET autenticado com renovação via X-Token-Renovado.
+// - EnviarAsync<T>(): POST/PUT autenticado; aceita cabeçalho X-Canal.
+// - Métodos de patrimônio: BuscarBemPorMacAsync, BuscarBemPorChapaAsync,
+//   CriarBemAgenteAsync, AtualizarBemAgenteAsync, ListarLocalizacoesAsync.
+//   Todos enviam X-Canal: agente para que o backend registre a origem
+//   corretamente na linha do tempo do bem.
+// - SessaoExpirada: evento disparado quando o servidor retorna 401.
+//
+// FINALIDADE DE NEGÓCIO:
+// Permite que o agente autentique com a conta de serviço e atualize os
+// dados do bem (IP, MAC, hardware) no SGI de forma segura e rastreável,
+// aparecendo como "via agente" na linha do tempo do bem.
+//
+// CONTEXTO NO SISTEMA:
+// Usado por AplicativoBandeja.cs (módulo de alertas) e por
+// InventarioPatrimonio.cs (módulo de inventário). Endpoints consumidos:
+// POST /api/autenticacao/login, GET/POST/PUT /patrimonio/bens/*, GET /patrimonio/localizacoes.
+//
+// ==============================================================================
 
 using System.Net;
 using System.Net.Http.Headers;
@@ -120,7 +148,48 @@ internal sealed class ClienteApi : IDisposable
     public Task<PaginaMensagens?> PendentesAsync(CancellationToken cancelamento = default) =>
         ObterAsync<PaginaMensagens>("/api/mensagens?estado=pendentes&pagina=1&tamanho_pagina=30", cancelamento);
 
-    private async Task<T?> ObterAsync<T>(string caminho, CancellationToken cancelamento)
+    // --- Patrimônio: busca (GET) ---
+
+    /// <summary>Localiza um bem pelo endereço MAC. Retorna null se não encontrado (404).</summary>
+    public Task<BemResumo?> BuscarBemPorMacAsync(string mac, CancellationToken cancelamento = default) =>
+        ObterAsync<BemResumo>($"/api/patrimonio/bens/por-mac/{Uri.EscapeDataString(mac)}", cancelamento, tolerarNaoEncontrado: true);
+
+    /// <summary>Localiza um bem pela chapa (ou número de série). Retorna null se não encontrado (404).</summary>
+    public Task<BemResumo?> BuscarBemPorChapaAsync(string chapa, CancellationToken cancelamento = default) =>
+        ObterAsync<BemResumo>($"/api/patrimonio/bens/chapa/{Uri.EscapeDataString(chapa)}", cancelamento, tolerarNaoEncontrado: true);
+
+    /// <summary>Lista todas as localizações (prédios, andares, lados, salas). Usado no picker de sala ao criar um bem.</summary>
+    public Task<List<LocalizacaoResumo>?> ListarLocalizacoesAsync(CancellationToken cancelamento = default) =>
+        ObterAsync<List<LocalizacaoResumo>>("/api/patrimonio/localizacoes", cancelamento);
+
+    // --- Patrimônio: escrita (POST/PUT) ---
+
+    /// <summary>
+    /// Cria um bem novo no SGI. Envia X-Canal: agente para que a linha do tempo
+    /// registre "Cadastrou … via agente".
+    /// </summary>
+    public Task<BemResumo?> CriarBemAgenteAsync(GravacaoBemAgente dados, CancellationToken cancelamento = default) =>
+        EnviarAsync<GravacaoBemAgente, BemResumo>(HttpMethod.Post, "/api/patrimonio/bens", dados, canal: "agente", cancelamento: cancelamento);
+
+    /// <summary>
+    /// Atualiza o hardware/rede de um bem existente. Usa PUT com exclude_unset=True no
+    /// backend: só os campos enviados são alterados (sala, chapa etc. ficam intactos).
+    /// Envia X-Canal: agente para a linha do tempo registrar "Alterou … via agente".
+    /// </summary>
+    public Task<BemResumo?> AtualizarBemAgenteAsync(string bemId, AtualizacaoBemAgente dados, CancellationToken cancelamento = default) =>
+        EnviarAsync<AtualizacaoBemAgente, BemResumo>(HttpMethod.Put, $"/api/patrimonio/bens/{bemId}", dados, canal: "agente", cancelamento: cancelamento);
+
+    /// <summary>
+    /// Vincula um periférico ao bem principal via POST /patrimonio/bens/{id}/conectar.
+    /// Envia X-Canal: agente para a linha do tempo registrar "Alterou periféricos … via agente".
+    /// </summary>
+    public Task<BemResumo?> ConectarPerifericoAgenteAsync(string periId, string principalId, CancellationToken cancelamento = default) =>
+        EnviarAsync<object, BemResumo>(HttpMethod.Post, $"/api/patrimonio/bens/{periId}/conectar",
+            new { bem_principal_id = principalId }, canal: "agente", cancelamento: cancelamento);
+
+    // --- Métodos internos de HTTP ---
+
+    private async Task<T?> ObterAsync<T>(string caminho, CancellationToken cancelamento, bool tolerarNaoEncontrado = false)
     {
         if (_token is null) throw new InvalidOperationException("Não autenticado.");
         using var pedido = new HttpRequestMessage(HttpMethod.Get, caminho);
@@ -143,6 +212,9 @@ internal sealed class ClienteApi : IDisposable
                 SessaoExpirada?.Invoke();
                 return default;
             }
+            // 404 tolerado (usado em busca por MAC e por chapa: retorna null sem lançar exceção)
+            if (tolerarNaoEncontrado && resposta.StatusCode == HttpStatusCode.NotFound)
+                return default;
             if (!resposta.IsSuccessStatusCode)
                 throw new SemConexaoException($"O SGI respondeu com erro {(int)resposta.StatusCode}.");
 
@@ -150,6 +222,59 @@ internal sealed class ClienteApi : IDisposable
             if (resposta.Headers.TryGetValues("X-Token-Renovado", out var renovado) && renovado.FirstOrDefault() is { Length: > 0 } novo)
                 _token = novo;
             return await resposta.Content.ReadFromJsonAsync<T>(OpcoesJson, cancelamento);
+        }
+    }
+
+    /// <summary>
+    /// Envia um POST ou PUT com corpo JSON. O parâmetro canal, quando informado,
+    /// é enviado no cabeçalho X-Canal (usado pelo backend para registrar a origem
+    /// na linha do tempo do bem, ex.: "10.23.1.5 · agente").
+    /// </summary>
+    private async Task<TResp?> EnviarAsync<TReq, TResp>(HttpMethod metodo, string caminho, TReq corpo,
+        string? canal = null, CancellationToken cancelamento = default)
+    {
+        if (_token is null) throw new InvalidOperationException("Não autenticado.");
+        using var pedido = new HttpRequestMessage(metodo, caminho);
+        pedido.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+        // X-Canal identifica a origem da mudança no histórico do bem
+        if (!string.IsNullOrEmpty(canal)) pedido.Headers.Add("X-Canal", canal);
+        // Usa o tipo real (runtime) para serializar corretamente tipos anônimos e object
+        pedido.Content = JsonContent.Create(corpo, corpo?.GetType() ?? typeof(TReq));
+        HttpResponseMessage resposta;
+        try
+        {
+            resposta = await _http.SendAsync(pedido, cancelamento);
+        }
+        catch (Exception erro) when (erro is HttpRequestException or TaskCanceledException or IOException)
+        {
+            throw new SemConexaoException("Sem conexão com o SGI.", erro);
+        }
+
+        using (resposta)
+        {
+            if (resposta.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                Sair();
+                SessaoExpirada?.Invoke();
+                return default;
+            }
+            if (!resposta.IsSuccessStatusCode)
+            {
+                // Tenta ler a mensagem de erro do backend (campo "detalhe")
+                string detalhe;
+                try
+                {
+                    using var doc = JsonDocument.Parse(await resposta.Content.ReadAsStringAsync(cancelamento));
+                    detalhe = doc.RootElement.TryGetProperty("detalhe", out var d) ? d.GetString() ?? "" : "";
+                }
+                catch { detalhe = ""; }
+                throw new SemConexaoException(string.IsNullOrEmpty(detalhe)
+                    ? $"O SGI respondeu com erro {(int)resposta.StatusCode}."
+                    : detalhe);
+            }
+            if (resposta.Headers.TryGetValues("X-Token-Renovado", out var renovado) && renovado.FirstOrDefault() is { Length: > 0 } novo)
+                _token = novo;
+            return await resposta.Content.ReadFromJsonAsync<TResp>(OpcoesJson, cancelamento);
         }
     }
 

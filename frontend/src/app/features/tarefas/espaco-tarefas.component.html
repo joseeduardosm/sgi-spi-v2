@@ -37,7 +37,7 @@
   <div class="alternar-visao" role="group" aria-label="Visão">
     <button type="button" [class.ativo]="visao() === 'quadro'" [attr.aria-pressed]="visao() === 'quadro'" (click)="trocarVisao('quadro')">▦ Quadro</button>
     <button type="button" [class.ativo]="visao() === 'lista'" [attr.aria-pressed]="visao() === 'lista'" (click)="trocarVisao('lista')">☰ Lista</button>
-    <button type="button" [class.ativo]="visao() === 'gantt'" [attr.aria-pressed]="visao() === 'gantt'" (click)="trocarVisao('gantt')" title="Barras no tempo, do início ao prazo, com dependências e marcos">▤ Gantt</button>
+    <button type="button" [class.ativo]="visao() === 'gantt'" [attr.aria-pressed]="visao() === 'gantt'" (click)="trocarVisao('gantt')" title="Barras no tempo, do início ao prazo, com marcos">▤ Gantt</button>
     @if (escopo().tipo !== 'subtarefas') {
       <button type="button" [class.ativo]="visao() === 'calendario'" [attr.aria-pressed]="visao() === 'calendario'" (click)="trocarVisao('calendario')">▤ Calendário</button>
     }

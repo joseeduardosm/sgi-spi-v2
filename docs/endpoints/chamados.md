@@ -16,6 +16,12 @@ O módulo substitui a Assistência do GLPI (planejamento em `replica/architectur
 ver na fila, assumir, responder e resolver, e os Parâmetros mínimos (expedientes, SLAs e categorias). Até a virada, a abertura de chamado
 no GLPI continua em [chamados-glpi.md](chamados-glpi.md) (`/api/chamados-glpi`).
 
+> **Nome na tela: "Serviços".** O que a API e o banco chamam de **categoria** (`/parametros/categorias`, `categoria_id`, `categoria_caminho`,
+> `chamados_categorias`) aparece para o usuário como **Serviço** (aba "Serviços" dos Parâmetros, "Buscar serviço" na abertura, "Por serviço" nos relatórios),
+> e as subcategorias como **subserviços**. É o tipo de chamado que quem abre escolhe e que define setor, SLAs, prioridade e campos (o "formulário"/destino do GLPI).
+> A **categoria ITIL** (classificação técnica, só para quem atende) mantém o nome. As mensagens de erro da API usam "serviço" (ex.: "Escolha um serviço disponível.").
+> Contrato da API inalterado.
+
 > **Canais dos avisos:** todo aviso chega na caixa de [notificações](notificacoes.md). Quando um **setor** é responsável ou solicitante,
 > **todos os membros ativos** recebem também **por e-mail**, mesmo que tenham desmarcado o e-mail nas preferências. Os demais avisos seguem a preferência de cada pessoa.
 

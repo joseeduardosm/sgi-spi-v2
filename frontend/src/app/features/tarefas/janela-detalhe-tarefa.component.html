@@ -351,23 +351,6 @@
           </div>
 
           <div class="grupo-lateral">
-            <span class="rotulo-lateral">Bloqueada por</span>
-            @for (b of t.bloqueada_por; track b.numero) {
-              <div class="linha-bloqueio"><a [routerLink]="['/tarefas', b.numero]" [class.concluida]="b.status === 'concluida'">#{{ b.numero }} {{ b.titulo }}</a>
-                @if (pode('editar')) { <button type="button" class="link-simples" [attr.aria-label]="'Remover dependência de ' + b.numero" (click)="removerDependencia(t, b.numero)">×</button> }</div>
-            } @empty { <span class="dica-formulario">Nenhuma.</span> }
-            @if (pode('editar') && t.equipe) {
-              <input class="busca-dependencia" list="candidatas-dependencia" name="dependencia" placeholder="Buscar tarefa (#número ou título)" aria-label="Adicionar dependência"
-                     [ngModel]="buscaDependencia" (focus)="carregarCandidatas(t)" (ngModelChange)="escolherDependencia(t, $event)" autocomplete="off" />
-              <datalist id="candidatas-dependencia">@for (c of candidatas(t); track c.numero) { <option [value]="'#' + c.numero + ' ' + c.titulo"></option> }</datalist>
-            }
-            @if (t.bloqueia.length) {
-              <span class="rotulo-lateral" style="margin-top: 8px">Bloqueia</span>
-              @for (b of t.bloqueia; track b.numero) { <div class="linha-bloqueio"><a [routerLink]="['/tarefas', b.numero]">#{{ b.numero }} {{ b.titulo }}</a></div> }
-            }
-          </div>
-
-          <div class="grupo-lateral">
             <span class="rotulo-lateral">Seguidores</span>
             <button type="button" class="acao-secundaria acao-pequena" [class.ativo]="t.seguindo" (click)="alternarSeguir(t)">{{ t.seguindo ? '✓ Seguindo' : '+ Seguir' }}</button>
             @if (t.seguidores.length) { <small class="d-block">{{ nomesSeguidores(t) }}</small> }
@@ -389,7 +372,7 @@
           <div class="grupo-lateral">
             <span class="rotulo-lateral">Prazo</span>
             <span class="chip-prazo grande" [attr.data-situacao]="situacao(t)">{{ t.prazo | date: 'dd/MM/yyyy HH:mm' }}</span>
-            @if (t.status !== 'concluida') { <small class="d-block">{{ prazoRelativo(t.prazo) }}</small> }
+            @if (t.status !== 'concluida' && t.prazo) { <small class="d-block">{{ prazoRelativo(t.prazo) }}</small> }
             @if (t.sla; as sla) {
               <small class="d-block selo-sla-texto" [attr.data-situacao]="sla.situacao_resposta" title="Prazos em dias úteis a partir da criação da tarefa">{{ textoSla(sla, 'resposta') }}</small>
               <small class="d-block selo-sla-texto" [attr.data-situacao]="sla.situacao_resolucao">{{ textoSla(sla, 'resolucao') }}</small>

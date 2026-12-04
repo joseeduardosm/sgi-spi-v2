@@ -56,7 +56,7 @@ Configurar a execução (checklist de documentos mensais e formulário de avalia
   - **Prazo de contestação (dias úteis):** o fiscal informa `prazo_contestacao_dias` (1 a 60; `422` se faltar ou sair da faixa) ao concluir a medição. O prazo conta a partir do e-mail **enviado com sucesso** e termina no fim do último dia útil (segunda a sexta, exceto os feriados cadastrados no RH), no horário de Brasília. O detalhe traz `contestacao` (`prazo_dias`, `inicio_em`, `limite_em`, `situacao` = `aberto`, `vencido` ou `encerrado`, `dias_uteis_decorridos`, `dias_uteis_restantes`, `percentual`, `encerrada_em`, `documento_executivo` e `documento_executivo_versao`), para a barra de progresso. **Juntar a nota fiscal encerra o prazo** (`situacao = encerrado`, `encerrada_em` = conclusão da etapa da NF). Competências enviadas antes dessa regra não têm `contestacao` e seguem com o prazo antigo de 48 h (conclusão da medição + 48 h) no calendário.
   - **Reemissão:** não há mais reenvio livre do e-mail da medição (`reenviar-email-medicao` foi removido). `POST /competencias/{id}/medicao/reemitir` (`{ "prazo_contestacao_dias"?, "prepostos_ids"? }`; a escolha nova de prepostos, ao menos um, passa a valer; quem pode editar o contrato) vale para a contestação aceita ou para repetir um envio que falhou: regenera o documento executivo (nova versão quando o envio anterior deu certo), reenvia o e-mail único e reinicia o prazo. Só com medição e avaliação concluídas, e-mail já tentado e nota fiscal ainda não juntada (`400`); `pode_reemitir_medicao` no detalhe indica quando a ação está disponível. Reabrir a medição e concluí-la de novo, ou concluir a avaliação de novo após uma reconsideração, também gera uma nova comunicação (versão seguinte). O PDF do documento executivo (última versão) baixa por `GET /competencias/{id}/arquivos/{anexo_id}`.
 
-### Medição: saldo, glosas e saldo líquido
+### Medição: saldo, glosas, saldo líquido e saldo acumulado
 
 Cada item da medição traz:
 
@@ -64,7 +64,14 @@ Cada item da medição traz:
 |---|---|
 | **Saldo** | Contínuo: a quantidade **prevista** da competência (com pró-rata). Sob demanda: o que resta do item na vigência (limite − executado nas outras competências). Diferença de reajuste: a quantidade já medida (fixa) |
 | **Glosas** | Soma das glosas do [diário de bordo](contratos-diario.md) com **data dentro do período** da competência (diferença de reajuste: nenhuma) |
-| **Saldo líquido** | Saldo − glosas (mínimo 0): o **máximo que pode ser medido** |
+| **Saldo líquido** | Saldo − glosas (mínimo 0): o teto sem usar o acumulado |
+| **Saldo acumulado anterior** (`saldo_acumulado_anterior`) | Soma do não medido (previsto − medido, mínimo 0) em competências regulares **concluídas** anteriores a esta, na mesma vigência (`sequencia_vigencia`). Só itens **contínuos**; zero nos demais e nas diferenças de reajuste |
+
+**Teto efetivo** = `saldo_liquido + saldo_acumulado_anterior`. A API recusa medições acima do teto com `400`.
+
+#### Justificativa para usar saldo acumulado
+
+Quando qualquer item for medido acima do seu `saldo_liquido` (mas dentro do teto), a gravação (`PUT …/medicao`) exige `justificativa_excedente` (texto, obrigatório, até 2.000 caracteres). A API retorna `400` se o campo não for preenchido nesses casos. Os campos `excedente_justificativa` e `excedente_por_nome` ficam gravados na competência e aparecem no detalhe.
 
 A memória de cálculo em PDF mostra as mesmas colunas e, havendo glosas, a seção "Glosas do período".
 - **Avaliação:**
@@ -364,7 +371,30 @@ Competência que termina **antes do corte de alertas** (parâmetro `corte_alerta
 
 ### `POST /api/contratos/{contrato_id}/competencias/{competencia_id}/ordem-bancaria/sigeo`
 
-Busca agora no SIGEO as OBs do Processo Financeiro cujo texto traz o mês da competência; se a soma for igual ao líquido a pagar, conclui a etapa (comprovante, débito nas NEs). Só com a competência na etapa `ordem_bancaria` e o contrato com Processo Financeiro (`400` nos outros casos). Quem pode: quem edita o contrato ou tem a ação "Lançar ordem bancária". Resposta `200`: `{"concluida": bool, "mensagem": str}` (OB encontrada, motivo da pendência ou "ainda não saiu"; nada é alterado se não concluir). O detalhe da competência traz `pode_buscar_ob_sigeo` (espera a OB e o contrato tem Processo Financeiro).
+Busca agora no SIGEO as OBs do Processo Financeiro cujo texto traz o mês da competência (ou, sem mês, o número da nota fiscal da competência; ver [integracao-sigeo.md](integracao-sigeo.md)); se a soma for igual ao líquido a pagar, conclui a etapa (comprovante, débito nas NEs). Só com a competência na etapa `ordem_bancaria` e o contrato com Processo Financeiro (`400` nos outros casos). Quem pode: quem edita o contrato ou tem a ação "Lançar ordem bancária". Resposta `200`: `{"concluida": bool, "mensagem": str}` (OB encontrada, motivo da pendência ou "ainda não saiu"; nada é alterado se não concluir). O detalhe da competência traz `pode_buscar_ob_sigeo` (espera a OB e o contrato tem Processo Financeiro).
+
+### `POST /api/contratos/{contrato_id}/competencias/{competencia_id}/ordem-bancaria/sigeo/juntar`
+
+Junta à competência uma das OBs que a conferência do SIGEO **sugeriu** e não pôde juntar sozinha (botão "Juntar esta OB" na etapa da OB). A pessoa confere que o pagamento é desta competência; o sistema faz o resto, como na OB achada sozinha.
+
+- **Quem pode:** quem edita o contrato (equipe vigente, criador, controle total ou SuperRoot, com Modificação em Contratos) **ou** quem tem no perfil a ação "Lançar ordem bancária".
+- **Corpo (JSON):**
+
+| Campo | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `codigo` | string | sim | `codigo` de uma das OBs em `ob_sigeo_sugestoes` do detalhe da competência (ex.: `390001000012026OB02059`). |
+
+- **Efeito:** gera o "Comprovante de pagamento (SIGEO)" com o nome de quem confirmou, debita o **valor a pagar** nas NEs escolhidas (como na OB anexada), grava `ob_origem = sigeo`, `ob_numero`, `ob_data`, `ob_valor`, limpa `ob_sigeo_pendencia` e `ob_sigeo_sugestoes`, conclui a competência, audita (`contrato.execucao.ordem_bancaria.sigeo`) e envia o e-mail de pagamento em segundo plano.
+- **Resposta `200`:** o detalhe da competência (`DetalheCompetencia`), já concluída.
+- **Erros:** `400` (`regra_contrato`) se a competência não está na etapa `ordem_bancaria`, se a OB não está entre as sugeridas, se já foi juntada a outra competência ou se falta saldo nas NEs; `403` sem permissão; `404` contrato ou competência inexistente.
+
+Exemplo:
+
+```json
+{"codigo": "390001000012026OB02059"}
+```
+
+O detalhe da competência traz `ob_sigeo_sugestoes`: lista de `{codigo, numero, lancamento, valor, descricao}` com as OBs candidatas (vazia fora da etapa da OB ou quando não há pendência).
 
 ## Competência lançada por carga histórica (`carga_historica`)
 
@@ -372,7 +402,7 @@ Competências pagas antes de entrarem no sistema podem ser lançadas depois, a p
 
 ## OB concluída pelo SIGEO
 
-Além do PDF juntado pela equipe, a etapa da OB pode ser concluída pela conferência diária do SIGEO (08:00), para contratos com Processo Financeiro: ver [integracao-sigeo.md](integracao-sigeo.md). O detalhe da competência traz `ob_origem` (`manual` | `sigeo`), `ob_numero`, `ob_data`, `ob_valor` (SIGEO), `ob_sigeo_pendencia` (por que a conferência ainda não concluiu) e `ob_sigeo_verificado_em`. Com origem SIGEO o arquivo da OB é o "Comprovante de pagamento (SIGEO)" gerado pelo sistema. A reabertura limpa esses campos.
+Além do PDF juntado pela equipe, a etapa da OB pode ser concluída pela conferência diária do SIGEO (08:00), para contratos com Processo Financeiro: ver [integracao-sigeo.md](integracao-sigeo.md). O detalhe da competência traz `ob_origem` (`manual` | `sigeo`), `ob_numero`, `ob_data`, `ob_valor` (SIGEO), `ob_sigeo_pendencia` (por que a conferência ainda não concluiu), `ob_sigeo_sugestoes` (OBs candidatas para juntar com um clique) e `ob_sigeo_verificado_em`. Com origem SIGEO o arquivo da OB é o "Comprovante de pagamento (SIGEO)" gerado pelo sistema. A reabertura limpa esses campos.
 
 ## Diário de bordo no documento consolidado
 

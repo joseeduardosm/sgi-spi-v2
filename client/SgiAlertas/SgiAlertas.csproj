@@ -27,6 +27,11 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
 
+  <!-- System.Management expõe as consultas WMI (hardware, rede, periféricos) no Windows -->
+  <ItemGroup>
+    <PackageReference Include="System.Management" Version="8.0.0" />
+  </ItemGroup>
+
   <ItemGroup>
     <Content Include="appsettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="icone.ico" />

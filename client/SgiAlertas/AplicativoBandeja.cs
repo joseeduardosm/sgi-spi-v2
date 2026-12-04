@@ -1,5 +1,32 @@
-// Criado por José Eduardo Santana Martins
-// Este arquivo serve para controlar o ícone da bandeja, o login e a consulta periódica das mensagens do SGI.
+// ==============================================================================
+// ARQUIVO: AplicativoBandeja.cs
+// AUTOR: José Eduardo Santana Martins
+//
+// FINALIDADE:
+// Controla o ícone da bandeja do sistema (system tray): login do usuário,
+// consulta periódica de mensagens do SGI e integração com o módulo de
+// inventário automático de patrimônio.
+//
+// RESUMO TÉCNICO:
+// - AplicativoBandeja: ApplicationContext do WinForms (loop de mensagens).
+// - Menu de contexto: Situação, Mensagens pendentes, Abrir SGI, Entrar,
+//   Inventário Patrimônio (submenu), Sair.
+// - _consulta (Timer): polling de mensagens a cada IntervaloSegundos.
+// - _inicio (Timer): abre o login 400 ms após o logon (tela já visível).
+// - InventarioPatrimonio: módulo de inventário com autenticação independente
+//   (conta de serviço) e sync periódica de hardware.
+//
+// FINALIDADE DE NEGÓCIO:
+// Ponto de contato do usuário com o SGI durante toda a sessão Windows:
+// avisa de mensagens, prazos e permite cadastrar e manter o inventário
+// de hardware do computador no Patrimônio do órgão.
+//
+// CONTEXTO NO SISTEMA:
+// Iniciado por Program.cs. Usa ClienteApi.cs (mensagens), GerenciadorAlertas.cs
+// (pop-ups) e InventarioPatrimonio.cs (inventário). Menu de inventário chama
+// FormInventario.cs ou FormStatusPatrimonio.cs conforme o estado.
+//
+// ==============================================================================
 
 using System.Diagnostics;
 using System.Drawing;
@@ -17,6 +44,8 @@ internal sealed class AplicativoBandeja : ApplicationContext
     private readonly ToolStripMenuItem _entrar = new() { Text = "Entrar…" };
     private readonly System.Windows.Forms.Timer _consulta = new();
     private readonly System.Windows.Forms.Timer _inicio = new() { Interval = 400 };
+    // Módulo de inventário: autenticação e sincronização independentes do usuário logado
+    private readonly InventarioPatrimonio _inventario;
 
     private Vistos? _vistos;
     private bool _consultando;
@@ -26,6 +55,7 @@ internal sealed class AplicativoBandeja : ApplicationContext
     {
         _api = new ClienteApi(_configuracao);
         _api.SessaoExpirada += () => _icone.ContextMenuStrip?.BeginInvoke(new Action(AoSessaoExpirar));
+        _inventario = new InventarioPatrimonio(_configuracao);
 
         try { _icone.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { _icone.Icon = SystemIcons.Information; }
         var menu = new ContextMenuStrip();
@@ -34,7 +64,16 @@ internal sealed class AplicativoBandeja : ApplicationContext
         var sair = new ToolStripMenuItem("Sair");
         sair.Click += (_, _) => Encerrar();
         _entrar.Click += (_, _) => PedirLogin();
-        menu.Items.AddRange([_situacao, _pendentes, new ToolStripSeparator(), abrir, _entrar, new ToolStripSeparator(), sair]);
+
+        // Submenu de inventário: "Configurar" abre FormInventario; "Status" abre FormStatus
+        var menuInventario = new ToolStripMenuItem("Inventário Patrimônio");
+        var itemInventarioAbrir = new ToolStripMenuItem("Configurar / Atualizar…");
+        itemInventarioAbrir.Click += (_, _) => _inventario.AbrirFormularioOuStatus();
+        var itemInventarioStatus = new ToolStripMenuItem("Ver status");
+        itemInventarioStatus.Click += (_, _) => _inventario.AbrirFormularioOuStatus();
+        menuInventario.DropDownItems.AddRange([itemInventarioAbrir, itemInventarioStatus]);
+
+        menu.Items.AddRange([_situacao, _pendentes, new ToolStripSeparator(), abrir, menuInventario, _entrar, new ToolStripSeparator(), sair]);
         _icone.ContextMenuStrip = menu;
         _icone.DoubleClick += (_, _) => AbrirNoNavegador("/mensagens");
         AtualizarSituacao("Aguardando login");
@@ -43,10 +82,12 @@ internal sealed class AplicativoBandeja : ApplicationContext
         _consulta.Tick += async (_, _) => await ConsultarAsync();
 
         // No início da sessão do Windows, a janela de login abre no centro da tela
-        _inicio.Tick += (_, _) =>
+        _inicio.Tick += async (_, _) =>
         {
             _inicio.Stop();
             PedirLogin();
+            // Inicia o módulo de inventário em paralelo (autenticação com conta de serviço)
+            await _inventario.IniciarAsync();
         };
         _inicio.Start();
     }
@@ -178,6 +219,7 @@ internal sealed class AplicativoBandeja : ApplicationContext
         _icone.Visible = false;
         _icone.Dispose();
         _api.Dispose();
+        _inventario.Dispose();
         ExitThread();
     }
 }

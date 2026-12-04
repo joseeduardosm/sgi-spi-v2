@@ -95,6 +95,7 @@ export const NAVEGACAO: SecaoNavegacao[] = [
       { id: 'setup', rotulo: 'Setup Agent', icone: 'engrenagem', rota: '/admin/setup' },
       // Notificações do sistema (e-mail de changelog): só a conta root
       { id: 'notificacoes-sistema', rotulo: 'Notificações do sistema', icone: 'megafone', rota: '/admin/notificacoes-sistema', somenteRoot: true },
+      { id: 'releases', rotulo: 'Releases', icone: 'codigo', rota: '/admin/releases', somenteRoot: true },
     ],
   },
 ];

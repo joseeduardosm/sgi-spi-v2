@@ -115,7 +115,7 @@ export class JanelaTarefaComponent {
       this.texto = '';
       this.paraId.set(null);
       this.pessoas.set([]);
-      this.prazo = m === 'prazo' ? paraCampo(this.prazoSugerido() ?? new Date(t.prazo)) : '';
+      this.prazo = m === 'prazo' ? paraCampo(this.prazoSugerido() ?? (t.prazo ? new Date(t.prazo) : new Date())) : '';
       if (m === 'transferir' && t.equipe) this.api.pessoas(t.equipe.id).subscribe({ next: (l) => this.pessoas.set(l), error: (e) => this.dialogos.mostrarErro(e) });
     });
   }

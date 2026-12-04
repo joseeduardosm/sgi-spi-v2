@@ -49,7 +49,7 @@ class Configuracao(BaseSettings):
     nome_aplicacao: str = "sgi-spi"
     # Vem do Git na subida da API (`versao_do_git`); a variável VERSAO_APLICACAO no .env ainda pode fixar outro valor
     versao_aplicacao: str = Field(default_factory=versao_do_git)
-    ambiente: str = "desenvolvimento"
+    ambiente: str = "producao"
     prefixo_api: str = "/api"
 
     # JWT
@@ -149,6 +149,29 @@ class Configuracao(BaseSettings):
 
     # Origens liberadas para CORS (apenas quando o frontend não é servido pelo mesmo Nginx)
     origens_cors: list[str] = []
+
+    # Módulo Releases — esteira dev → holog → produção
+    # Token do GitHub com permissão `repo` para criar e mesclar branches
+    github_token: SecretStr = SecretStr("")
+    # Repositório no formato "dono/repo" (ex.: joseeduardosm/sgi-spi-v2)
+    github_repo: str = "joseeduardosm/sgi-spi-v2"
+    # Branch principal (base para novas features e destino do merge)
+    github_ramo_base: str = "estado-atual-servidor"
+    # Servidor de homologação (SSH)
+    holog_host: str = "10.23.0.253"
+    holog_user: str = "administrador"
+    holog_pass: SecretStr = SecretStr("")
+    holog_proj: str = "/home/administrador/projeto"
+    # Servidor de produção (SSH): deploy das releases aprovadas
+    prod_host: str = "10.23.0.254"
+    prod_user: str = "administrador"
+    prod_pass: SecretStr = SecretStr("")
+    prod_proj: str = "/home/administrador/projeto"
+    # Servidor de desenvolvimento (SSH)
+    dev_host: str = "10.23.0.252"
+    dev_user: str = "administrador"
+    dev_pass: SecretStr = SecretStr("")
+    dev_proj: str = "/home/administrador/projeto"
 
 
 @lru_cache

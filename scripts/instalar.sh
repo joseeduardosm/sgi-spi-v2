@@ -18,7 +18,11 @@
 # --diretorio DIR        onde clonar numa máquina nova (padrão: pasta "projeto" na home do usuário)
 # --ramo NOME            ramo do GitHub a clonar (padrão estado-atual-servidor)
 # --atualizar            com o projeto já na máquina: "git pull" do ramo atual antes de instalar (recusa se houver
-#                        alteração local não commitada, para não perder nada)
+#                        alteração local não commitada, para não perder nada). Em homologação com --producao, faz rsync
+# --producao HOST        em homologação: copia o código da produção via rsync (SSH) em vez do GitHub (passo 0) e
+#                        habilita o restore do banco (passo 3.5). Exemplo: --producao 10.23.0.254
+# --restaurar-banco      força o restore do banco da produção numa reinstalação (exige --producao)
+# --com-qmd-pull         baixa os modelos de IA do qmd (~2,2 GB) durante a instalação (padrão: deixado para depois)
 #
 # --dominio NOME|IP      nome do site no HTTPS (padrão portal.spi.sp.gov.br, que é PRODUÇÃO). Sem DNS (ex.: homologação
 #                        em casa), informe o IP da máquina: o site fica em https://IP e o certificado autoassinado sai para o IP. Certificado esperado em
@@ -47,6 +51,9 @@ SUBSTITUIR=0
 HOMOLOGACAO=0
 SEM_TESTES=0
 PACOTES=1
+COM_QMD_PULL=0      # --com-qmd-pull: baixa modelos do qmd agora (~2,2 GB); por padrão deixado para depois
+RESTAURAR_BANCO=0   # --restaurar-banco: força restore do banco da produção mesmo numa reinstalação
+PRODUCAO=""         # --producao HOST: servidor de produção para homologação (rsync de código e banco)
 WIZARD=0  # Modo wizard: bootstrap mínimo e abre o Setup Agent em :8080
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -59,6 +66,9 @@ while [[ $# -gt 0 ]]; do
     --diretorio) DIRETORIO="$2"; shift 2 ;;
     --ramo) RAMO="$2"; shift 2 ;;
     --atualizar) ATUALIZAR=1; shift ;;
+    --producao) PRODUCAO="$2"; shift 2 ;;
+    --restaurar-banco) RESTAURAR_BANCO=1; shift ;;
+    --com-qmd-pull) COM_QMD_PULL=1; shift ;;
     --wizard) WIZARD=1; shift ;;
     *) echo "Opção desconhecida: $1" >&2; exit 1 ;;
   esac
@@ -72,10 +82,35 @@ if [[ "$USUARIO" == "root" ]]; then
   exit 1
 fi
 como_usuario() { sudo -u "$USUARIO" -H "$@"; }
+# Aguarda SSH funcionar para o servidor alvo (exibe instruções se a conexão falhar)
+aguarda_ssh() {
+  local alvo="$1"
+  como_usuario bash -c "mkdir -p ~/.ssh && chmod 700 ~/.ssh && ssh-keyscan -H '$alvo' >> ~/.ssh/known_hosts 2>/dev/null" || true
+  while ! como_usuario ssh -o BatchMode=yes -o ConnectTimeout=5 "administrador@$alvo" "true" 2>/dev/null; do
+    echo ""
+    echo "  SSH para administrador@$alvo falhou. Configure a chave SSH:"
+    echo "    1. como $USUARIO: ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ''"
+    echo "    2. ssh-copy-id administrador@$alvo"
+    echo "    3. Teste: ssh administrador@$alvo 'echo OK'"
+    echo ""
+    read -rp "  Pressione Enter para tentar de novo (Ctrl+C cancela): " || true
+    como_usuario bash -c "ssh-keyscan -H '$alvo' >> ~/.ssh/known_hosts 2>/dev/null" || true
+  done
+}
+# Copia o código da produção para o projeto via rsync (exclui segredos, dados locais e caches)
+rsync_producao() {
+  como_usuario rsync -a --delete \
+    --exclude='.env' --exclude='dados/' --exclude='backend/.venv' \
+    --exclude='frontend/node_modules' --exclude='setup_agent/.env' --exclude='setup_agent/data/' \
+    "administrador@$1:/home/administrador/projeto/" "$2/"
+}
 # Homologação apontando para o domínio de produção redirecionaria tudo para produção
 if (( HOMOLOGACAO )) && [[ "$DOMINIO" == "$DOMINIO_PRODUCAO" ]]; then
   echo "ERRO: em homologação informe --dominio com o endereço da homologação (o padrão é o de produção)." >&2
   exit 1
+fi
+if (( RESTAURAR_BANCO )) && [[ -z "$PRODUCAO" ]]; then
+  echo "ERRO: --restaurar-banco exige --producao HOST." >&2; exit 1
 fi
 
 # ---------------------------------------------------------------------------------------------
@@ -85,12 +120,18 @@ AQUI="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)"
 if [[ -d "$AQUI/.git" && -f "$AQUI/backend/requirements-dev.txt" ]]; then
   PROJETO="$AQUI"
   if (( ATUALIZAR )); then
-    echo "==> Atualizando o código do GitHub ($(como_usuario git -C "$PROJETO" rev-parse --abbrev-ref HEAD))"
-    if [[ -n "$(como_usuario git -C "$PROJETO" status --porcelain --untracked-files=no)" ]]; then
-      echo "ERRO: há alterações locais não commitadas em $PROJETO. Faça o commit (ou descarte) antes de --atualizar." >&2
-      exit 1
+    if (( HOMOLOGACAO )) && [[ -n "$PRODUCAO" ]]; then
+      echo "==> Atualizando código da produção ($PRODUCAO) via rsync"
+      aguarda_ssh "$PRODUCAO"
+      rsync_producao "$PRODUCAO" "$PROJETO"
+    else
+      echo "==> Atualizando o código do GitHub ($(como_usuario git -C "$PROJETO" rev-parse --abbrev-ref HEAD))"
+      if [[ -n "$(como_usuario git -C "$PROJETO" status --porcelain --untracked-files=no)" ]]; then
+        echo "ERRO: há alterações locais não commitadas em $PROJETO. Faça o commit (ou descarte) antes de --atualizar." >&2
+        exit 1
+      fi
+      como_usuario git -C "$PROJETO" pull --ff-only
     fi
-    como_usuario git -C "$PROJETO" pull --ff-only
     # Segue com a versão nova deste script (sem --atualizar, para não puxar de novo)
     SEGUIR=()
     for opcao in "${OPCOES[@]}"; do [[ "$opcao" == --atualizar ]] || SEGUIR+=("$opcao"); done
@@ -99,19 +140,30 @@ if [[ -d "$AQUI/.git" && -f "$AQUI/backend/requirements-dev.txt" ]]; then
 else
   # Script baixado sozinho: traz o repositório e continua a partir da cópia clonada
   PROJETO="${DIRETORIO:-$(getent passwd "$USUARIO" | cut -d: -f6)/projeto}"
-  if ! command -v git >/dev/null; then
-    echo "==> Instalando o git"
-    DEBIAN_FRONTEND=noninteractive apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q git ca-certificates
-  fi
-  if [[ -d "$PROJETO/.git" ]]; then
-    echo "==> Projeto já clonado em $PROJETO (use --atualizar para puxar a versão nova)"
-  elif [[ -e "$PROJETO" && -n "$(ls -A "$PROJETO" 2>/dev/null)" ]]; then
-    echo "ERRO: $PROJETO já existe e não está vazio. Escolha outra pasta com --diretorio." >&2
-    exit 1
+  if (( HOMOLOGACAO )) && [[ -n "$PRODUCAO" ]]; then
+    if [[ -d "$PROJETO" && -n "$(ls -A "$PROJETO" 2>/dev/null)" ]]; then
+      echo "==> Projeto já presente em $PROJETO (use --atualizar para sincronizar com a produção)"
+    else
+      echo "==> Copiando código da produção ($PRODUCAO) para $PROJETO via rsync"
+      install -d -o "$USUARIO" -g "$USUARIO" "$PROJETO"
+      aguarda_ssh "$PRODUCAO"
+      rsync_producao "$PRODUCAO" "$PROJETO"
+    fi
   else
-    echo "==> Clonando $REPOSITORIO (ramo $RAMO) em $PROJETO"
-    install -d -o "$USUARIO" -g "$USUARIO" "$PROJETO"
-    como_usuario git clone --branch "$RAMO" "$REPOSITORIO" "$PROJETO"
+    if ! command -v git >/dev/null; then
+      echo "==> Instalando o git"
+      DEBIAN_FRONTEND=noninteractive apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q git ca-certificates
+    fi
+    if [[ -d "$PROJETO/.git" ]]; then
+      echo "==> Projeto já clonado em $PROJETO (use --atualizar para puxar a versão nova)"
+    elif [[ -e "$PROJETO" && -n "$(ls -A "$PROJETO" 2>/dev/null)" ]]; then
+      echo "ERRO: $PROJETO já existe e não está vazio. Escolha outra pasta com --diretorio." >&2
+      exit 1
+    else
+      echo "==> Clonando $REPOSITORIO (ramo $RAMO) em $PROJETO"
+      install -d -o "$USUARIO" -g "$USUARIO" "$PROJETO"
+      como_usuario git clone --branch "$RAMO" "$REPOSITORIO" "$PROJETO"
+    fi
   fi
   exec bash "$PROJETO/scripts/instalar.sh" "${OPCOES[@]}"
 fi
@@ -241,6 +293,7 @@ fi
 # ---------------------------------------------------------------------------------------------
 # 3. PostgreSQL e backend/.env (o .env existente nunca é sobrescrito)
 # ---------------------------------------------------------------------------------------------
+ENV_EXISTIA=0; [[ -f "$ENV" ]] && ENV_EXISTIA=1
 if [[ ! -f "$ENV" ]]; then
   echo "==> Banco de dados e backend/.env (primeira instalação)"
   systemctl enable --now postgresql
@@ -286,6 +339,26 @@ if (( HOMOLOGACAO )); then
   grep -q '^MODO_HOMOLOGACAO=' "$ENV" && sed -i 's/^MODO_HOMOLOGACAO=.*/MODO_HOMOLOGACAO=true/' "$ENV" || echo 'MODO_HOMOLOGACAO=true' >> "$ENV"
 else
   sed -i 's/^MODO_HOMOLOGACAO=.*/MODO_HOMOLOGACAO=false/' "$ENV"
+fi
+
+# ---------------------------------------------------------------------------------------------
+# 3.5. Banco de dados da produção → homologação (primeira instalação ou --restaurar-banco)
+# ---------------------------------------------------------------------------------------------
+if (( HOMOLOGACAO )) && [[ -n "$PRODUCAO" ]] && (( ! ENV_EXISTIA || RESTAURAR_BANCO )); then
+  echo "==> Passo 3.5: copiando banco de dados da produção ($PRODUCAO)"
+  BKP_REMOTO="/tmp/sgi_spi_bkp_$(date +%Y%m%d_%H%M%S).dump"
+  BKP_LOCAL="/tmp/sgi_spi_bkp.dump"
+  aguarda_ssh "$PRODUCAO"
+  echo "    Gerando dump na produção (pode levar alguns minutos)..."
+  como_usuario ssh "administrador@$PRODUCAO" "pg_dump -Fc sgi_spi > '$BKP_REMOTO'"
+  echo "    Copiando dump para esta máquina..."
+  como_usuario rsync -P "administrador@$PRODUCAO:$BKP_REMOTO" "$BKP_LOCAL"
+  echo "    Restaurando banco de dados..."
+  sudo -u postgres pg_restore --clean --if-exists -d sgi_spi "$BKP_LOCAL"
+  echo "    Limpando temporários..."
+  rm -f "$BKP_LOCAL"
+  como_usuario ssh "administrador@$PRODUCAO" "rm -f '$BKP_REMOTO'" || true
+  echo "    Banco de dados da produção restaurado."
 fi
 
 # ---------------------------------------------------------------------------------------------
@@ -431,13 +504,15 @@ HOME_USUARIO="$(getent passwd "$USUARIO" | cut -d: -f6)"
 # uv / uvx — instala como o usuário do projeto (necessário para uvx rodar serena e outros MCP em Python)
 if ! como_usuario bash -c 'command -v uv >/dev/null 2>&1'; then
   echo "  Instalando uv (gerenciador de pacotes Python + uvx)"
-  como_usuario bash -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'
+  como_usuario bash -c 'curl -LsSf https://astral.sh/uv/install.sh | sh' || \
+    echo "  AVISO: instalação do uv falhou; instale manualmente depois: curl -LsSf https://astral.sh/uv/install.sh | sh"
 fi
 
 # npm prefix global (~/.npm-global) — evita sudo em "npm install -g"
 if [[ "$(como_usuario npm config get prefix 2>/dev/null)" != "$HOME_USUARIO/.npm-global" ]]; then
   como_usuario mkdir -p "$HOME_USUARIO/.npm-global"
-  como_usuario npm config set prefix "$HOME_USUARIO/.npm-global"
+  como_usuario npm config set prefix "$HOME_USUARIO/.npm-global" 2>/dev/null || \
+    echo "  AVISO: não foi possível configurar prefixo global do npm; configure manualmente: npm config set prefix ~/.npm-global"
 fi
 # Garante que ~/.npm-global/bin está no PATH do usuário
 if ! como_usuario bash -c 'grep -q "\.npm-global/bin" ~/.bashrc 2>/dev/null'; then
@@ -487,9 +562,14 @@ fi
 QMD_MODELS_DIR="$HOME_USUARIO/.cache/qmd/models"
 QMD_MODELOS_PRESENTES="$(ls -1 "$QMD_MODELS_DIR" 2>/dev/null | wc -l)"
 if [[ "$QMD_MODELOS_PRESENTES" -lt 3 ]]; then
-  echo "  Baixando modelos do qmd (~2,2 GB — isso pode levar vários minutos)"
-  como_usuario bash -c "PATH=\"$NPM_BIN:\$PATH\" \"$NPM_BIN/qmd\" pull" || \
-    echo "  AVISO: download dos modelos falhou; rode 'qmd pull' manualmente depois."
+  if (( COM_QMD_PULL )); then
+    echo "  Baixando modelos do qmd (~2,2 GB — isso pode levar vários minutos)"
+    como_usuario bash -c "PATH=\"$NPM_BIN:\$PATH\" \"$NPM_BIN/qmd\" pull" || \
+      echo "  AVISO: download dos modelos falhou; rode 'qmd pull' manualmente depois."
+  else
+    echo "  AVISO: modelos do qmd não baixados. Use --com-qmd-pull para baixar agora (~2,2 GB),"
+    echo "         ou rode 'qmd pull' manualmente depois de instalar."
+  fi
 else
   echo "  Modelos do qmd já presentes ($QMD_MODELS_DIR)"
 fi
@@ -499,7 +579,7 @@ CLAUDE_JSON="$HOME_USUARIO/.claude.json"
 if [[ ! -f "$CLAUDE_JSON" ]]; then
   como_usuario bash -c "echo '{}' > '$CLAUDE_JSON'"
 fi
-como_usuario bash -c "python3 - '$CLAUDE_JSON'" <<'PY'
+como_usuario bash -c "python3 - '$CLAUDE_JSON'" <<'PY' || echo "  AVISO: não foi possível configurar os MCP servers em $CLAUDE_JSON; configure manualmente."
 import json, sys
 path = sys.argv[1]
 with open(path) as f:

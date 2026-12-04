@@ -149,8 +149,15 @@ class NovaSolucao(BaseModel):
 
 
 class Motivo(BaseModel):
-    """Motivo de uma ação (pendente: opcional; não resolveu: obrigatório)."""
+    """Motivo de uma ação (pendente: obrigatório; não resolveu: obrigatório)."""
     motivo: str = Field("", max_length=2000)
+
+
+class MotivoPendencia(BaseModel):
+    """Dados para colocar chamado em pendente."""
+    motivo: str = Field(..., min_length=1, max_length=2000, description="Justificativa obrigatória.")
+    tipo: str = Field("retorno_manual", description="aguardar_resposta | retorno_agendado | retorno_manual")
+    retorno_em: datetime | None = Field(None, description="Obrigatório quando tipo=retorno_agendado (UTC).")
 
 
 class Alteracao(BaseModel):
@@ -376,6 +383,8 @@ class ChamadoDetalhe(ChamadoResumo):
     validacoes: list[ValidacaoLeitura] = Field(default_factory=list)
     reaberturas: int = 0
     pendente_desde: datetime | None = None
+    tipo_pendencia: str | None = None
+    retorno_agendado_em: datetime | None = None
     satisfacao: "SatisfacaoLeitura | None" = Field(None, description="Nota de satisfação (marco 6); nula enquanto o chamado não foi resolvido.")
     categoria_itil_id: uuid.UUID | None = Field(None, description="Classificação técnica (só para quem atende; nula = pendente ou não visível).")
     categoria_itil: str = Field("", description="Caminho da categoria ITIL (só para quem atende).")
@@ -635,6 +644,7 @@ class ItemPainel(BaseModel):
     pausado: bool
     marcadores: list[MarcadorChamadoLeitura] = Field(default_factory=list)
     aguarda_patrimonio_em: datetime | None = Field(None, description="Preenchido enquanto o patrimônio precisa validar a localização relatada pelo analista.")
+    prazo_final: datetime | None = Field(None, description="Prazo de solução (SLA TTR). Nulo quando o serviço não tem SLA configurado.")
 
 
 class IndicadoresPainel(BaseModel):

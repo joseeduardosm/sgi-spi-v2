@@ -526,7 +526,28 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
                     <button type="button" class="acao-secundaria acao-pequena" (click)="pondoPendente.set(true)">Pôr em pendente</button>
                   } @else {
                     <div class="menu-acao-dropdown">
-                      <div class="dropdown-acoes-lista" style="position:relative;top:auto;left:auto;min-width:280px;padding:12px;border:1px solid var(--spi-borda);border-radius:var(--spi-raio-g);background:var(--spi-superficie);display:grid;gap:8px">
+                      <div class="dropdown-acoes-lista" style="position:relative;top:auto;left:auto;min-width:320px;padding:16px;border:1px solid var(--spi-borda);border-radius:var(--spi-raio-g);background:var(--spi-superficie);display:grid;gap:12px">
+                        <fieldset style="border:none;padding:0;margin:0;display:grid;gap:8px">
+                          <legend style="font-weight:600;font-size:13px;margin-bottom:4px">Tipo de retorno</legend>
+                          <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                            <input type="radio" name="tipo-pendente" value="aguardar_resposta" [(ngModel)]="tipoPendente" />
+                            Aguardando resposta do usuário
+                          </label>
+                          <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                            <input type="radio" name="tipo-pendente" value="retorno_agendado" [(ngModel)]="tipoPendente" />
+                            Retorno agendado
+                          </label>
+                          @if (tipoPendente === 'retorno_agendado') {
+                            <div class="campo-linha" style="padding-left:24px">
+                              <label for="dc-retorno-agendado">Data e hora do retorno</label>
+                              <input id="dc-retorno-agendado" type="datetime-local" [(ngModel)]="retornoAgendado" name="retorno-agendado" style="width:100%" />
+                            </div>
+                          }
+                          <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                            <input type="radio" name="tipo-pendente" value="retorno_manual" [(ngModel)]="tipoPendente" />
+                            Retorno manual
+                          </label>
+                        </fieldset>
                         @if (motivos().length) {
                           <div class="campo-linha"><label for="dc-motivo">Motivo predefinido</label>
                             <select id="dc-motivo" name="motivo" [ngModel]="''" (ngModelChange)="motivoPendente = $event">
@@ -534,11 +555,13 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
                               @for (m of motivos(); track m.id) { <option [value]="m.nome">{{ m.nome }}</option> }
                             </select></div>
                         }
-                        <div class="campo-linha"><label for="dc-pendente">Aguardando o quê? <small>(avisado ao solicitante)</small></label>
-                          <input id="dc-pendente" maxlength="300" [(ngModel)]="motivoPendente" name="motivo-pendente" /></div>
+                        <div class="campo-linha"><label for="dc-pendente">Justificativa <span style="color:var(--spi-erro)">*</span></label>
+                          <input id="dc-pendente" maxlength="300" [(ngModel)]="motivoPendente" name="motivo-pendente" placeholder="Obrigatório" required /></div>
                         <footer class="acoes-formulario">
                           <button type="button" class="acao-secundaria acao-pequena" (click)="pondoPendente.set(false)">Cancelar</button>
-                          <button type="button" class="acao-primaria acao-pequena" [disabled]="enviando()" (click)="porPendente()">Pôr em pendente</button>
+                          <button type="button" class="acao-primaria acao-pequena"
+                            [disabled]="enviando() || !motivoPendente.trim() || (tipoPendente === 'retorno_agendado' && !retornoAgendado)"
+                            (click)="porPendente()">Pôr em pendente</button>
                         </footer>
                       </div>
                     </div>
@@ -1022,6 +1045,8 @@ export class DetalheChamadoComponent implements OnInit {
   protected readonly prioridades = Object.entries(ROTULOS_PRIORIDADE) as [Prioridade, string][];
   protected readonly tarefasFeitas = computed(() => this.chamado()?.tarefas.filter((t) => t.estado === 'feita').length ?? 0);
   protected motivoPendente = '';
+  protected tipoPendente: 'aguardar_resposta' | 'retorno_agendado' | 'retorno_manual' = 'aguardar_resposta';
+  protected retornoAgendado = '';
   // Marco 6: nota de satisfação, respostas prontas e motivos de pendência
   protected readonly notas = NOTAS_SATISFACAO;
   protected comentarioNota = '';
@@ -1122,8 +1147,13 @@ export class DetalheChamadoComponent implements OnInit {
   }
 
   protected porPendente(): void {
-    this.executar(this.api.pendente(this.numero, this.motivoPendente), 'Não foi possível pôr em pendente', () => {
+    const retornoIso = this.tipoPendente === 'retorno_agendado' && this.retornoAgendado
+      ? new Date(this.retornoAgendado).toISOString()
+      : null;
+    this.executar(this.api.pendente(this.numero, this.motivoPendente, this.tipoPendente, retornoIso), 'Não foi possível pôr em pendente', () => {
       this.motivoPendente = '';
+      this.tipoPendente = 'aguardar_resposta';
+      this.retornoAgendado = '';
       this.pondoPendente.set(false);
     });
   }

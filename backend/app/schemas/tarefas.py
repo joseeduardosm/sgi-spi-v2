@@ -51,8 +51,8 @@ class TarefaResumo(BaseModel):
     titulo: str
     status: StatusTarefa
     prioridade: PrioridadeTarefa
-    prazo: datetime
-    prazo_original: datetime
+    prazo: datetime | None = None
+    prazo_original: datetime | None = None
     prorrogacoes: int = Field(..., description="Quantas vezes o prazo foi alterado.")
     atrasada: bool
     dias_em_aberto: int | None = Field(None, description="Dias corridos desde a criação, enquanto a tarefa não está concluída (`null` se concluída).")
@@ -74,8 +74,6 @@ class TarefaResumo(BaseModel):
     subtarefas_total: int = Field(0, description="Quantas subtarefas a tarefa tem.")
     subtarefas_concluidas: int = 0
     subtarefas_em_validacao: int = Field(0, description="Quantas subtarefas da tarefa aguardam validação (selo no cartão; não muda a situação da tarefa-mãe).")
-    bloqueada: bool = Field(False, description="Há tarefa bloqueadora ainda não concluída (a tarefa não pode iniciar).")
-    bloqueada_por_numeros: list[int] = Field(default_factory=list, description="Números das tarefas que bloqueiam esta (inclui as já concluídas); o Gantt desenha as setas de dependência.")
     estagio_id: uuid.UUID | None = Field(None, description="Estágio (coluna) atual na equipe; vazio em tarefa pessoal.")
     marco_id: uuid.UUID | None = Field(None, description="Marco (milestone) da equipe a que a tarefa pertence.")
     origem_tipo: str | None = Field(None, description="Módulo de origem da tarefa (`contrato_competencia` = etapa de uma competência de contrato).")
@@ -153,22 +151,13 @@ class NovaSubtarefa(BaseModel):
     prazo: datetime | None = Field(None, description="Padrão: o prazo da tarefa mãe; não pode passar dele.")
     prioridade: PrioridadeTarefa | None = Field(None, description="Padrão: a da mãe.")
     responsaveis_ids: list[int] = Field(default_factory=list, max_length=50, description="Padrão: os responsáveis da mãe.")
-    bloqueada_por_numeros: list[int] = Field(default_factory=list, max_length=30, description="Números das tarefas que bloqueiam a nova subtarefa (da mesma equipe, inclusive outras subtarefas da mesma mãe; não a própria mãe).")
-    depende_da_anterior: bool = Field(False, description="`true`: a nova subtarefa fica bloqueada pela última subtarefa ainda não concluída da mãe (a de maior número). Sem subtarefa anterior aberta, não faz nada.")
-
     _t = field_validator("titulo")(lambda cls, v: _aparar(v))
-
-
-class Dependencias(BaseModel):
-    numeros: list[int] = Field(default_factory=list, max_length=30, description="Números das tarefas que bloqueiam esta (substitui a lista atual).")
 
 
 class TarefaDetalhe(TarefaResumo):
     recorrencia: RecorrenciaResumo | None = None
     tarefa_pai: TarefaLigada | None = None
     subtarefas: list[TarefaLigada] = Field(default_factory=list)
-    bloqueada_por: list[TarefaLigada] = Field(default_factory=list, description="Tarefas que bloqueiam esta (inclui as já concluídas).")
-    bloqueia: list[TarefaLigada] = Field(default_factory=list, description="Tarefas que esta bloqueia.")
     seguindo: bool = Field(False, description="O usuário segue a tarefa (recebe os avisos informativos).")
     seguidores: list[Pessoa] = Field(default_factory=list)
     pode_criar_subtarefa: bool = Field(False, description="O usuário pode criar subtarefas (edita a tarefa, que não é subtarefa nem está concluída).")

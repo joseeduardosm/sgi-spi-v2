@@ -1,5 +1,27 @@
-// Criado por José Eduardo Santana Martins
-// Este arquivo serve para empilhar os alertas no canto inferior direito da área de trabalho (acima da barra de tarefas).
+// ==============================================================================
+// ARQUIVO: GerenciadorAlertas.cs
+// AUTOR: José Eduardo Santana Martins
+//
+// FINALIDADE:
+// Controla a fila de alertas visíveis na tela: empilha os cartões no canto
+// inferior direito da área de trabalho, acima da barra de tarefas.
+//
+// RESUMO TÉCNICO:
+// - GerenciadorAlertas.Mostrar(): cria FormAlerta e posiciona na tela.
+// - Limite de 4 alertas simultâneos; o mais antigo não-persistente é fechado
+//   ao chegar um novo quando o limite já foi atingido.
+// - Reposicionar(): recalcula posição (y) de todos os alertas abertos após
+//   qualquer abertura ou fechamento.
+//
+// FINALIDADE DE NEGÓCIO:
+// Exibe as mensagens do SGI como notificações visuais sem interromper o
+// trabalho do usuário: o alerta aparece e some sozinho.
+//
+// CONTEXTO NO SISTEMA:
+// Usado exclusivamente por AplicativoBandeja.cs. Os alertas vêm da API
+// /api/mensagens e do módulo de inventário Patrimônio.
+//
+// ==============================================================================
 
 using System.Drawing;
 using System.Media;

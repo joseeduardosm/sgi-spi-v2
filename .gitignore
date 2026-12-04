@@ -22,3 +22,9 @@ docs/manuais/*/laboratorio/anexos/
 docs/manuais/*/laboratorio/__pycache__/
 docs/manuais/*/laboratorio/web/
 replica/
+setup_agent/data/
+setup_agent/.env
+
+# Claude Code (configurações locais e cache)
+.claude/settings.local.json
+.claude/skills/

@@ -80,9 +80,7 @@ export class DetalheContratoComponent {
     { id: 'execucao', rotulo: 'Execução' },
     { id: 'eventos', rotulo: 'Eventos' },
   ];
-  /** Abas que o usuário vê: "Eventos" só para quem administra contratos (Controle total ou SuperRoot). */
-  protected readonly abasVisiveis = computed(() =>
-    this.abas.filter((a) => a.id !== 'eventos' || !!this.contrato()?.permissoes.pode_administrar));
+  protected readonly abasVisiveis = computed(() => this.abas);
   // Estado: aba aberta, contrato, histórico de campos e prorrogações
   protected readonly aba = signal<Aba>('principal');
   protected readonly contrato = signal<DetalheContrato | null>(null);

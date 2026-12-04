@@ -194,6 +194,47 @@ def gerar_lembretes(sessao: Session, dia: date | None = None) -> dict[str, int]:
     resultado["contratacoes"] = conferencia.lembrar_revisoes_paradas(sessao, dia)
     resultado["resumos_enviados"] = despacho.enviar_resumos(sessao)
     resultado["inscricoes_navegador_limpas"] = navegador.limpar_inscricoes(sessao)
+    # RDMs em aprovação com etapas expiradas: revoga automaticamente
+    from app.models.tarefas import Tarefa
+    from app.services.tarefas import servico_rdm as _servico_rdm
+    from app.services.contratos.servico_tarefas_contratos import usuario_sistema as _usuario_sistema
+
+    sistema = _usuario_sistema(sessao)
+    if sistema:
+        tarefas_em_aprovacao = list(sessao.scalars(select(Tarefa).where(Tarefa.status == "em_aprovacao")))
+        rdms_revogadas = sum(
+            1 for t in tarefas_em_aprovacao
+            if _servico_rdm.verificar_e_revogar_rdm_expirada(sessao, sistema, t)
+        )
+        resultado["rdms_expiradas_revogadas"] = rdms_revogadas
+    # Chamados com retorno agendado que já chegaram: retoma automaticamente
+    from app.models.chamados import Chamado, STATUS_PENDENTE
+    from app.services.chamados import acoes as _acoes_chamados
+    from app.core.banco import agora_utc as _agora_utc
+
+    agora = _agora_utc()
+    chamados_agendados = list(sessao.scalars(
+        select(Chamado).where(
+            Chamado.tipo_pendencia == "retorno_agendado",
+            Chamado.retorno_agendado_em <= agora,
+            Chamado.status_base == STATUS_PENDENTE,
+        )
+    ))
+    for c in chamados_agendados:
+        from app.services.chamados.motor_sla import retomar_relogio
+        retomar_relogio(sessao, c, agora)
+        c.status_base = "em_atendimento"
+        c.tipo_pendencia = None
+        c.retorno_agendado_em = None
+        c.versao += 1
+        from app.models.chamados import AcompanhamentoChamado
+        c.acompanhamentos.append(AcompanhamentoChamado(autor_id=None, texto="Atendimento retomado pelo retorno agendado.", automatico=True, criado_em=agora))
+        if c.responsavel_id:
+            from app.services import notificacoes as _notif
+            _notif.notificar(sessao, [c.responsavel_id], f"Chamado #{c.numero} voltou para atendimento",
+                             f"O retorno agendado foi atingido. O chamado \"{c.titulo}\" voltou para Em atendimento.",
+                             chave=f"retorno_agendado:{c.id}:{c.versao}", categoria="aviso", link=f"/chamados/{c.numero}")
+    resultado["chamados_retorno_agendado"] = len(chamados_agendados)
     sessao.commit()
     return resultado
 

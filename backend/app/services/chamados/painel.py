@@ -108,7 +108,7 @@ def indicadores(sessao: Session, setores: set[int] | None) -> dict[str, int]:
 # Configuração de exibição (Parâmetros > Painel)
 # ---------------------------------------------------------------------------------------------
 
-COLUNAS = ("abertura", "titulo", "usuario", "local", "espera", "situacao", "responsavel")
+COLUNAS = ("abertura", "titulo", "usuario", "local", "espera", "situacao", "responsavel", "prazo")
 TAMANHOS = ("compacto", "normal", "grande")
 parametros.PADROES.update({
     # 0 = automático: quantas linhas couberem na tela
@@ -118,7 +118,7 @@ parametros.PADROES.update({
     "painel_voz": "sim",
     # Cor do prazo na linha inteira (sim) ou só no selo da coluna Situação (não)
     "painel_cor_linha": "sim",
-    "painel_colunas": "abertura,titulo,usuario,local,espera,situacao",
+    "painel_colunas": "abertura,titulo,usuario,responsavel,espera,prazo",
 })
 
 

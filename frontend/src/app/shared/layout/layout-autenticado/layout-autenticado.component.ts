@@ -1,7 +1,7 @@
 // Criado por José Eduardo Santana Martins
 // Este arquivo serve para montar a moldura das telas autenticadas (barra lateral, barra superior e conteúdo).
 
-import { Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
@@ -61,11 +61,15 @@ export class LayoutAutenticadoComponent {
   private readonly elemento = inject(ElementRef<HTMLElement>);
   // Sino das notificações (contador de pendentes) e janela de avisos
   protected readonly caixa = inject(CaixaNotificacoesService);
-  // Ambiente de homologação (vem do `GET /api/saude`): mostra a faixa no topo; se a consulta falhar, não mostra
-  protected readonly homologacao = toSignal(
-    inject(HttpClient).get<{ homologacao?: boolean }>(`${ambiente.urlApi}/saude`).pipe(map((r) => !!r.homologacao), catchError(() => of(false))),
-    { initialValue: false },
+  // Ambiente (vem do `GET /api/saude`): 'producao' não mostra faixa; holog/dev mostram com label distinto
+  protected readonly ambienteAtual = toSignal(
+    inject(HttpClient).get<{ homologacao?: boolean; ambiente?: string }>(`${ambiente.urlApi}/saude`).pipe(
+      map((r) => r.ambiente ?? (r.homologacao ? 'homologacao' : 'producao')),
+      catchError(() => of('producao')),
+    ),
+    { initialValue: 'producao' },
   );
+  protected readonly homologacao = computed(() => this.ambienteAtual() !== 'producao');
 
   constructor() {
     this.caixa.iniciar(inject(DestroyRef));

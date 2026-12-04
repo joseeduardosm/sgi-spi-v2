@@ -35,11 +35,11 @@ interface LinhaGantt {
 }
 
 /** Início do dia (local) de uma data ISO. */
-const dia = (iso: string | Date): number => { const d = new Date(iso); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+const dia = (iso: string | Date | null | undefined): number => { const d = new Date(iso ?? Date.now()); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
 
 /**
  * Gantt do escopo atual (equipe, minhas ou pessoa). A barra vai do início (quando foi iniciada, ou a criação) até o prazo (ou a conclusão); o
- * preenchimento é o progresso do checklist (100% se concluída); atrasadas ficam em vermelho. Setas ligam a tarefa que bloqueia à bloqueada; os
+ * preenchimento é o progresso do checklist (100% se concluída); atrasadas ficam em vermelho; os
  * marcos aparecem como losangos; a linha vermelha é hoje. O que está na tela respeita os filtros do espaço. Cada barra é um link para a tarefa.
  */
 @Component({
@@ -107,7 +107,7 @@ const dia = (iso: string | Date): number => { const d = new Date(iso); return ne
                 </div>
                 <div class="gantt-trilho" [style.width.px]="largura()" [style.background-size.px]="semanaPx()" [style.background-position-x.px]="deslocamentoSemana()">
                   <a class="barra" [routerLink]="['/tarefas', t.numero]" [attr.data-status]="t.status" [class.atrasada]="t.atrasada" [style.left.px]="l.x" [style.width.px]="l.largura"
-                     [attr.aria-label]="'Tarefa ' + t.numero + ': ' + t.titulo + ', ' + rotulosStatus[t.status] + ', prazo ' + dataCurta(t.prazo)" [title]="dica(t)">
+                     [attr.aria-label]="'Tarefa ' + t.numero + ': ' + t.titulo + ', ' + rotulosStatus[t.status] + (t.prazo ? ', prazo ' + dataCurta(t.prazo) : '')" [title]="dica(t)">
                     <span class="preenchimento" [style.width.%]="(l.progresso ?? 0) * 100"></span>
                     @if ((l.largura ?? 0) > 110) { <span class="nome-na-barra">{{ t.titulo }}</span> }
                   </a>
@@ -160,23 +160,13 @@ export class GanttTarefasComponent {
   private readonly inicios = computed(() => {
     const porNumero = new Map(this.tarefas().map((t) => [t.numero, t]));
     const memo = new Map<number, number>();
-    const emCalculo = new Set<number>();
     const fimDe = (t: TarefaResumo) => dia(t.concluida_em ?? t.prazo);
     const inicioDe = (t: TarefaResumo): number => {
       const pronto = memo.get(t.numero);
       if (pronto !== undefined) return pronto;
       const real = dia(t.iniciada_em ?? t.criado_em);
       let inicio = real;
-      if (!t.iniciada_em && !emCalculo.has(t.numero)) {
-        emCalculo.add(t.numero);
-        for (const n of t.bloqueada_por_numeros ?? []) {
-          const b = porNumero.get(n);
-          if (b) inicio = Math.max(inicio, fimDe(b));
-        }
-        emCalculo.delete(t.numero);
-        // Nunca depois do prazo da própria tarefa
-        if (inicio > dia(t.prazo)) inicio = Math.max(real, dia(t.prazo) - DIA_MS);
-      }
+      if (inicio > dia(t.prazo)) inicio = Math.max(real, dia(t.prazo) - DIA_MS);
       memo.set(t.numero, inicio);
       return inicio;
     };
@@ -286,26 +276,7 @@ export class GanttTarefasComponent {
   protected readonly alturaTotal = computed(() => this.linhas().reduce((total, l) => total + (l.tipo === 'grupo' ? ALTURA_GRUPO : ALTURA_LINHA), 0) + this.alturaMarcos() + CABECALHO);
 
   /** Setas da tarefa que bloqueia para a bloqueada (só entre as que estão na tela). */
-  protected readonly setas = computed(() => {
-    const porNumero = new Map(this.linhas().filter((l) => l.tarefa).map((l) => [l.tarefa!.numero, l]));
-    const topo = CABECALHO + this.alturaMarcos();
-    const saida: { chave: string; d: string }[] = [];
-    for (const destino of porNumero.values()) {
-      for (const n of destino.tarefa!.bloqueada_por_numeros ?? []) {
-        const origem = porNumero.get(n);
-        if (!origem) continue;
-        const x1 = (origem.x ?? 0) + (origem.largura ?? 0);
-        const y1 = topo + origem.y + ALTURA_LINHA / 2;
-        const x2 = destino.x ?? 0;
-        const y2 = topo + destino.y + ALTURA_LINHA / 2;
-        // Curva suave (Bézier): sai na horizontal da bloqueadora e entra na horizontal na bloqueada
-        const k = Math.max(20, Math.min(90, Math.abs(x2 - x1) / 2));
-        const d = `M${x1},${y1} C${x1 + k},${y1} ${x2 - k - 2},${y2} ${x2 - 2},${y2}`;
-        saida.push({ chave: `${n}-${destino.tarefa!.numero}`, d });
-      }
-    }
-    return saida;
-  });
+  protected readonly setas = signal<{ chave: string; d: string }[]>([]);
 
   constructor() {
     // Ao aparecer pela primeira vez, rola até hoje (um pouco antes, para ver o que vem logo antes)
@@ -352,14 +323,14 @@ export class GanttTarefasComponent {
     this.fechados.update((s) => { const n = new Set(s); n.has(chave) ? n.delete(chave) : n.add(chave); return n; });
   }
 
-  protected dataCurta(iso: string): string {
-    return new Date(iso).toLocaleDateString('pt-BR');
+  protected dataCurta(iso: string | null | undefined): string {
+    return iso ? new Date(iso).toLocaleDateString('pt-BR') : '—';
   }
 
   protected dica(t: TarefaResumo): string {
     const quem = t.responsaveis.map((p) => p.nome).join(', ') || 'sem responsável';
     const checklist = t.checklist_total ? ` · checklist ${t.checklist_feitos}/${t.checklist_total}` : '';
-    return `#${t.numero} ${t.titulo}\n${ROTULOS_STATUS[t.status]}${t.atrasada ? ' (atrasada)' : ''} · ${quem}\nInício ${t.iniciada_em ? this.dataCurta(t.iniciada_em) : t.bloqueada_por_numeros?.length ? 'previsto ' + this.dataCurta(new Date(this.inicioDaBarra(t)).toISOString()) : this.dataCurta(t.criado_em)} · prazo ${this.dataCurta(t.prazo)}${t.concluida_em ? ' · concluída ' + this.dataCurta(t.concluida_em) : ''}${checklist}${t.bloqueada ? '\nBloqueada por outra tarefa' : ''}`;
+    return `#${t.numero} ${t.titulo}\n${ROTULOS_STATUS[t.status]}${t.atrasada ? ' (atrasada)' : ''} · ${quem}\nInício ${t.iniciada_em ? this.dataCurta(t.iniciada_em) : this.dataCurta(t.criado_em)}${t.prazo ? ' · prazo ' + this.dataCurta(t.prazo) : ''}${t.concluida_em ? ' · concluída ' + this.dataCurta(t.concluida_em) : ''}${checklist}`;
   }
 }
 

@@ -47,3 +47,4 @@ class RespostaSaude(BaseModel):
     situacao: str = Field(..., description="`ok` quando a API está respondendo.")
     versao: str = Field(..., description="Versão da API.")
     homologacao: bool = Field(False, description="Ambiente de homologação: e-mails e pop-ups são simulados e a tela mostra a faixa \"HOMOLOGAÇÃO\".")
+    ambiente: str = Field("producao", description="Nome do ambiente: 'producao', 'homologacao' ou 'desenvolvimento'.")

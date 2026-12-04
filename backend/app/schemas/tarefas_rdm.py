@@ -147,18 +147,21 @@ class Janela(BaseModel):
 
 
 class AtividadeExecucao(BaseModel):
-    """Um passo do plano de execução, com quem executa e em que etapa."""
-    atividade: str = Field("", max_length=1000)
-    executor: str = Curto()
-    etapa: Literal["HOMOLOGAÇÃO", "EXECUÇÃO", "VALIDAÇÃO"] = "EXECUÇÃO"
+    """Uma tarefa do plano de execução: assunto, executor, etapa e datas."""
+    atividade: str = Field("", max_length=300)
+    executor: str = Field("", max_length=300)
+    etapa: str = Field("", max_length=100)
+    data_inicio: date | None = None
+    data_fim: date | None = None
 
 
 class LinhaComunicacao(BaseModel):
-    """Uma linha do plano de comunicação: quem avisar, quando, como e por quem."""
+    """Uma linha do plano de comunicação: quem avisar, quando, como, por quem e em que data."""
     quem: str = Curto()
     momento: str = Curto()
     meio: str = Curto()
     responsavel: str = Curto()
+    data: date | None = None
 
 
 class AtividadeRollback(BaseModel):
@@ -173,6 +176,7 @@ class LinhaConhecimento(BaseModel):
     tipo_documento: Literal["INVENTÁRIO", "PROCEDIMENTO", "BASE DE CONHECIMENTO", "PLANO DE ESCALONAMENTO", "REGISTRO DE ERRO CONHECIDO"]
     acao: Literal["", "CRIAÇÃO", "ALTERAÇÃO", "EXCLUSÃO", "NÃO SE APLICA"] = ""
     responsavel: str = Curto()
+    data: date | None = None
 
 
 class Complementares(BaseModel):

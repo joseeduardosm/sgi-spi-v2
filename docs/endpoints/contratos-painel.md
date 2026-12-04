@@ -32,6 +32,35 @@ Resposta `Painel`:
 - Gráfico de execução: o **pago** aparece em verde até o previsto do mês e o que passa do previsto vira uma **sobrebarra vermelha** ("Pago acima do previsto") em cima do pago.
 - `numeros`: `contratos_ativos`, `contratos_a_vencer`, `contratos_encerrados`, `valor_global_ativos`, `base_mensal_ativos`.
 - `empresas[]` e `contratos[]`: opções dos filtros (`id`, `rotulo`).
+- `atualizado_em`: instante do cálculo (a tela mostra "Atualizado às HH:MM").
+- **Blocos de fluxo** (mesmos filtros e escopo; implementação em `painel_fluxo.py`). Competências de **carga histórica** e **anteriores ao corte de alertas** ficam de fora.
+  - **Etapas e prazos de referência:** cada etapa é medida em dias corridos (fuso de São Paulo) do fim da etapa anterior até a sua conclusão:
+    - medição: do fim do período (ou da criação, nas diferenças) até a conclusão; referência `dias_atraso`;
+    - avaliação: da medição; nota fiscal: da avaliação (ou da medição, sem avaliação);
+    - retenção e checklist (em paralelo): da nota fiscal; CADIN: da última entre retenção e checklist;
+    - consolidado: do CADIN; Ordem Bancária: do consolidado (ou da etapa anterior que houver, no caminho curto). Na OB, a referência é o **vencimento do pagamento** (NF + prazo) quando há; senão, `prazo_etapa_ob_dias`.
+    - Prazos nos [Parâmetros de Contratos](contratos-parametros.md) (`prazo_etapa_*_dias`).
+  - `indicadores` (`IndicadoresPainel`): `contratos_ativos`, `valor_global_ativos`, `percentual_pago` (pago ÷ previsto do exercício), `percentual_previsto_ate_hoje` (parte do previsto que vence até o mês atual), `competencias_em_andamento` e `valor_em_andamento` (período encerrado e não concluídas; antes da medição, o valor é o **previsto do mês**), `competencias_atrasadas` (etapa atual além da referência), `atrasadas_criticas` (excesso maior que a própria referência), `contratos_a_vencer`, `obs_para_conferir` (ver [integracao-sigeo.md](integracao-sigeo.md)).
+  - `etapas[]` (`EtapaPainel`): `etapa`, `rotulo`, `no_prazo`, `atrasadas`, `valor`. Cada competência conta **uma vez**, na etapa aberta mais atrasada.
+  - `gargalos[]` (`GargaloEtapa`): `etapa`, `rotulo`, `dias_medios` (média das competências que **concluíram** a etapa no exercício; nula sem dados), `referencia`, `quantidade`.
+  - `atencao[]` (`CompetenciaAtencao`, até 30): competências atrasadas, mais dias além do prazo primeiro. Campos: `contrato_id`, `contrato_numero`, `contrato_apelido`, `empresa`, `competencia`, `etapa`, `etapa_rotulo`, `valor`, `dias_na_etapa`, `referencia`, `excesso`, `gravidade` (`alta` se `excesso > referencia`), `pendencia` (texto para o usuário) e `rota`.
+
+## `GET /api/contratos/painel/lista`
+
+A tabela por trás de cada elemento do painel. Exige ACL `contratos` ≥ `LEITURA`; mesmo escopo e mesmos filtros do painel (`exercicio`, `empresa_id`, `contrato_id`).
+
+| Parâmetro | Obrigatório | Descrição |
+|---|---|---|
+| `recorte` | sim | `andamento` (competências em andamento), `atrasadas`, `etapa` (em andamento na `etapa`), `gargalo` (concluíram a `etapa` no exercício, com os dias que levaram), `execucao` (previsto, medido e pago por contrato), `a_vencer` (contratos vencendo em 90 dias) |
+| `etapa` | em `etapa` e `gargalo` | `medicao`, `avaliacao`, `nota_fiscal`, `retencao`, `checklist`, `cadin`, `consolidado`, `ordem_bancaria` |
+
+Resposta `200` (`ListaPainel`): `recorte`, `titulo`, `descricao`, `tipo` (`competencias` ou `contratos`) e a lista correspondente:
+- `competencias[]` (`CompetenciaAtencao`, mesmo formato de `atencao`; `gravidade` também pode ser `no_prazo`; em `gargalo`, `dias_na_etapa` é o tempo que a etapa levou e `pendencia` diz "Concluída em dd/mm/aaaa");
+- `contratos[]` (`ContratoPainelLinha`): `contrato_id`, `numero`, `apelido`, `empresa`, `situacao`, `data_fim`, `dias_restantes`, `valor_global`, `previsto`, `medido`, `pago`, `percentual_pago`, `rota`.
+
+Erros: `400` (`invalido`) sem `etapa` nos recortes que a exigem; `422` com `recorte` ou `etapa` fora da lista.
+
+Exemplo: `GET /api/contratos/painel/lista?recorte=etapa&etapa=ordem_bancaria&exercicio=2026`.
 
 ## `GET` e `POST /api/contratos/verificar-documento`
 
@@ -128,6 +157,12 @@ Checklists e formulários reutilizáveis, que a tela copia para o contrato como 
 `conteudo` do checklist: `{ "itens": [...] }`. Do formulário: a mesma `definicao` do formulário do contrato.
 
 ## Consumo no Angular
+
+- **Painel ao vivo** (`/contratos/painel`), **sem rolagem**: o painel ocupa exatamente a altura que sobra na janela (mínimo 560 px). Recarrega sozinho a cada **1 minuto** (pausa com a aba escondida e atualiza ao voltar), mostra relógio e "Atualizado às" (vira "Sem conexão" se uma atualização falhar, mantendo os dados) e tem os botões **Pausar** (carrossel) e **Tela cheia** (Fullscreen API no contêiner do painel: some a barra lateral, os filtros viram texto, a fonte cresce para TV; Esc sai).
+  - Fixos no alto: filtros, atalhos "Minhas pendências" e "Alertas de risco" (com a contagem) e os 6 indicadores.
+  - Carrossel (`app-carrossel`, o mesmo do Painel Executivo; 20 s por slide, para com o mouse em cima): 1) "Onde estão as competências" como **fluxo em colunas** (uma coluna por etapa, na ordem do processo: quantidade em destaque, barrinha com a **proporção atrasada dentro da etapa**, situação e valor) e, embaixo, "Gargalos" em **% do prazo usado** (dias médios ÷ prazo de referência; uma única linha em 100%, eixo de 25 em 25%, texto "20,8d de 30d"; âmbar acima de 100%), ocupando a altura do slide; 2) execução acumulada (linha previsto × pago) e alertas; 3) "Competências que exigem atenção", em páginas de 6 linhas (um slide por página); 4) orçamento executivo.
+  - **Tudo é clicável e leva a uma tabela** (`/contratos/painel/lista`, todas as colunas ordenáveis, a linha inteira abre o detalhe): execução e gráfico → `execucao`; em andamento → `andamento`; atrasadas e "Ver todas" → `atrasadas`; vencendo em 90 dias → `a_vencer`; cada barra de etapa → `etapa`; cada barra de gargalo → `gargalo`. Contratos ativos e OB para conferir abrem a carteira (com o filtro). Alertas e linhas da atenção abrem a competência ou o contrato.
+- Gráficos (`app-grafico`, em todos os painéis): linhas de guia sutis também no eixo das categorias.
 
 - `/contratos/painel`: tela do painel e **tela inicial do módulo**. O item Módulos → Contratos da barra lateral abre aqui e continua destacado em todas as telas sob `/contratos`. **Minhas pendências** e **Alertas de risco** aparecem como resumos clicáveis (título e total de `minhas_pendencias` / `alertas`). O clique abre `/contratos/minhas-pendencias` e `/contratos/alertas-de-risco`, com uma ocorrência por cartão.
 - `/contratos/vigencias`: aba **Vigências**, ao lado de "Painel" no cabeçalho do módulo.

@@ -9,20 +9,20 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session
 
 from app.api.dependencias import obter_usuario_atual
 from app.api.respostas import CONFLITO, INVALIDO, RESPOSTAS_AUTENTICADAS, resposta_nao_encontrado
 from app.core.banco import agora_utc, hoje_sao_paulo, obter_sessao
 from app.core.erros import ErroApi
 from app.models.anexo import Anexo
-from app.models.tarefas import AnexoEventoTarefa, AtividadeTarefa, AtualizacaoStatusEquipe, MarcoTarefa, DependenciaTarefa, EquipeTarefas, EstagioTarefa, EventoTarefa, MarcadorTarefa, RecorrenciaTarefa, Tarefa
+from app.models.tarefas import AnexoEventoTarefa, AtividadeTarefa, AtualizacaoStatusEquipe, MarcoTarefa, EquipeTarefas, EstagioTarefa, EventoTarefa, MarcadorTarefa, RecorrenciaTarefa, Tarefa
 from app.models.usuario import Usuario
 from app.schemas.tarefas import (
     AtividadeEquipe,
     AnexoLeitura, Contexto, EdicaoTarefa, EquipeLeitura, EquipeResumo, Etapa, EventoLeitura, GravacaoEquipe, GravacaoMarcador,
     Indicadores, ItemChecklist, LinhaDoTempo, ListaTarefas, MarcadorLeitura, Movimento, MudancaPrazo, NovaTarefa, OperacaoChecklist,
-    AgendaPessoa, AtividadeLeitura, AtualizacaoStatusLeitura, ConclusaoAtividade, GravacaoMarco, GravacaoStatusEquipe, MarcoDaTarefa, MarcoLeitura, ContagemEquipe, DesempenhoEquipe, Dependencias, GravacaoAtividade, EstagioLeitura, GravacaoEstagios, MudancaEstagio, GravacaoRecorrencia, NovaSubtarefa, TarefaLigada, ItemAgenda, Pessoa, PessoaCarga, PreviaRecorrencia, RecorrenciaLeitura, RecorrenciaResumo,
+    AgendaPessoa, AtividadeLeitura, AtualizacaoStatusLeitura, ConclusaoAtividade, GravacaoMarco, GravacaoStatusEquipe, MarcoDaTarefa, MarcoLeitura, ContagemEquipe, DesempenhoEquipe, GravacaoAtividade, EstagioLeitura, GravacaoEstagios, MudancaEstagio, GravacaoRecorrencia, NovaSubtarefa, TarefaLigada, ItemAgenda, Pessoa, PessoaCarga, PreviaRecorrencia, RecorrenciaLeitura, RecorrenciaResumo,
     RegraRecorrenciaEntrada, RemocaoEvento, Reordenacao, RespostaPreviaRecorrencia, ResumoSincronizacaoContratos, TarefaDetalhe, TarefaResumo, Transferencia,
 )
 from app.services import servico_anexos
@@ -73,7 +73,7 @@ def _contagens(sessao: Session, ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[st
     Eventos removidos pelo SuperRoot não contam nos comentários nem nos anexos.
     """
     resultado: dict[uuid.UUID, dict[str, int]] = {
-        i: {"prorrogacoes": 0, "comentarios": 0, "anexos": 0, "subtarefas_total": 0, "subtarefas_concluidas": 0, "subtarefas_em_validacao": 0, "bloqueada": 0, "bloqueada_por_numeros": []} for i in ids}
+        i: {"prorrogacoes": 0, "comentarios": 0, "anexos": 0, "subtarefas_total": 0, "subtarefas_concluidas": 0, "subtarefas_em_validacao": 0} for i in ids}
     if not ids:
         return resultado
     for tarefa_id, total in _prorrogacoes(sessao, ids).items():
@@ -98,14 +98,6 @@ def _contagens(sessao: Session, ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[st
             resultado[mae_id]["subtarefas_concluidas"] += total
         elif status_sub == "em_validacao":
             resultado[mae_id]["subtarefas_em_validacao"] += total
-    bloqueadora = aliased(Tarefa)
-    for tarefa_id in sessao.scalars(select(DependenciaTarefa.tarefa_id).join(bloqueadora, bloqueadora.id == DependenciaTarefa.bloqueada_por_id)
-                                    .where(DependenciaTarefa.tarefa_id.in_(ids), bloqueadora.status != "concluida").distinct()):
-        resultado[tarefa_id]["bloqueada"] = 1
-    # Números de todas as tarefas que bloqueiam cada uma (inclui as já concluídas: o Gantt desenha as setas de dependência)
-    for tarefa_id, numero in sessao.execute(select(DependenciaTarefa.tarefa_id, bloqueadora.numero).join(bloqueadora, bloqueadora.id == DependenciaTarefa.bloqueada_por_id)
-                                            .where(DependenciaTarefa.tarefa_id.in_(ids)).order_by(bloqueadora.numero)):
-        resultado[tarefa_id]["bloqueada_por_numeros"].append(numero)
     # RDM de cada tarefa (selo no cartão e no detalhe)
     for tarefa_id, (rotulo, situacao) in servico_rdm.resumos(sessao, ids).items():
         resultado[tarefa_id]["rdm"] = RdmResumo(rotulo=rotulo, situacao=situacao)
@@ -157,7 +149,7 @@ def _resumo(sessao: Session, t: Tarefa, contagens: dict, agora: datetime, pais: 
         "concluida_em": _utc(t.concluida_em), "atualizado_em": _utc(t.atualizado_em),
         "tarefa_pai_numero": (pais or {}).get(t.tarefa_pai_id), "subtarefas_total": numeros.get("subtarefas_total", 0),
         "subtarefas_concluidas": numeros.get("subtarefas_concluidas", 0),
-        "subtarefas_em_validacao": numeros.get("subtarefas_em_validacao", 0), "bloqueada": bool(numeros.get("bloqueada", 0)), "bloqueada_por_numeros": numeros.get("bloqueada_por_numeros", []),
+        "subtarefas_em_validacao": numeros.get("subtarefas_em_validacao", 0),
         "estagio_id": t.estagio_id or (padroes or {}).get((t.equipe_id, t.status)), "marco_id": t.marco_id,
         "origem_tipo": t.origem_tipo, "controlada_externamente": bool(t.controlada_externamente), "sla": servico_sla.da_tarefa(sessao, t),
         "rdm": numeros.get("rdm"),
@@ -194,16 +186,11 @@ def _seguidores(sessao: Session, usuario: Usuario, t: Tarefa) -> dict:
 
 
 def _ligadas(sessao: Session, usuario: Usuario, t: Tarefa) -> dict:
-    """Mãe, subtarefas e dependências da tarefa para o detalhe."""
+    """Mãe e subtarefas da tarefa para o detalhe."""
     mae = sessao.get(Tarefa, t.tarefa_pai_id) if t.tarefa_pai_id else None
     subtarefas = list(sessao.scalars(select(Tarefa).where(Tarefa.tarefa_pai_id == t.id).order_by(Tarefa.numero)))
-    bloqueadoras = list(sessao.scalars(select(Tarefa).join(DependenciaTarefa, DependenciaTarefa.bloqueada_por_id == Tarefa.id)
-                                       .where(DependenciaTarefa.tarefa_id == t.id).order_by(Tarefa.numero)))
-    bloqueadas = list(sessao.scalars(select(Tarefa).join(DependenciaTarefa, DependenciaTarefa.tarefa_id == Tarefa.id)
-                                     .where(DependenciaTarefa.bloqueada_por_id == t.id).order_by(Tarefa.numero)))
     return {
         "tarefa_pai": _ligada(sessao, mae) if mae else None, "subtarefas": [_ligada(sessao, x) for x in subtarefas],
-        "bloqueada_por": [_ligada(sessao, x) for x in bloqueadoras], "bloqueia": [_ligada(sessao, x) for x in bloqueadas],
         "pode_criar_subtarefa": (t.tarefa_pai_id is None and t.status != "concluida" and not t.controlada_externamente
                                  and servico.pode_editar(sessao, usuario, t)),
     }
@@ -977,7 +964,14 @@ def pdf_rdm(numero: int, sessao: Session = Depends(obter_sessao), usuario: Usuar
               description="Com as etapas do pipeline e as ações permitidas ao usuário. Sem permissão: 404.", responses={**NAO_ENCONTRADA})
 def detalhar(numero: int, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(obter_usuario_atual)) -> TarefaDetalhe:
     with _traduzir():
-        return _detalhe(sessao, usuario, servico.obter(sessao, usuario, numero))
+        tarefa = servico.obter(sessao, usuario, numero)
+        if tarefa.status == "em_aprovacao":
+            from app.services.tarefas import servico_rdm as _srdm
+            from app.services.contratos.servico_tarefas_contratos import usuario_sistema as _usuario_sistema
+            sistema = _usuario_sistema(sessao)
+            if sistema:
+                _srdm.verificar_e_revogar_rdm_expirada(sessao, sistema, tarefa)
+        return _detalhe(sessao, usuario, tarefa)
 
 
 @roteador.put("/{numero}", response_model=TarefaDetalhe, summary="Editar tarefa",
@@ -992,24 +986,14 @@ def editar(numero: int, dados: EdicaoTarefa, sessao: Session = Depends(obter_ses
 
 @roteador.post("/{numero}/subtarefas", response_model=TarefaDetalhe, status_code=status.HTTP_201_CREATED, summary="Criar subtarefa",
                description="Cria uma subtarefa da tarefa (um só nível). Herda equipe e marcadores; sem prazo, usa o da mãe (que não pode ser ultrapassado); sem responsáveis, "
-                           "usa os da mãe. Com `bloqueada_por_numeros` (1 ou N tarefas da mesma equipe, inclusive outras subtarefas da mãe) e/ou `depende_da_anterior`, ela já nasce bloqueada pela última subtarefa aberta da mãe (execução em sequência). A subtarefa tem andamento próprio (a mãe se move sem depender dela; ao mover a mãe, cada subtarefa só ganha um registro na linha do tempo). Devolve a subtarefa criada.",
+                           "usa os da mãe. A subtarefa tem andamento próprio (a mãe se move sem depender dela; ao mover a mãe, cada subtarefa só ganha um registro na linha do tempo). Devolve a subtarefa criada.",
                responses={**SEM_PERMISSAO, **INVALIDO, **NAO_ENCONTRADA})
 def criar_subtarefa(numero: int, dados: NovaSubtarefa, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(obter_usuario_atual)) -> TarefaDetalhe:
     with _traduzir():
         mae = servico.obter(sessao, usuario, numero)
         sub = servico_subtarefas.criar_subtarefa(sessao, usuario, mae, servico_subtarefas.DadosSubtarefa(
-            titulo=dados.titulo, descricao=dados.descricao, prazo=dados.prazo, prioridade=dados.prioridade, responsaveis_ids=tuple(dados.responsaveis_ids),
-            depende_da_anterior=dados.depende_da_anterior, bloqueada_por=tuple(dados.bloqueada_por_numeros)))
+            titulo=dados.titulo, descricao=dados.descricao, prazo=dados.prazo, prioridade=dados.prioridade, responsaveis_ids=tuple(dados.responsaveis_ids)))
     return _detalhe(sessao, usuario, sub)
-
-
-@roteador.put("/{numero}/dependencias", response_model=TarefaDetalhe, summary="Definir tarefas bloqueadoras",
-              description="Substitui a lista de tarefas que bloqueiam esta (`numeros`): ela não inicia enquanto alguma não for concluída. As tarefas precisam ser da mesma equipe "
-                          "e visíveis ao usuário; `400` para a própria tarefa, mãe/subtarefa, outra equipe ou ciclo.", responses={**SEM_PERMISSAO, **INVALIDO, **NAO_ENCONTRADA})
-def definir_dependencias(numero: int, dados: Dependencias, sessao: Session = Depends(obter_sessao), usuario: Usuario = Depends(obter_usuario_atual)) -> TarefaDetalhe:
-    with _traduzir():
-        t = servico_subtarefas.definir_dependencias(sessao, usuario, servico.obter(sessao, usuario, numero), dados.numeros)
-    return _detalhe(sessao, usuario, t)
 
 
 @roteador.get("/{numero}/atividades", response_model=list[AtividadeLeitura], summary="Atividades da tarefa",

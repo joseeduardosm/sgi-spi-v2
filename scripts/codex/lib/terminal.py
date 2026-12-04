@@ -151,17 +151,25 @@ def perguntar(
     """
     Coleta uma resposta do usuário no terminal.
     Se senha=True, oculta a digitação.
+    Quando stdin não é TTY (modo não-interativo), retorna o padrão sem prompt.
     """
+    import sys
+
+    # Modo não-interativo: retorna padrão sem prompt
+    if not sys.stdin.isatty():
+        if padrao is not None:
+            return padrao
+        if not obrigatorio:
+            return ""
+        raise RuntimeError(
+            f"Campo obrigatório '{pergunta}' sem valor padrão em modo não-interativo. "
+            "Pré-seede o estado em /var/lib/sgi-codex/estado.json."
+        )
+
     while True:
         if senha:
             import getpass
-            import sys
-            # Se stdin não for TTY (ex: pipe em teste automatizado), usa input() em vez de
-            # getpass.getpass() — que tentaria abrir /dev/tty e bloquearia
-            if not sys.stdin.isatty():
-                valor = input(f"  {pergunta}: ")
-            else:
-                valor = getpass.getpass(f"  {pergunta}: ")
+            valor = getpass.getpass(f"  {pergunta}: ")
         else:
             dica = f" [dim](padrão: {padrao})[/dim]" if padrao else ""
             valor = Prompt.ask(f"  {pergunta}{dica}", console=console, default=padrao or "")
@@ -174,7 +182,10 @@ def perguntar(
 
 
 def confirmar(pergunta: str, padrao: bool = False) -> bool:
-    """Pede confirmação sim/não."""
+    """Pede confirmação sim/não. Em modo não-interativo, usa o padrão."""
+    import sys
+    if not sys.stdin.isatty():
+        return padrao
     return Confirm.ask(f"  {pergunta}", default=padrao, console=console)
 
 
@@ -182,7 +193,12 @@ def escolher_modo() -> str:
     """
     Pede ao usuário para escolher entre produção e homologação.
     Retorna 'producao' ou 'homologacao'.
+    Em modo não-interativo, retorna 'producao' por padrão.
     """
+    import sys
+    if not sys.stdin.isatty():
+        return "producao"
+
     console.print()
     console.print("  Qual é o tipo de ambiente?")
     console.print("  [bold]1[/bold] — Produção  [dim](clona o código do GitHub)[/dim]")

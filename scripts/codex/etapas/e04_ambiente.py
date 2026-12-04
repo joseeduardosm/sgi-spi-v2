@@ -153,9 +153,12 @@ class E04Ambiente(EtapaBase):
 
         ui.nova_linha()
         ui.info("Configurações do usuário administrador do SGI:")
-        login_admin = ui.perguntar("Login do admin", padrao="root")
-        nome_admin = ui.perguntar("Nome completo do admin", padrao="Administrador do Sistema")
-        senha_admin = ui.perguntar("Senha do admin", senha=True)
+        login_admin_salvo = self.estado.obter_config("login_admin")
+        nome_admin_salvo = self.estado.obter_config("nome_admin")
+        senha_admin_salva = self.estado.obter_config("senha_admin")
+        login_admin = ui.perguntar("Login do admin", padrao=login_admin_salvo or "root")
+        nome_admin = ui.perguntar("Nome completo do admin", padrao=nome_admin_salvo or "Administrador do Sistema")
+        senha_admin = ui.perguntar("Senha do admin", senha=True, padrao=senha_admin_salva)
 
         return {
             "dominio": dominio,

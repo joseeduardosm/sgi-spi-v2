@@ -66,11 +66,11 @@ PRECISAM_APT=()
 command -v python3 >/dev/null 2>&1 || PRECISAM_APT+=("python3")
 command -v git     >/dev/null 2>&1 || PRECISAM_APT+=("git")
 
-# Verifica python3-venv testando se consegue criar um venv
-if ! python3 -c "import venv" >/dev/null 2>&1; then
-    # Detecta a versão do python para instalar o pacote certo (ex: python3.12-venv)
-    PY_VER=$(python3 -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" 2>/dev/null || echo "3")
-    PRECISAM_APT+=("python3-venv" "python3${PY_VER}-venv")
+# Verifica python3-venv + ensurepip (venv importável não garante que ensurepip existe)
+PY_VER=$(python3 -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" 2>/dev/null || echo "3")
+if ! python3 -c "import venv, ensurepip" >/dev/null 2>&1; then
+    # pacote correto é python3.12-venv (não python33.12-venv)
+    PRECISAM_APT+=("python3-venv" "python${PY_VER}-venv")
 fi
 
 if [ ${#PRECISAM_APT[@]} -gt 0 ]; then
@@ -119,11 +119,12 @@ REQS="$CODEX_DIR/requirements.txt"
 # ---------------------------------------------------------------------------
 # Passo 4: Cria o venv isolado do instalador (se necessário)
 # ---------------------------------------------------------------------------
-if [ ! -f "$VENV_DIR/bin/python" ]; then
+if [ ! -f "$VENV_DIR/bin/pip" ]; then
     info "Criando ambiente Python isolado em $VENV_DIR ..."
     mkdir -p "$(dirname "$VENV_DIR")"
+    rm -rf "$VENV_DIR"  # remove venv quebrado se existir
     python3 -m venv "$VENV_DIR" \
-        || erro "Falha ao criar venv. Instale python3-venv: apt-get install python3-venv"
+        || erro "Falha ao criar venv. Verifique: apt-get install python${PY_VER}-venv"
     "$VENV_DIR/bin/pip" install -q --upgrade pip
 fi
 

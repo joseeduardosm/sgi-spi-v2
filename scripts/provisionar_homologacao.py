@@ -105,17 +105,22 @@ EOF
 # Helpers
 # ===========================================================================
 def _run(cmd, *, timeout=120, env=None, cwd=None):
-    """Executa um comando, retorna (código, output combinado)."""
-    result = subprocess.run(
-        cmd,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        timeout=timeout,
-        env=env,
-        cwd=str(cwd) if cwd else None,
-    )
-    return result.returncode, result.stdout.decode(errors="replace")
+    """Executa um comando, retorna (código, output combinado). Nunca lança exceção."""
+    try:
+        result = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=timeout,
+            env=env,
+            cwd=str(cwd) if cwd else None,
+        )
+        return result.returncode, result.stdout.decode(errors="replace")
+    except subprocess.TimeoutExpired:
+        return 124, f"Timeout após {timeout}s: {' '.join(str(x) for x in cmd)}"
+    except Exception as e:
+        return 1, str(e)
 
 
 def _chk(cod, out, ctx):
@@ -324,6 +329,16 @@ def passo04_banco(prod_host, prod_user, prod_pass, db_user, db_pass, db_nome):
         raise RuntimeError(f"pg_restore: {out[-500:]}")
 
     _ok("Banco restaurado de produção")
+
+    # pg_restore --no-owner cria objetos como postgres; sgi_spi precisa de acesso total
+    for grant in [
+        f"GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO {HOLOG_PG_ROLE}",
+        f"GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO {HOLOG_PG_ROLE}",
+        f"GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public TO {HOLOG_PG_ROLE}",
+    ]:
+        _run(["sudo", "-n", "-u", "postgres", "psql", "-d", HOLOG_PG_BANCO, "-c", grant + ";"],
+             timeout=30)
+    _ok(f"Permissões concedidas ao role '{HOLOG_PG_ROLE}'")
     return db_local_pass
 
 

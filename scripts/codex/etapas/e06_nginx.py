@@ -115,7 +115,7 @@ class E06Nginx(EtapaBase):
         # Substitui os placeholders do template
         config = (
             template
-            .replace("__PORTA__", "8000")
+            .replace("__PORTA__", "80")
             .replace("__PROJETO__", str(dir_projeto))
             .replace("__DOMINIO__", dominio)
             .replace("__DEFAULT__", "default_server")

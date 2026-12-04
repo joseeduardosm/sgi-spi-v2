@@ -112,11 +112,20 @@ class E04Ambiente(EtapaBase):
         if self.estado.modo_homologacao:
             linhas.append("MODO_HOMOLOGACAO=true")
 
-        # Esccreve o .env com permissão restrita (600)
+        # Escreve o .env com permissão 640 (root:administrador)
+        # O serviço sgi-spi-api roda como 'administrador', precisa ler o .env
         env_path.write_text("\n".join(linhas) + "\n", encoding="utf-8")
-        os.chmod(env_path, 0o600)
+        import shutil
+        import grp
+        try:
+            gid = grp.getgrnam("administrador").gr_gid
+            os.chown(env_path, 0, gid)
+            os.chmod(env_path, 0o640)
+        except KeyError:
+            # Grupo não existe — 600 por root (funciona se o serviço rodar como root)
+            os.chmod(env_path, 0o600)
 
-        self._ok(f".env gerado em {env_path} (600)")
+        self._ok(f".env gerado em {env_path} (640 root:administrador)")
         self._log(f"Login admin: {config['login_admin']}")
         # Não loga a senha
 

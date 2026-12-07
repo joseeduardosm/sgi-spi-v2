@@ -183,6 +183,31 @@ def test_root_cobra_troca_e_so_aprova_no_lugar_depois_do_prazo(cliente, admin, c
     assert cliente.get(f"/api/releases/{rid}", headers=cabecalho(cliente, "carla")).status_code == 403
 
 
+def test_smtp_que_falha_libera_a_rodada_registra_o_motivo_e_cobrar_reenvia_o_convite(cliente, admin, cenario, monkeypatch):
+    """SMTP fora (ex.: senha que o dev não decifra): ninguém é dado como avisado, o motivo fica no histórico, os aprovadores
+    respondem pela tela e "Cobrar", com o SMTP de volta, manda o convite completo (não o lembrete)."""
+    rid, ana, beto = cenario
+    monkeypatch.setattr(aprovacao.servico_smtp, "enviar_email", lambda _s, _m: cliente_smtp.ResultadoSmtp(False, 0, "senha não decifrada"))
+    _enviar(rid, [ana, beto])
+    _holog(rid)
+    detalhe = cliente.get(f"/api/releases/{rid}", headers=admin).json()
+    assert detalhe["rodada_liberada"] is True
+    assert all(a["email_enviado_em"] is None for a in detalhe["aprovadores_atuais"])
+    convites = cliente.get(f"/api/releases/{rid}/historico", headers=admin).json()[-1]
+    assert convites["evento"] == "convites_enviados" and convites["dados"]["enviados"] == []
+    assert sorted(convites["dados"]["falharam"]) == ["Ana Aprovadora", "Beto Aprovador"] and convites["dados"]["erros"] == ["senha não decifrada"]
+    # O aprovador já responde pela tela
+    assert cliente.get(_url(rid), headers=cabecalho(cliente, "beto")).json()["pode_responder"] is True
+    # SMTP de volta: "Cobrar" manda o convite completo e marca o envio
+    enviadas = []
+    monkeypatch.setattr(aprovacao.servico_smtp, "enviar_email", lambda _s, m: enviadas.append(m) or cliente_smtp.ResultadoSmtp(True, 1, "ok"))
+    aprovador_ana = next(a["id"] for a in detalhe["aprovadores_atuais"] if a["usuario"]["id"] == ana)
+    assert cliente.post(f"/api/releases/{rid}/aprovadores/{aprovador_ana}/cobrar", headers=admin).status_code == 200
+    assert [m.assunto for m in enviadas] == ["Aprovação da release Correções"]
+    depois = cliente.get(f"/api/releases/{rid}", headers=admin).json()["aprovadores_atuais"]
+    assert [a["email_enviado_em"] is not None for a in sorted(depois, key=lambda a: a["usuario"]["id"] != ana)] == [True, False]
+
+
 def test_lembretes_na_vespera_e_no_prazo_uma_vez_cada(cenario, emails):
     rid, ana, beto = cenario
     prazo = agora_utc() + timedelta(days=3)

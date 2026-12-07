@@ -246,7 +246,8 @@ const ESTADOS_DEPLOY: EstadoRelease[] = ['aprovada', 'falha_producao'];
                 @for (a of r.aprovadores_atuais; track a.id) {
                   <tr>
                     <td>{{ a.usuario.nome }}</td>
-                    <td>{{ rotuloAprovador(a) }}@if (a.respondido_por) { <small> (pelo root)</small> }</td>
+                    <td>{{ rotuloAprovador(a) }}@if (a.respondido_por) { <small> (pelo root)</small> }
+                      @if (a.situacao === 'pendente' && r.rodada_liberada && !a.email_enviado_em) { <br /><small class="texto-erro">Convite não saiu: use "Cobrar" para reenviar</small> }</td>
                     <td>{{ a.respondido_em | date:'dd/MM/yyyy HH:mm' }}</td>
                     <td>{{ a.justificativa ?? '' }}</td>
                     <td>
@@ -511,8 +512,9 @@ export class DetalheReleaseComponent implements OnInit, OnDestroy {
     return !!r.prazo_teste && new Date(r.prazo_teste).getTime() <= Date.now();
   }
 
+  /** Holog desta rodada no ar: dá para cobrar (reenviar o convite) e os aprovadores podem responder. */
   protected convitesEnviados(r: Release): boolean {
-    return r.aprovadores_atuais.some((a) => !!a.email_enviado_em);
+    return !!r.rodada_liberada;
   }
 
   protected rotuloAprovador(a: AprovadorRelease): string {
@@ -525,15 +527,15 @@ export class DetalheReleaseComponent implements OnInit, OnDestroy {
     const lista = (v: unknown) => (Array.isArray(v) ? v.join(', ') : '');
     switch (h.evento) {
       case 'enviada': return `${h.autor_nome} enviou para a homologação · aprovadores: ${lista(d['aprovadores'])}`;
-      case 'convites_enviados': return `Homologação no ar · convites enviados: ${lista(d['enviados']) || 'nenhum'}${lista(d['falharam']) ? ` · sem e-mail: ${lista(d['falharam'])}` : ''}`;
+      case 'convites_enviados': return `Homologação no ar · convites enviados: ${lista(d['enviados']) || 'nenhum'}${lista(d['falharam']) ? ` · não saíram: ${lista(d['falharam'])}` : ''}${lista(d['erros']) ? ` (${lista(d['erros'])})` : ''}`;
       case 'holog_falhou': return 'A atualização da homologação falhou; ninguém foi avisado';
       case 'aprovado': return `${h.autor_nome} aprovou`;
       case 'reprovado': return `${h.autor_nome} reprovou`;
       case 'aprovado_em_nome': return `${h.autor_nome} aprovou no lugar de ${d['aprovador']}`;
       case 'release_aprovada': return 'Release aprovada por todos';
-      case 'cobranca': return `${h.autor_nome} cobrou ${d['aprovador']}${d['enviado'] ? '' : ' (o e-mail não saiu)'}`;
-      case 'lembrete': return `Lembrete ${d['tipo'] === 'venceu' ? 'do prazo vencido' : 'da véspera'} para ${d['aprovador']}${d['enviado'] ? '' : ' (o e-mail não saiu)'}`;
-      case 'aprovador_trocado': return `${h.autor_nome} trocou ${d['saiu']} por ${d['entrou']}`;
+      case 'cobranca': return `${h.autor_nome} cobrou ${d['aprovador']}${d['enviado'] ? '' : ` (o e-mail não saiu${d['erro'] ? `: ${d['erro']}` : ''})`}`;
+      case 'lembrete': return `Lembrete ${d['tipo'] === 'venceu' ? 'do prazo vencido' : 'da véspera'} para ${d['aprovador']}${d['enviado'] ? '' : ` (o e-mail não saiu${d['erro'] ? `: ${d['erro']}` : ''})`}`;
+      case 'aprovador_trocado': return `${h.autor_nome} trocou ${d['saiu']} por ${d['entrou']}${d['convite_enviado'] === false ? ` (o convite não saiu${d['erro'] ? `: ${d['erro']}` : ''})` : ''}`;
       default: return h.evento;
     }
   }

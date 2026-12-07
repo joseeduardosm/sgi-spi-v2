@@ -124,6 +124,12 @@ class Release(Base):
         """Aprovadores da rodada atual (lido pelo schema de saída)."""
         return self.aprovadores_da_rodada()
 
+    @property
+    def rodada_liberada(self) -> bool:
+        """Rodada aberta para resposta: release em homologação e a holog desta rodada já subiu (evento `convites_enviados`),
+        mesmo que algum convite não tenha saído (o aprovador responde pela tela)."""
+        return self.estado == ESTADO_EM_HOLOG and any(h.evento == "convites_enviados" and h.rodada == self.rodada for h in self.historico)
+
     def aprovadores_da_rodada(self) -> list["ReleaseAprovador"]:
         """Aprovadores da rodada atual (sem os substituídos)."""
         return [a for a in self.aprovadores if a.rodada == self.rodada and a.situacao != APROVADOR_SUBSTITUIDO]

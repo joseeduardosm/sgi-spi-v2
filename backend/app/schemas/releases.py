@@ -113,6 +113,7 @@ class SaidaRelease(BaseModel):
     instrucoes_teste: str | None = Field(None, description="O que os aprovadores devem testar (HTML limpo).")
     prazo_teste: datetime | None = Field(None, description="Prazo para testar (data e hora).")
     aprovadores_atuais: list[SaidaAprovador] = Field(default_factory=list, description="Aprovadores da rodada atual.")
+    rodada_liberada: bool = Field(False, description="Holog desta rodada no ar: os aprovadores já podem responder (mesmo se algum convite falhou).")
 
     model_config = {"from_attributes": True, "populate_by_name": True}
 

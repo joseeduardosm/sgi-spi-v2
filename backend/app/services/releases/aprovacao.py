@@ -87,8 +87,9 @@ def _quando(momento: datetime | None) -> str:
 
 def _registrar(sessao: Session, release: Release, evento: str, autor: Usuario | None, texto: str | None = None, **dados) -> None:
     """Grava o evento no histórico da release e na auditoria."""
-    sessao.add(ReleaseHistorico(release_id=release.id, rodada=release.rodada, evento=evento, autor_id=autor.id if autor else None,
-                                autor_nome=_nome(autor) or "Sistema", texto=texto, dados=dados))
+    # Pela relação, para `release.rodada_liberada` já enxergar o evento na mesma transação
+    release.historico.append(ReleaseHistorico(rodada=release.rodada, evento=evento, autor_id=autor.id if autor else None,
+                                              autor_nome=_nome(autor) or "Sistema", texto=texto, dados=dados))
     auditar(sessao, autor.login if autor else "sistema", f"release.aprovacao.{evento}", f"Release {release.nome}",
             autor_id=autor.id if autor else None, alvo_tipo="release", alvo_id=str(release.id),
             dados={"rodada": release.rodada, **({"texto": texto} if texto else {}), **dados})
@@ -101,7 +102,7 @@ def _da_rodada(release: Release, usuario_id: int) -> ReleaseAprovador | None:
 
 def _exigir_respondivel(release: Release) -> None:
     """Só se responde com a release em homologação e a rodada já liberada (holog no ar e convites enviados)."""
-    if release.estado != ESTADO_EM_HOLOG or not any(a.email_enviado_em for a in release.aprovadores_da_rodada()):
+    if not release.rodada_liberada:
         raise ErroRelease("Esta release não está aguardando aprovação.", "estado_invalido", 409)
 
 
@@ -115,11 +116,12 @@ def link_homologacao() -> str:
     return obter_configuracao().url_homologacao.rstrip("/")
 
 
-def _enviar(sessao: Session, usuario: Usuario | None, assunto: str, textos: list[str], release: Release, com_instrucoes: bool = True) -> bool:
-    """E-mail no layout oficial (sai de verdade mesmo em modo homologação). Devolve se o servidor aceitou."""
+def _enviar(sessao: Session, usuario: Usuario | None, assunto: str, textos: list[str], release: Release,
+            com_instrucoes: bool = True) -> tuple[bool, str | None]:
+    """E-mail no layout oficial (sai de verdade mesmo em modo homologação). Devolve se o servidor aceitou e, se não, o motivo."""
     email = (usuario.email or "").strip() if usuario else ""
     if not email:
-        return False
+        return False, "usuário sem e-mail cadastrado"
     instrucoes = release.instrucoes_teste or ""
     bloco = (
         '<p style="margin:16px 0 8px;font-size:14px;font-weight:bold;color:#2b3137">O que validar</p>'
@@ -136,21 +138,24 @@ def _enviar(sessao: Session, usuario: Usuario | None, assunto: str, textos: list
         resultado = servico_smtp.enviar_email(sessao, Mensagem(para=[email], assunto=assunto, texto=texto, html=html, envio_real=True))
     except servico_smtp.SemServidorAtivo as erro:
         registro_log.warning("Aprovação de release sem servidor SMTP: %s", erro)
-        return False
-    return resultado.sucesso
+        return False, str(erro)
+    if not resultado.sucesso:
+        registro_log.warning("E-mail de aprovação da release %s não saiu: %s", release.nome, resultado.mensagem)
+    return resultado.sucesso, None if resultado.sucesso else resultado.mensagem
 
 
-def _convite(sessao: Session, release: Release, aprovador: ReleaseAprovador) -> bool:
+def _convite(sessao: Session, release: Release, aprovador: ReleaseAprovador) -> tuple[bool, str | None]:
     """Convite ao aprovador: link da homologação, o que validar, prazo e a tela de aprovação."""
-    ok = _enviar(sessao, aprovador.usuario, f"Aprovação da release {release.nome}", [
+    resultado = _enviar(sessao, aprovador.usuario, f"Aprovação da release {release.nome}", [
         f"Olá, {_nome(aprovador.usuario)}. Você foi escolhido para validar a release \"{release.nome}\", já disponível na homologação.",
         f"Prazo para testar: {_quando(release.prazo_teste)}.",
         "Teste na homologação e, depois, registre sua resposta: \"Aprovado\" ou \"Reprovar\" (com justificativa). "
         "A release só segue para a produção quando todos os aprovadores aprovarem.",
     ], release)
+    ok, erro = resultado
     if ok:
         aprovador.email_enviado_em = agora_utc()
-    return ok
+    return ok, erro
 
 
 # ------------------------------------------------------------------ envio para a homologação
@@ -193,16 +198,15 @@ def holog_concluida(sessao: Session, release_id: uuid.UUID, sucesso: bool) -> No
     if not sucesso:
         _registrar(sessao, release, "holog_falhou", None, "A atualização da homologação falhou; nenhum aprovador foi avisado.")
         return
-    enviados, sem_email = [], []
+    # O evento `convites_enviados` libera a rodada para resposta, mesmo que algum convite falhe (o root reenvia em "Cobrar")
+    enviados, falharam, erros = [], [], []
     for aprovador in release.aprovadores_da_rodada():
         if aprovador.situacao == APROVADOR_PENDENTE and aprovador.email_enviado_em is None:
-            (enviados if _convite(sessao, release, aprovador) else sem_email).append(_nome(aprovador.usuario))
-    _registrar(sessao, release, "convites_enviados", None, None, enviados=enviados, falharam=sem_email)
-    # Sem nenhum convite aceito pelo servidor, a rodada não fica parada: marca como liberada para resposta
-    if not enviados:
-        for aprovador in release.aprovadores_da_rodada():
-            if aprovador.situacao == APROVADOR_PENDENTE:
-                aprovador.email_enviado_em = aprovador.email_enviado_em or agora_utc()
+            ok, erro = _convite(sessao, release, aprovador)
+            (enviados if ok else falharam).append(_nome(aprovador.usuario))
+            if erro and erro not in erros:
+                erros.append(erro)
+    _registrar(sessao, release, "convites_enviados", None, None, enviados=enviados, falharam=falharam, erros=erros)
 
 
 # ------------------------------------------------------------------ respostas
@@ -280,11 +284,15 @@ def cobrar(sessao: Session, release_id: uuid.UUID, aprovador_id: uuid.UUID, auto
     release = servico_releases.obter(sessao, release_id)
     _exigir_respondivel(release)
     aprovador = _aprovador(release, aprovador_id)
-    ok = _enviar(sessao, aprovador.usuario, f"Lembrete: aprovação da release {release.nome}", [
-        f"Olá, {_nome(aprovador.usuario)}. Sua resposta sobre a release \"{release.nome}\" ainda está pendente.",
-        f"Prazo para testar: {_quando(release.prazo_teste)}.",
-    ], release)
-    _registrar(sessao, release, "cobranca", autor, None, aprovador=_nome(aprovador.usuario), enviado=ok)
+    if aprovador.email_enviado_em is None:
+        # O convite não tinha saído (ex.: falha do SMTP): a cobrança manda o convite completo
+        ok, erro = _convite(sessao, release, aprovador)
+    else:
+        ok, erro = _enviar(sessao, aprovador.usuario, f"Lembrete: aprovação da release {release.nome}", [
+            f"Olá, {_nome(aprovador.usuario)}. Sua resposta sobre a release \"{release.nome}\" ainda está pendente.",
+            f"Prazo para testar: {_quando(release.prazo_teste)}.",
+        ], release)
+    _registrar(sessao, release, "cobranca", autor, None, aprovador=_nome(aprovador.usuario), enviado=ok, **({"erro": erro} if erro else {}))
     return ok
 
 
@@ -299,15 +307,16 @@ def trocar_aprovador(sessao: Session, release_id: uuid.UUID, aprovador_id: uuid.
         raise ErroRelease("Usuário inexistente ou inativo.", "aprovador_invalido")
     if _da_rodada(release, novo.id):
         raise ErroRelease("Este usuário já é aprovador nesta rodada.", "aprovador_repetido", 409)
-    liberada = any(a.email_enviado_em for a in release.aprovadores_da_rodada())
+    liberada = release.rodada_liberada
     aprovador.situacao = APROVADOR_SUBSTITUIDO
     substituto = ReleaseAprovador(rodada=release.rodada, usuario_id=novo.id, situacao=APROVADOR_PENDENTE)
     substituto.usuario = novo
     release.aprovadores.append(substituto)
     sessao.flush()
-    if liberada and not _convite(sessao, release, substituto):
-        substituto.email_enviado_em = agora_utc()  # sem e-mail, ele ainda pode responder pela tela
-    _registrar(sessao, release, "aprovador_trocado", autor, None, saiu=_nome(aprovador.usuario), entrou=_nome(novo))
+    # Sem e-mail, ele ainda pode responder pela tela (a rodada já está liberada); o root reenvia em "Cobrar"
+    enviado, erro = _convite(sessao, release, substituto) if liberada else (None, None)
+    _registrar(sessao, release, "aprovador_trocado", autor, None, saiu=_nome(aprovador.usuario), entrou=_nome(novo),
+               **({"convite_enviado": enviado} if liberada else {}), **({"erro": erro} if erro else {}))
     return release
 
 
@@ -338,7 +347,8 @@ def enviar_lembretes(sessao: Session, agora: datetime | None = None) -> int:
     releases = sessao.scalars(select(Release).where(Release.estado == ESTADO_EM_HOLOG, Release.prazo_teste.is_not(None)))
     for release in releases:
         for aprovador in release.aprovadores_da_rodada():
-            if aprovador.situacao != APROVADOR_PENDENTE or aprovador.email_enviado_em is None:
+            # Pendente, com a rodada liberada (mesmo sem o convite ter saído: o lembrete leva os links e o que validar)
+            if aprovador.situacao != APROVADOR_PENDENTE or not release.rodada_liberada:
                 continue
             if agora >= release.prazo_teste and aprovador.lembrete_prazo_em is None:
                 tipo, campo = "venceu", "lembrete_prazo_em"
@@ -348,12 +358,12 @@ def enviar_lembretes(sessao: Session, agora: datetime | None = None) -> int:
                 frase = f"O prazo para testar a release \"{release.nome}\" termina em {_quando(release.prazo_teste)}."
             else:
                 continue
-            ok = _enviar(sessao, aprovador.usuario, f"Lembrete: aprovação da release {release.nome}", [f"Olá, {_nome(aprovador.usuario)}.", frase], release)
+            ok, erro = _enviar(sessao, aprovador.usuario, f"Lembrete: aprovação da release {release.nome}", [f"Olá, {_nome(aprovador.usuario)}.", frase], release)
             setattr(aprovador, campo, agora)
             # Na véspera já passada sem lembrete, o do prazo cobre os dois
             if tipo == "venceu" and aprovador.lembrete_vespera_em is None:
                 aprovador.lembrete_vespera_em = agora
-            _registrar(sessao, release, "lembrete", None, None, aprovador=_nome(aprovador.usuario), tipo=tipo, enviado=ok)
+            _registrar(sessao, release, "lembrete", None, None, aprovador=_nome(aprovador.usuario), tipo=tipo, enviado=ok, **({"erro": erro} if erro else {}))
             enviados += ok
     sessao.commit()
     return enviados
@@ -362,7 +372,7 @@ def enviar_lembretes(sessao: Session, agora: datetime | None = None) -> int:
 # ------------------------------------------------------------------ o que o aprovador vê
 def visao(release: Release, usuario: Usuario, aprovador: ReleaseAprovador) -> dict:
     """Release do ponto de vista do aprovador (corpo de `SaidaAprovacao`)."""
-    liberada = release.estado == ESTADO_EM_HOLOG and any(a.email_enviado_em for a in release.aprovadores_da_rodada())
+    liberada = release.rodada_liberada
     return {
         "release_id": release.id, "nome": release.nome, "descricao": release.descricao, "estado": release.estado, "rodada": release.rodada,
         "instrucoes_teste": release.instrucoes_teste, "prazo_teste": release.prazo_teste,

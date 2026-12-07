@@ -67,6 +67,7 @@ export interface Release {
   instrucoes_teste: string | null;
   prazo_teste: string | null;
   aprovadores_atuais: AprovadorRelease[];
+  rodada_liberada?: boolean;
 }
 
 export type SituacaoAprovador = 'pendente' | 'aprovado' | 'reprovado' | 'encerrado' | 'substituido';

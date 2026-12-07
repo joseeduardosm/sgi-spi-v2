@@ -12,7 +12,7 @@ Carteira de contratos, cadastro e edição (dados, processos SEI, equipe e itens
   - **Leitura:** ACL `contratos` ≥ `LEITURA`.
   - **Cadastro:** ACL `contratos` ≥ `MODIFICACAO`. Quem cadastra vira o **criador**.
   - **Alteração e anexos (pode editar):** ser SuperRoot, ter **controle total** em Contratos (qualquer contrato; faz tudo sobre o contrato, como um SuperRoot do módulo: itens com execução gerada, previsão selada, desfazer prorrogação, reabrir competência, propor/cancelar correção de itens e **registrar ciência** em qualquer etapa, com o papel `administrador` mesmo sem ser da equipe), o criador ou integrante **vigente** da equipe. Sem esse vínculo: `403 acesso_negado`. Os seis papéis da equipe têm os mesmos poderes.
-  - **Mesmos poderes:** equipe vigente, criador, controle total e SuperRoot têm os **mesmos poderes sobre o contrato**, sem exigir nível de ACL além do acesso ao módulo (ACL `contratos` ≥ `LEITURA`; quem está na equipe não precisa de `MODIFICACAO`), em tudo: itens com execução gerada, previsão selada, desfazer prorrogação, reabrir etapa, zerar competência, correção de itens (propor, confirmar, recusar e cancelar; a confirmação continua exigindo outra pessoa que não o autor) e ciência (`administrador` para quem não tem papel na equipe). `permissoes.pode_administrar` é verdadeiro para todos eles.
+  - **Mesmos poderes:** equipe vigente, criador, controle total e SuperRoot têm os **mesmos poderes sobre o contrato**, sem exigir nível de ACL além do acesso ao módulo (ACL `contratos` ≥ `LEITURA`; quem está na equipe não precisa de `MODIFICACAO`), em tudo: itens com execução gerada, previsão selada, desfazer prorrogação, reabrir etapa, zerar competência, correção de itens (propor, votar e cancelar; o autor não vota, a correção só é aplicada com o voto de **toda a equipe vigente** ou de quem tem controle total, e uma reprovação a cancela) e ciência (`administrador` para quem não tem papel na equipe). `permissoes.pode_administrar` é verdadeiro para todos eles.
   - **Exclusão:** controle total em Contratos (qualquer contrato) ou o **criador** e o **integrante da equipe vigente** do contrato, sem exigir `MODIFICACAO` (qualquer um dos seis papéis; `403 acesso_negado` nos demais). `permissoes.pode_excluir` diz se o botão aparece; `permissoes.pode_administrar` é SuperRoot/controle total.
 - **Número:** formato livre (ex.: `012/2026`, `CT-45/2025`, `20214514`), até 60 caracteres, sem espaços nas pontas.
   - É **único** sem diferenciar maiúsculas. No padrão `NNN/AAAA`, `1/2026` e `001/2026` também contam como o mesmo número (`409`).
@@ -28,7 +28,7 @@ Carteira de contratos, cadastro e edição (dados, processos SEI, equipe e itens
 - **Itens:**
   - contínuo exige `quantidade_mensal > 0`; sob demanda exige `quantidade_total > 0`;
   - os quatro códigos orçamentários (classe, ND, SIAFÍSICO e CATMAT/CATSER) são obrigatórios;
-  - um item salvo **não muda** `descricao`, `tipo` nem `calcula_pro_rata` (exclua e crie outro);
+  - um item salvo pode mudar a `descricao` (e os demais campos) direto; `tipo` e `calcula_pro_rata` só mudam pela **correção de itens**, aprovada pela equipe (`400` se vierem diferentes no `PUT`);
   - item com quantidade executada não pode ser excluído;
   - a ordem da lista enviada é a ordem dos itens;
   - depois de geradas as competências de execução, itens e ordem são alterados por quem edita o contrato (equipe vigente, criador, controle total ou SuperRoot, todos com os mesmos poderes).

@@ -477,8 +477,9 @@ def test_formulario_inativo_pode_ser_excluido_e_o_ativo_nao(cliente, admin, equi
     assert cliente.delete(_url(contrato, f"/checklists/{novo['id']}"), headers=gestora).status_code == 200
 
 
-def test_correcao_de_itens_com_dois_olhos_sincroniza_so_as_competencias_abertas(cliente, admin, equipe):
-    """Gestor propõe, outra pessoa confirma; as abertas seguem o cadastro (preservando o medido) e as ciências são invalidadas."""
+def test_correcao_de_itens_aprovada_pela_equipe_sincroniza_so_as_competencias_abertas(cliente, admin, equipe):
+    """Gestora propõe e o resto da equipe vota (decisão de 2026-11-30, votação coletiva); aplicada, as abertas seguem o
+    cadastro (preservando o medido) e as ciências são invalidadas. Uma reprovação cancela na hora."""
     contrato, gestora, fiscal = equipe
     _preparar_execucao(cliente, contrato, gestora)
     cliente.post(_url(contrato, "/execucao/gerar"), headers=gestora)
@@ -511,13 +512,17 @@ def test_correcao_de_itens_com_dois_olhos_sincroniza_so_as_competencias_abertas(
     proposta = cliente.post(_url(contrato, "/itens/correcoes"), json=corpo, headers=gestora)
     assert proposta.status_code == 201, proposta.text
     cid = proposta.json()["id"]
-    assert proposta.json()["situacao"] == "pendente" and proposta.json()["pode_decidir"] is False
-    # Dois olhos: o autor não confirma a própria proposta; o fiscal vê que pode decidir
-    assert cliente.post(_url(contrato, f"/itens/correcoes/{cid}/confirmar"), headers=gestora).status_code == 403
-    assert next(c for c in cliente.get(_url(contrato, "/itens/correcoes"), headers=fiscal).json()["itens"] if c["id"] == cid)["pode_decidir"] is True
-    r = cliente.post(_url(contrato, f"/itens/correcoes/{cid}/confirmar"), headers=fiscal)
+    assert proposta.json()["situacao"] == "pendente" and proposta.json()["pode_votar"] is False
+    aprovo = {"decisao": "aprovado", "justificativa": "Conferi o preço no contrato assinado."}
+    # O autor não vota na própria proposta; o fiscal (o resto da equipe) vê que pode votar
+    assert cliente.post(_url(contrato, f"/itens/correcoes/{cid}/votar"), json=aprovo, headers=gestora).status_code == 403
+    assert next(c for c in cliente.get(_url(contrato, "/itens/correcoes"), headers=fiscal).json()["itens"] if c["id"] == cid)["pode_votar"] is True
+    # Voto exige justificativa
+    assert cliente.post(_url(contrato, f"/itens/correcoes/{cid}/votar"), json={**aprovo, "justificativa": "ok"}, headers=fiscal).status_code == 422
+    # Equipe = gestora (autora) + fiscal: o voto do fiscal completa o quórum e aplica
+    r = cliente.post(_url(contrato, f"/itens/correcoes/{cid}/votar"), json=aprovo, headers=fiscal)
     assert r.status_code == 200 and r.json()["situacao"] == "aplicada" and r.json()["decidido_por_nome"]
-    assert cliente.post(_url(contrato, f"/itens/correcoes/{cid}/confirmar"), headers=fiscal).status_code == 409  # já decidida
+    assert cliente.post(_url(contrato, f"/itens/correcoes/{cid}/votar"), json=aprovo, headers=fiscal).status_code == 409  # já decidida
 
     # Cadastro mudou; a competência aberta seguiu o cadastro, preservou o medido e perdeu as ciências
     assert next(i for i in cliente.get(_url(contrato), headers=gestora).json()["itens"] if i["id"] == item["id"])["valor_unitario"] == novo_preco
@@ -528,11 +533,12 @@ def test_correcao_de_itens_com_dois_olhos_sincroniza_so_as_competencias_abertas(
     historico = cliente.get(_url(contrato, "/itens/historico"), headers=gestora).json()
     assert historico[0]["campos"]["valor_unitario"]["para"] and historico[0]["versao_cadastro"] == 2
 
-    # Recusar e cancelar
+    # Reprovar e cancelar
     outra = cliente.post(_url(contrato, "/itens/correcoes"), json={"justificativa": "Outro ajuste de preço, só para testar a recusa.", "itens": [{"id": item["id"], "valor_unitario": "99.0000"}]}, headers=gestora).json()
-    assert cliente.post(_url(contrato, f"/itens/correcoes/{outra['id']}/recusar"), json={"motivo": "Não procede"}, headers=gestora).status_code == 403
-    r = cliente.post(_url(contrato, f"/itens/correcoes/{outra['id']}/recusar"), json={"motivo": "Não procede"}, headers=fiscal)
-    assert r.status_code == 200 and r.json()["situacao"] == "recusada" and r.json()["motivo_decisao"] == "Não procede"
+    reprovo = {"decisao": "reprovado", "justificativa": "Não procede: o preço do cadastro está certo."}
+    assert cliente.post(_url(contrato, f"/itens/correcoes/{outra['id']}/votar"), json=reprovo, headers=gestora).status_code == 403
+    r = cliente.post(_url(contrato, f"/itens/correcoes/{outra['id']}/votar"), json=reprovo, headers=fiscal)
+    assert r.status_code == 200 and r.json()["situacao"] == "cancelada" and r.json()["motivo_decisao"] == reprovo["justificativa"]
     ultima = cliente.post(_url(contrato, "/itens/correcoes"), json={"justificativa": "Mais um ajuste de preço apenas para cancelar.", "itens": [{"id": item["id"], "valor_unitario": "98.0000"}]}, headers=gestora).json()
     # Equipe, criador e SuperRoot têm os mesmos poderes: qualquer um deles cancela a proposta
     assert cliente.post(_url(contrato, f"/itens/correcoes/{ultima['id']}/cancelar"), headers=fiscal).json()["situacao"] == "cancelada"
@@ -1047,3 +1053,38 @@ def test_competencia_guarda_o_preco_do_item_com_as_9_casas(cliente, admin, equip
 def test_reajuste_de_preco_pequeno_mantem_as_9_casas(funcao, indice, esperado):
     from app.services.contratos import servico_reajuste
     assert str(getattr(servico_reajuste, funcao)(Decimal("0.000075"), Decimal(indice), None)) == esperado
+
+
+def test_correcao_de_itens_exige_o_voto_de_toda_a_equipe_ou_do_controle_total(cliente, admin):
+    """Votação coletiva (decisão de 2026-11-30): todos da equipe vigente, menos o autor, aprovam; controle total aprova
+    sozinho; só uma correção pendente por contrato, e enquanto ela existe o contrato não recebe outra proposta."""
+    gestora, fiscal, adm = criar_usuario("gestora"), criar_usuario("fiscal"), criar_usuario("fiscal_adm")
+    restringir_contratos(cliente, admin, {gestora: "MODIFICACAO", fiscal: "MODIFICACAO", adm: "MODIFICACAO"})
+    contrato = criar_contrato(cliente, admin, equipe={"gestor": gestora, "fiscal_tecnico": fiscal, "fiscal_administrativo": adm})
+    h = {n: cabecalho(cliente, n) for n in ("gestora", "fiscal", "fiscal_adm")}
+    item = next(i for i in contrato["itens"] if i["tipo"] == "continuo")
+    aprovo = {"decisao": "aprovado", "justificativa": "Conferi o preço no contrato assinado."}
+
+    def propor(preco):
+        r = cliente.post(_url(contrato, "/itens/correcoes"), json={"justificativa": "Preço digitado errado no cadastro.", "itens": [{"id": item["id"], "valor_unitario": preco}]}, headers=h["gestora"])
+        assert r.status_code == 201, r.text
+        return r.json()["id"]
+
+    cid = propor("1234.5")
+    # Só uma pendente por contrato
+    assert cliente.post(_url(contrato, "/itens/correcoes"), json={"justificativa": "Outra proposta em paralelo.", "itens": [{"id": item["id"], "valor_unitario": "1"}]}, headers=h["gestora"]).status_code == 409
+    lista = cliente.get(_url(contrato, "/itens/correcoes"), headers=h["fiscal"]).json()
+    assert lista["ha_pendente"] is True and lista["pode_propor"] is False
+    # Um voto de três: continua pendente, e o painel diz quem falta
+    r = cliente.post(_url(contrato, f"/itens/correcoes/{cid}/votar"), json=aprovo, headers=h["fiscal"])
+    assert r.status_code == 200 and r.json()["situacao"] == "pendente" and r.json()["faltam_votar"] and len(r.json()["votos"]) == 1
+    assert cliente.get(_url(contrato), headers=h["gestora"]).json()["itens"][0]["valor_unitario"] == item["valor_unitario"]
+    # O último da equipe completa o quórum
+    r = cliente.post(_url(contrato, f"/itens/correcoes/{cid}/votar"), json=aprovo, headers=h["fiscal_adm"])
+    assert r.json()["situacao"] == "aplicada"
+    assert next(i for i in cliente.get(_url(contrato), headers=h["gestora"]).json()["itens"] if i["id"] == item["id"])["valor_unitario"] == "1234.500000000"
+
+    # Controle total aprova sozinho, sem esperar a equipe
+    cid = propor("1300")
+    r = cliente.post(_url(contrato, f"/itens/correcoes/{cid}/votar"), json=aprovo, headers=admin)
+    assert r.status_code == 200 and r.json()["situacao"] == "aplicada"

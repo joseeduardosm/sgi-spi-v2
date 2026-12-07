@@ -26,20 +26,23 @@ Os itens do contrato são **independentes das execuções**: as competências **
 
 | Método e caminho | Descrição |
 |---|---|
-| `GET /correcoes` | `ListaCorrecoes`: `pode_propor` e as propostas (`pode_decidir`, `pode_cancelar` por proposta) |
+| `GET /correcoes` | `ListaCorrecoes`: `pode_propor`, `ha_pendente` e as propostas (`votos`, `faltam_votar`, `pode_votar`, `pode_cancelar` por proposta) |
 | `GET /historico` | Cada mudança de item: quem, quando, motivo, `campos` (de → para) e `versao_cadastro` |
-| `POST /correcoes/previa` | `{ justificativa, itens: [{ id, valor_unitario?, quantidade_mensal?, quantidade_total?, unidade_fornecimento?, codigo_* ? }] }` → `Previa`: competências abertas afetadas, variação do valor previsto, quantas congeladas não mudam e avisos. **Não grava** |
-| `POST /correcoes` | Mesmo corpo → `201 LeituraCorrecao` pendente; avisa a equipe (mensagem e e-mail). Justificativa com ao menos 20 caracteres (`422`); nada mudou (`400`) |
-| `POST /correcoes/{id}/confirmar` | Grava o cadastro, sobe `versao_cadastro`, registra o histórico, sincroniza as abertas, invalida as ciências das que mudaram e avisa. `403` para o autor; `409` se o cadastro mudou depois da proposta ou se já foi decidida |
-| `POST /correcoes/{id}/recusar` | `{ motivo }`; mesmas regras de quem confirma |
-| `POST /correcoes/{id}/cancelar` | Só o autor ou o SuperRoot |
+| `POST /correcoes/previa` | `{ justificativa, itens: [{ id, valor_unitario?, quantidade_mensal?, quantidade_total?, unidade_fornecimento?, codigo_* ?, tipo?, calcula_pro_rata? }] }` → `Previa`: competências abertas afetadas, variação do valor previsto, quantas congeladas não mudam e avisos. **Não grava** |
+| `POST /correcoes` | Mesmo corpo → `201 LeituraCorrecao` pendente; avisa a equipe (mensagem e e-mail). Justificativa com ao menos 20 caracteres (`422`); nada mudou (`400`); já há uma pendente no contrato (`409`) |
+| `POST /correcoes/{id}/votar` | `{ decisao: "aprovado" \| "reprovado", justificativa }` (10 a 2000 caracteres). **Reprovado** cancela a proposta na hora (`situacao = cancelada`, a justificativa vira `motivo_decisao`). **Aprovado** registra o voto; quando **toda a equipe vigente** (menos o autor) aprovou, ou quando quem vota tem **controle total**, a correção é aplicada: grava o cadastro, sobe `versao_cadastro`, registra o histórico, sincroniza as abertas, invalida as ciências das que mudaram e avisa. `403` para o autor ou para quem já votou; `409` se o cadastro mudou depois da proposta ou se já foi decidida |
+| `POST /correcoes/{id}/cancelar` | O autor, a equipe vigente, o criador, o controle total ou o SuperRoot |
 
 ## Regras de validação
 - **Preço de item já reajustado** é recusado (`400`): o preço vem do reajuste; use o reajuste ou a repactuação.
 - **Quantidade de item já aditado ou suprimido** é recusada: use um novo aditamento ou supressão.
-- Descrição, tipo e faturamento (pró-rata) continuam imutáveis. Contínuo exige quantidade mensal > 0; sob demanda, quantidade total > 0; a quantidade total de item contínuo é calculada.
+- Tipo e faturamento (pró-rata) **só** mudam por aqui (no `PUT` do contrato dão `400`); a descrição muda direto no `PUT`. Contínuo exige quantidade mensal > 0; sob demanda, quantidade total > 0; a quantidade total de item contínuo é calculada.
 
 ## Competências concluídas
 Nunca mudam. Para corrigir preço ou quantidade medida de competência já medida, reabra a medição (antes da Ordem Bancária) ou use os instrumentos de diferença (reajuste/repactuação e ajuste de competência concluída, previstos nas próximas fases).
 
-**Auditoria:** `contrato.itens.correcao.propor|confirmar|recusar|cancelar`.
+## Votação (decisão de 2026-11-30)
+- Uma correção pendente por contrato. Enquanto ela existe, o contrato fica **suspenso** para concluir medição, concluir reajuste e finalizar repactuação.
+- A equipe é a **vigente no momento de cada voto**: quem sai da equipe deixa de ser esperado.
+
+**Auditoria:** `contrato.itens.correcao.propor|votar|aplicar|reprovar|cancelar`.

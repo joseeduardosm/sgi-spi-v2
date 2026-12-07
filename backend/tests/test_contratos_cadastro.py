@@ -194,18 +194,23 @@ def test_alteracao_com_versao_itens_e_historico(cliente, admin):
     # Versão antiga → 409
     assert cliente.put(f"/api/contratos/{contrato['id']}", json=dados, headers=admin).status_code == 409
 
-    # Item salvo não muda nome
-    itens[1]["descricao"] = "Limpeza pesada"
+    # Item salvo pode mudar de nome direto (regra 10, decisão de 2026-11-30); tipo e pró-rata só pela correção de itens
+    pro_rata_antes = itens[1]["calcula_pro_rata"]
+    itens[1].update(calcula_pro_rata=not pro_rata_antes)
     dados.update(itens=itens, versao=2)
     r = cliente.put(f"/api/contratos/{contrato['id']}", json=dados, headers=admin)
-    assert r.status_code == 400 and "não pode mudar nome" in r.json()["detalhe"]
+    assert r.status_code == 400 and "Correções de itens" in r.json()["detalhe"]
+    itens[1].update(calcula_pro_rata=pro_rata_antes, descricao="Limpeza pesada")
+    r = cliente.put(f"/api/contratos/{contrato['id']}", json=dados, headers=admin)
+    assert r.status_code == 200, r.text
+    assert [i["descricao"] for i in r.json()["itens"]] == ["Material", "Limpeza pesada"]
 
     historico = cliente.get(f"/api/contratos/{contrato['id']}/historico", headers=admin).json()
     assert {"campo": "apelido", "de": "Limpeza sede", "para": "Limpeza anexo"}.items() <= historico[0].items()
 
 
 def _campos_item(lido: dict) -> dict:
-    """Campos imutáveis do item lido + valores do sob demanda, para reenviar o item sem mudanças."""
+    """Campos que o PUT não muda (descrição, tipo, pró-rata) do item lido + valores do sob demanda, para reenviar o item sem mudanças."""
     return {c: lido[c] for c in ("descricao", "tipo", "calcula_pro_rata")} | {"quantidade_mensal": "0", "quantidade_total": "100", "valor_unitario": "10.50"}
 
 

@@ -200,7 +200,8 @@ def iniciar_operacao(release_id: uuid.UUID, operacao: str, ramo: str) -> None:
         host, usuario, senha = cfg.holog_host, cfg.holog_user, cfg.holog_pass.get_secret_value()
         script = shlex.quote(f"{cfg.holog_proj}/scripts/atualizar-servidor.sh")
         # Holog: banco copiado da produção e testes automáticos
-        comando = f"sudo -S -p '' bash {script} --ramo {ramo_q} --copiar-banco-producao"
+        # Holog fica idêntica ao branch: alterações locais são descartadas
+        comando = f"sudo -S -p '' bash {script} --ramo {ramo_q} --copiar-banco-producao --descartar-alteracoes-locais"
     elif operacao == "prod":
         host, usuario, senha = cfg.prod_host, cfg.prod_user, cfg.prod_pass.get_secret_value()
         script = shlex.quote(f"{cfg.prod_proj}/scripts/atualizar-servidor.sh")

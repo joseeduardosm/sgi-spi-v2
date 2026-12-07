@@ -41,12 +41,14 @@ RAMO=""
 COPIAR_BANCO=0
 BACKUP=0
 TESTES=1
+DESCARTAR=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --ramo) RAMO="${2:-}"; shift 2 ;;
     --copiar-banco-producao) COPIAR_BANCO=1; shift ;;
     --backup-rollback) BACKUP=1; shift ;;
     --sem-testes) TESTES=0; shift ;;
+    --descartar-alteracoes-locais) DESCARTAR=1; shift ;;
     *) echo "✗ Opção desconhecida: $1" >&2; exit 1 ;;
   esac
 done
@@ -132,13 +134,28 @@ if [[ $BACKUP -eq 1 ]]; then
 fi
 
 etapa "Baixando o código do branch $RAMO"
-como_dono git -C "$PROJ" fetch origin "$RAMO" || { erro "git fetch falhou (o branch existe no GitHub?)"; exit 1; }
+como_dono git -C "$PROJ" fetch origin "+refs/heads/$RAMO:refs/remotes/origin/$RAMO" \
+  || { erro "git fetch falhou (o branch existe no GitHub? a deploy key deste servidor está cadastrada?)"; exit 1; }
+
+# Alterações locais (arquivos versionados modificados ou novos não ignorados)
+PENDENTES="$(como_dono git -C "$PROJ" status --porcelain --untracked-files=normal -- . ':!uploads')"
+if [[ -n "$PENDENTES" && $DESCARTAR -eq 0 ]]; then
+  erro "O servidor tem $(echo "$PENDENTES" | wc -l) arquivo(s) alterado(s) fora do git. Nada foi alterado:"
+  echo "$PENDENTES" | head -50
+  exit 1
+fi
+
 # A partir daqui o servidor foi alterado
 ALTEROU=1
 FALHOU=0
-if ! como_dono git -C "$PROJ" checkout "$RAMO" \
-   || ! como_dono git -C "$PROJ" pull --ff-only origin "$RAMO"; then
-  erro "git checkout/pull falhou (há alterações locais no servidor?)"
+# O servidor fica exatamente igual ao branch do GitHub. O que o git ignora (.env, dados/,
+# node_modules, .venv, dist) e a pasta uploads/ são preservados.
+if [[ -n "$PENDENTES" ]]; then
+  echo "  Descartando $(echo "$PENDENTES" | wc -l) alteração(ões) local(is) do servidor"
+fi
+if ! como_dono git -C "$PROJ" checkout -f -B "$RAMO" "origin/$RAMO" \
+   || ! como_dono git -C "$PROJ" clean -fd -e uploads/; then
+  erro "git checkout falhou"
   FALHOU=1
 else
   ok "Código em $(como_dono git -C "$PROJ" log -1 --format='%h %s')"

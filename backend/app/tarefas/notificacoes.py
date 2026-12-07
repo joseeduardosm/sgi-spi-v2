@@ -233,7 +233,8 @@ def gerar_lembretes(sessao: Session, dia: date | None = None) -> dict[str, int]:
             from app.services import notificacoes as _notif
             _notif.notificar(sessao, [c.responsavel_id], f"Chamado #{c.numero} voltou para atendimento",
                              f"O retorno agendado foi atingido. O chamado \"{c.titulo}\" voltou para Em atendimento.",
-                             chave=f"retorno_agendado:{c.id}:{c.versao}", categoria="aviso", link=f"/chamados/{c.numero}")
+                             chave=f"retorno_agendado:{c.id}:{c.versao}", categoria="aviso", link=f"/chamados/{c.numero}",
+                             evento="chamados.retorno_agendado")
     resultado["chamados_retorno_agendado"] = len(chamados_agendados)
     sessao.commit()
     return resultado

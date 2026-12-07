@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# =============================================================================
+# ARQUIVO: sgi-atualizar-servidor
+# AUTOR: José Eduardo Santana Martins
+#
+# FINALIDADE:
+# Único comando que a esteira de releases executa na homologação e na produção:
+# atualiza o SGI para um branch (ou commit) do GitHub sem senha guardada em
+# lugar nenhum.
+#
+# RESUMO TÉCNICO:
+# Instalado como root em /usr/local/sbin/sgi-atualizar-servidor (755) e
+# liberado no sudo só para ele (/etc/sudoers.d/sgi-atualizar, NOPASSWD).
+# A chave SSH da esteira fica presa a este comando no authorized_keys
+# (command="/usr/local/sbin/sgi-atualizar-servidor",from="10.23.0.252",restrict):
+# os argumentos chegam em SSH_ORIGINAL_COMMAND, são separados por espaço (sem
+# shell, sem curingas) e cada um é validado contra uma lista fechada.
+#  1. Sem root: reexecuta a si mesmo com `sudo -n`.
+#  2. Com root: git fetch do branch como o dono do projeto, lê do git o
+#     scripts/atualizar-servidor.sh da versão a instalar e o executa.
+# Saída = a do atualizar-servidor.sh (0 ok, 1 falhou, 2 falhou e ficou em manutenção).
+#
+# FINALIDADE DE NEGÓCIO:
+# O deploy pela tela de Releases não depende da senha do administrador dos
+# servidores: uma chave roubada do srvdev só consegue atualizar o SGI para um
+# commit que já está no GitHub, nada além disso.
+#
+# CONTEXTO NO SISTEMA:
+# Chamado pelo backend/app/services/releases/executor.py (srvdev) por SSH.
+# Instalação: docs/manuais/releases-servidores.md. Atualizar este arquivo no
+# servidor é manual (ele não se reinstala sozinho).
+# =============================================================================
+set -euo pipefail
+set -f  # nenhum argumento é expandido como curinga
+
+PROJ="/home/administrador/projeto"
+ESTE="/usr/local/sbin/sgi-atualizar-servidor"
+OPCOES_LIVRES="--copiar-banco-producao --backup-rollback --sem-testes --descartar-alteracoes-locais"
+
+if [[ -n "${SSH_ORIGINAL_COMMAND:-}" ]]; then
+  read -r -a ARGS <<< "$SSH_ORIGINAL_COMMAND"
+else
+  ARGS=("$@")
+fi
+
+if [[ "$(id -u)" -ne 0 ]]; then
+  exec sudo -n "$ESTE" "${ARGS[@]}"
+fi
+
+RAMO=""; COMMIT=""; REPASSE=()
+i=0
+while [[ $i -lt ${#ARGS[@]} ]]; do
+  a="${ARGS[$i]}"
+  case "$a" in
+    --ramo)   RAMO="${ARGS[$((i+1))]:-}"; i=$((i+2)) ;;
+    --commit) COMMIT="${ARGS[$((i+1))]:-}"; i=$((i+2)) ;;
+    *)
+      [[ " $OPCOES_LIVRES " == *" $a "* ]] || { echo "✗ Opção não permitida: $a" >&2; exit 1; }
+      REPASSE+=("$a"); i=$((i+1)) ;;
+  esac
+done
+# Mesmas regras do atualizar-servidor.sh e do formulário de nova release
+[[ "$RAMO" =~ ^[a-z0-9][a-z0-9/_.-]*$ && "$RAMO" != *..* ]] || { echo "✗ Informe um --ramo válido." >&2; exit 1; }
+[[ -z "$COMMIT" || "$COMMIT" =~ ^[0-9a-f]{7,40}$ ]] || { echo "✗ Commit inválido." >&2; exit 1; }
+
+DONO="$(stat -c %U "$PROJ")"
+[[ "$DONO" != "root" ]] || { echo "✗ $PROJ não pode pertencer ao root." >&2; exit 1; }
+git_dono() { sudo -u "$DONO" -H git -C "$PROJ" "$@"; }
+
+git_dono fetch -q origin "+refs/heads/$RAMO:refs/remotes/origin/$RAMO" \
+  || { echo "✗ git fetch do branch $RAMO falhou (o branch existe no GitHub? a chave deste servidor está cadastrada?)" >&2; exit 1; }
+
+ALVO="origin/$RAMO"
+EXTRA=()
+if [[ -n "$COMMIT" ]]; then
+  # O script que vai rodar como root é o deste commit: ele precisa estar no branch
+  git_dono merge-base --is-ancestor "$COMMIT" "origin/$RAMO" 2>/dev/null \
+    || { echo "✗ O commit $COMMIT não pertence ao branch $RAMO no GitHub. Nada foi alterado." >&2; exit 1; }
+  ALVO="$COMMIT"; EXTRA=(--commit "$COMMIT")
+fi
+
+SCRIPT="$(mktemp)"
+trap 'rm -f "$SCRIPT"' EXIT
+git_dono show "$ALVO:scripts/atualizar-servidor.sh" > "$SCRIPT" \
+  || { echo "✗ Não encontrei scripts/atualizar-servidor.sh em $ALVO" >&2; exit 1; }
+
+set +e
+SGI_PROJETO="$PROJ" bash "$SCRIPT" --ramo "$RAMO" "${EXTRA[@]}" "${REPASSE[@]}"
+exit $?

@@ -140,8 +140,19 @@ if [[ $BACKUP -eq 1 ]]; then
   DUMP="$DIR_BACKUP/backup-$(date +%Y%m%d-%H%M%S).dump"
   sudo -u postgres pg_dump -Fc -f "$DUMP" "$BANCO" || { erro "pg_dump falhou"; exit 1; }
   ok "Banco '$BANCO' salvo em $DUMP ($(du -h "$DUMP" | cut -f1))"
+  # Alterações locais (arquivos mudados ou criados fora do git): vão para um tar, e a lista dos
+  # apagados para um .txt, antes de o código ser trocado. O rollback devolve os dois.
+  CODIGO_LOCAL="${DUMP%.dump}-codigo-local.tar.gz"
+  APAGADOS_LOCAL="${DUMP%.dump}-codigo-apagados.txt"
+  ( cd "$PROJ" && como_dono git ls-files -z -m -o --exclude-standard -- . ':!uploads' ) \
+    | tar -C "$PROJ" --null -T - --ignore-failed-read --warning=no-failed-read -czf "$CODIGO_LOCAL" \
+    || { erro "Não consegui salvar as alterações locais do código"; exit 1; }
+  ( cd "$PROJ" && como_dono git ls-files -d -- . ':!uploads' ) > "$APAGADOS_LOCAL"
+  ok "Alterações locais do código salvas em $CODIGO_LOCAL ($(tar -tzf "$CODIGO_LOCAL" | wc -l) arquivo(s); $(wc -l < "$APAGADOS_LOCAL") apagado(s))"
   # Mantém só os 5 backups mais recentes
-  ls -1t "$DIR_BACKUP"/backup-*.dump 2>/dev/null | tail -n +6 | xargs -r rm -f
+  ls -1t "$DIR_BACKUP"/backup-*.dump 2>/dev/null | tail -n +6 | while read -r antigo; do
+    rm -f "$antigo" "${antigo%.dump}-codigo-local.tar.gz" "${antigo%.dump}-codigo-apagados.txt"
+  done
 fi
 
 etapa "Baixando o código do branch $RAMO"
@@ -239,6 +250,13 @@ if [[ "$RAMO_ANTERIOR" != "HEAD" ]]; then
   como_dono git -C "$PROJ" checkout -f "$RAMO_ANTERIOR" && como_dono git -C "$PROJ" reset --hard "$COMMIT_ANTERIOR" || RB_OK=0
 else
   como_dono git -C "$PROJ" checkout -f "$COMMIT_ANTERIOR" || RB_OK=0
+fi
+if [[ $RB_OK -eq 1 ]]; then
+  # Devolve as alterações locais que existiam antes da atualização
+  como_dono git -C "$PROJ" clean -fdq -e uploads/ || RB_OK=0
+  tar -C "$PROJ" -xzpf "$CODIGO_LOCAL" || RB_OK=0
+  while IFS= read -r apagado; do [[ -n "$apagado" ]] && rm -f -- "$PROJ/$apagado"; done < "$APAGADOS_LOCAL"
+  [[ $RB_OK -eq 1 ]] && ok "Alterações locais do código devolvidas"
 fi
 if [[ $RB_OK -eq 1 ]]; then
   systemctl stop sgi-spi-api || true

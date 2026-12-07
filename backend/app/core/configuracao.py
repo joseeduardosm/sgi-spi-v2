@@ -157,20 +157,15 @@ class Configuracao(BaseSettings):
     github_repo: str = "joseeduardosm/sgi-spi-v2"
     # Branch principal (base para novas features e destino do merge)
     github_ramo_base: str = "estado-atual-servidor"
-    # Servidor de homologação (SSH)
+    # Esteira de releases: SSH por chave para a homologação e a produção. Em cada servidor a chave só
+    # executa /usr/local/sbin/sgi-atualizar-servidor (command= no authorized_keys); nenhuma senha fica aqui.
+    # Instalação: docs/manuais/releases-servidores.md
+    esteira_chave_ssh: str = "/home/administrador/.ssh/sgi_esteira"
     holog_host: str = "10.23.0.253"
     holog_user: str = "administrador"
-    holog_pass: SecretStr = SecretStr("")
-    holog_proj: str = "/home/administrador/projeto"
-    # Servidor de produção (SSH): deploy das releases aprovadas
     prod_host: str = "10.23.0.254"
     prod_user: str = "administrador"
-    prod_pass: SecretStr = SecretStr("")
-    prod_proj: str = "/home/administrador/projeto"
-    # Servidor de desenvolvimento (SSH)
-    dev_host: str = "10.23.0.252"
-    dev_user: str = "administrador"
-    dev_pass: SecretStr = SecretStr("")
+    # Pasta do projeto no srvdev (o Commit & Push roda aqui mesmo, sem SSH)
     dev_proj: str = "/home/administrador/projeto"
 
 

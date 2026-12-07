@@ -17,8 +17,11 @@ RESUMO TÉCNICO:
   PID do processo dono: funciona com vários workers do uvicorn e se recupera
   sozinha se a API for reiniciada no meio.
 - acompanhar_log: lê o arquivo de log e entrega as linhas (SSE) até o fim.
-- No servidor remoto roda scripts/atualizar-servidor.sh (manutenção, git pull,
-  deploy.sh, rollback). A senha do sudo vai pelo stdin, nunca na linha de comando.
+- No servidor remoto entra por SSH com a chave da esteira (esteira_chave_ssh),
+  conferindo o known_hosts. A chave só executa /usr/local/sbin/sgi-atualizar-servidor
+  (scripts/sgi-atualizar-servidor), que busca o branch e roda o
+  scripts/atualizar-servidor.sh da versão a instalar (manutenção, backup, código,
+  deploy.sh, rollback). Nenhuma senha é guardada ou enviada.
 
 NEGÓCIO:
 Permite acompanhar provisionamentos e deploys sem acessar o terminal, com o
@@ -33,7 +36,7 @@ import asyncio
 import json
 import logging
 import os
-import shlex
+import re
 import time
 import uuid
 from collections.abc import AsyncGenerator
@@ -119,31 +122,31 @@ def _liberar_trava() -> None:
 # ---------------------------------------------------------------------------
 # SSH
 # ---------------------------------------------------------------------------
-def _conectar_ssh(host: str, usuario: str, senha: str) -> paramiko.SSHClient:
-    """Abre conexão SSH com senha."""
-    if not senha:
-        raise RuntimeError(f"Senha SSH de {host} não configurada no backend/.env.")
+def _conectar_ssh(host: str, usuario: str) -> paramiko.SSHClient:
+    """Abre conexão SSH com a chave da esteira, conferindo a identidade do servidor pelo known_hosts."""
+    chave = Path(obter_configuracao().esteira_chave_ssh)
+    if not chave.is_file():
+        raise RuntimeError(f"Chave SSH da esteira não encontrada ({chave}). Veja docs/manuais/releases-servidores.md.")
     cliente = paramiko.SSHClient()
-    # Aceita a chave do servidor sem perguntar (servidores internos conhecidos)
-    cliente.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    cliente.connect(host, username=usuario, password=senha, timeout=15, allow_agent=False, look_for_keys=False)
+    # Servidor desconhecido ou com chave trocada é recusado (proteção contra servidor falso na rede)
+    cliente.load_system_host_keys()  # ~/.ssh/known_hosts do usuário da API
+    cliente.set_missing_host_key_policy(paramiko.RejectPolicy())
+    cliente.connect(host, username=usuario, key_filename=str(chave), timeout=15, allow_agent=False, look_for_keys=False)
     return cliente
 
 
-def _executar_ssh(host: str, usuario: str, senha: str, comando: str, arquivo, senha_sudo: bool) -> int:
+def _executar_ssh(host: str, usuario: str, comando: str, arquivo) -> int:
     """
     Roda `comando` no servidor (bloqueante; chamar em thread), grava cada linha em
-    `arquivo` assim que chega e devolve o código de saída.
-    Com senha_sudo=True a senha é enviada pelo stdin para `sudo -S`.
+    `arquivo` assim que chega e devolve o código de saída. Com a chave da esteira, o
+    servidor ignora o nome do programa e só usa os argumentos (command= no authorized_keys).
     """
-    cliente = _conectar_ssh(host, usuario, senha)
+    cliente = _conectar_ssh(host, usuario)
     try:
         canal = cliente.get_transport().open_session()
         canal.set_combine_stderr(True)
         canal.settimeout(3600)
         canal.exec_command(comando)
-        if senha_sudo:
-            canal.sendall((senha + "\n").encode())
         canal.shutdown_write()
         resto = b""
         while True:
@@ -162,14 +165,13 @@ def _executar_ssh(host: str, usuario: str, senha: str, comando: str, arquivo, se
         cliente.close()
 
 
-async def _rodar(release_id: uuid.UUID, operacao: str, host: str, usuario: str, senha: str,
-                 comando: str, senha_sudo: bool, trava: bool) -> None:
+async def _rodar(release_id: uuid.UUID, operacao: str, host: str, usuario: str, comando: str, trava: bool) -> None:
     """Tarefa de fundo: executa, grava o log, registra o resultado e libera a trava."""
     codigo = 1
     try:
         with caminho_log(release_id, operacao).open("a", encoding="utf-8") as arquivo:
             try:
-                codigo = await asyncio.to_thread(_executar_ssh, host, usuario, senha, comando, arquivo, senha_sudo)
+                codigo = await asyncio.to_thread(_executar_ssh, host, usuario, comando, arquivo)
             except Exception as exc:  # noqa: BLE001 — qualquer erro vira falha registrada no log
                 arquivo.write(f"[ERRO] {exc}\n")
                 codigo = 1
@@ -190,21 +192,22 @@ async def _rodar(release_id: uuid.UUID, operacao: str, host: str, usuario: str, 
             _liberar_trava()
 
 
-def _comando_atualizar(projeto: str, ramo: str, commit: str | None, opcoes: str) -> str:
-    """Comando SSH que roda o atualizar-servidor.sh da versão a instalar (lida do git), não a que está no disco.
+RAMO_VALIDO = re.compile(r"[a-z0-9][a-z0-9/_.-]*")
+COMMIT_VALIDO = re.compile(r"[0-9a-f]{7,40}")
 
-    Sem isso o servidor executaria o script da instalação anterior e uma mudança no próprio script só valeria
-    na vez seguinte. O fetch roda como o usuário do SSH (dono do projeto); só o script roda como root.
+
+def _comando_atualizar(ramo: str, commit: str | None, opcoes: str) -> str:
+    """Argumentos do sgi-atualizar-servidor no servidor de destino.
+
+    O servidor separa os argumentos por espaço, sem shell, e confere cada um; o mesmo é conferido aqui
+    antes de conectar, para um nome inválido falhar já no srvdev. O sgi-atualizar-servidor busca o
+    branch e roda o atualizar-servidor.sh da própria versão a instalar.
     """
-    proj_q, ramo_q = shlex.quote(projeto), shlex.quote(ramo)
-    origem = f"origin/{ramo}"
-    alvo = shlex.quote(commit or origem)
-    extra = f" --commit {shlex.quote(commit)}" if commit else ""
-    return (
-        f"cd {proj_q} && git fetch -q origin {shlex.quote(f'+refs/heads/{ramo}:refs/remotes/{origem}')} "
-        f"&& T=$(mktemp) && git show {alvo}:scripts/atualizar-servidor.sh > \"$T\" "
-        f"&& {{ sudo -S -p '' env SGI_PROJETO={proj_q} bash \"$T\" --ramo {ramo_q}{extra} {opcoes}; c=$?; rm -f \"$T\"; exit $c; }}"
-    )
+    if not RAMO_VALIDO.fullmatch(ramo) or ".." in ramo:
+        raise ValueError(f"Nome de branch inválido: {ramo!r}")
+    if commit and not COMMIT_VALIDO.fullmatch(commit):
+        raise ValueError(f"Commit inválido: {commit!r}")
+    return f"sgi-atualizar-servidor --ramo {ramo}" + (f" --commit {commit}" if commit else "") + f" {opcoes}"
 
 
 MARCADOR_TESTES = "__testes__:"
@@ -235,19 +238,19 @@ def iniciar_operacao(release_id: uuid.UUID, operacao: str, ramo: str, commit: st
     """
     cfg = obter_configuracao()
     trava = operacao in ("holog", "prod")
-    senha_sudo = trava
 
     if operacao == "holog":
-        host, usuario, senha, projeto = cfg.holog_host, cfg.holog_user, cfg.holog_pass.get_secret_value(), cfg.holog_proj
+        host, usuario = cfg.holog_host, cfg.holog_user
         # Holog: banco copiado da produção, alterações locais descartadas (fica idêntica ao branch) e testes
         # automáticos depois que o sistema sobe (o resultado é lido do log em _registrar_testes)
-        comando = _comando_atualizar(projeto, ramo, None, "--copiar-banco-producao --descartar-alteracoes-locais")
+        comando = _comando_atualizar(ramo, None, "--copiar-banco-producao --descartar-alteracoes-locais")
     elif operacao == "prod":
-        host, usuario, senha, projeto = cfg.prod_host, cfg.prod_user, cfg.prod_pass.get_secret_value(), cfg.prod_proj
+        host, usuario = cfg.prod_host, cfg.prod_user
         if not commit:
             raise ValueError("O deploy em produção precisa do commit aprovado nos testes da homologação.")
-        # Produção: exatamente o commit testado na holog, com backup + rollback; sem testes (já rodaram na holog)
-        comando = _comando_atualizar(projeto, ramo, commit, "--backup-rollback --sem-testes")
+        # Produção: exatamente o commit testado na holog, com backup + rollback; sem testes (já rodaram na holog).
+        # Fica idêntica ao git, como a holog e o dev: as alterações locais vão antes para o backup e voltam no rollback.
+        comando = _comando_atualizar(ramo, commit, "--backup-rollback --sem-testes --descartar-alteracoes-locais")
     elif operacao == "commit":
         raise ValueError("Use iniciar_commit_push para commit.")
     else:
@@ -257,7 +260,7 @@ def iniciar_operacao(release_id: uuid.UUID, operacao: str, ramo: str, commit: st
         _adquirir_trava(release_id, operacao)
     try:
         _novo_log(release_id, operacao)
-        tarefa = asyncio.create_task(_rodar(release_id, operacao, host, usuario, senha, comando, senha_sudo, trava))
+        tarefa = asyncio.create_task(_rodar(release_id, operacao, host, usuario, comando, trava))
     except BaseException:
         if trava:
             _liberar_trava()

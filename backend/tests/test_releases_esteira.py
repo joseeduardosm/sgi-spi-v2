@@ -104,7 +104,7 @@ def test_trava_orfa_e_removida(logs):
 
 # ------------------------------------------------------------------ execução em segundo plano
 def _simular_ssh(monkeypatch, linhas: list[str], codigo: int, comandos: list[str]):
-    def falso(host, usuario, senha, comando, arquivo, senha_sudo):
+    def falso(host, usuario, comando, arquivo):
         comandos.append(comando)
         for linha in linhas:
             arquivo.write(linha + "\n")
@@ -131,8 +131,8 @@ def test_holog_grava_resultado_pelo_codigo_de_saida(logs, monkeypatch, codigo, e
     assert executor.operacao_em_andamento() is None  # trava liberada
     assert executor.ler_log(rid, "holog")["codigo_saida"] == codigo
     assert "--copiar-banco-producao" in comandos[0] and "--backup-rollback" not in comandos[0]
-    # Roda a versão do script que está no branch (lida do git), não a que ficou no disco do servidor
-    assert "git show origin/feat/x:scripts/atualizar-servidor.sh" in comandos[0]
+    # Só os argumentos do sgi-atualizar-servidor: o servidor busca o branch e roda o script dessa versão
+    assert comandos[0].startswith("sgi-atualizar-servidor --ramo feat/x ") and "--descartar-alteracoes-locais" in comandos[0]
 
 
 def test_prod_usa_backup_e_rollback_sem_testes_e_o_commit_testado(logs, monkeypatch):
@@ -147,17 +147,16 @@ def test_prod_usa_backup_e_rollback_sem_testes_e_o_commit_testado(logs, monkeypa
     asyncio.run(cenario())
     assert "--backup-rollback" in comandos[0] and "--sem-testes" in comandos[0]
     # Instala exatamente o commit testado na homologação, com o script dessa mesma versão
-    assert "--commit abc1234" in comandos[0] and "git show abc1234:scripts/atualizar-servidor.sh" in comandos[0]
+    assert "--commit abc1234" in comandos[0]
+    # Fica igual ao git; as alterações locais vão para o backup (e voltam no rollback)
+    assert "--descartar-alteracoes-locais" in comandos[0]
     assert _estado(rid) == ESTADO_CONCLUIDA
 
 
-def test_erro_de_ssh_vira_falha(logs, monkeypatch):
+def test_erro_de_ssh_vira_falha(logs, monkeypatch, tmp_path):
+    """Sem a chave da esteira a conexão nem é tentada; a falha fica no log e na release."""
     rid = _criar_release(ESTADO_EM_HOLOG)
-
-    def explode(*_a, **_k):
-        raise RuntimeError("Senha SSH de 10.23.0.253 não configurada")
-
-    monkeypatch.setattr(executor, "_executar_ssh", explode)
+    monkeypatch.setattr(executor.obter_configuracao(), "esteira_chave_ssh", str(tmp_path / "nao_existe"))
 
     async def cenario():
         executor.iniciar_operacao(rid, "holog", "feat/x")
@@ -165,20 +164,18 @@ def test_erro_de_ssh_vira_falha(logs, monkeypatch):
 
     asyncio.run(cenario())
     assert _estado(rid) == ESTADO_FALHA_HOLOG
-    assert any("não configurada" in linha for linha in executor.ler_log(rid, "holog")["linhas"])
+    assert any("Chave SSH da esteira não encontrada" in linha for linha in executor.ler_log(rid, "holog")["linhas"])
 
 
-def test_ramo_e_escapado_no_comando(logs, monkeypatch):
-    rid = _criar_release(ESTADO_EM_HOLOG)
+@pytest.mark.parametrize(("ramo", "commit"), [("feat/x; rm -rf /", None), ("feat/x --sem-testes", None),
+                                              ("feat/../x", None), ("feat/x", "abc1234; id")])
+def test_ramo_ou_commit_invalido_nem_conecta(logs, monkeypatch, ramo, commit):
+    """O servidor separa os argumentos por espaço: nome com espaço ou caractere estranho é recusado antes."""
     comandos: list[str] = []
     _simular_ssh(monkeypatch, [], 0, comandos)
-
-    async def cenario():
-        executor.iniciar_operacao(rid, "holog", "feat/x; rm -rf /")
-        await asyncio.gather(*executor._tarefas)
-
-    asyncio.run(cenario())
-    assert "'feat/x; rm -rf /'" in comandos[0]
+    with pytest.raises(ValueError):
+        executor.iniciar_operacao(uuid.uuid4(), "prod" if commit else "holog", ramo, commit)
+    assert comandos == [] and executor.operacao_em_andamento() is None
 
 
 # ------------------------------------------------------------------ commit & push local

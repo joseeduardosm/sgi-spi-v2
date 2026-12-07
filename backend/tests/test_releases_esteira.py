@@ -132,7 +132,7 @@ def test_holog_grava_resultado_pelo_codigo_de_saida(logs, monkeypatch, codigo, e
     assert executor.ler_log(rid, "holog")["codigo_saida"] == codigo
     assert "--copiar-banco-producao" in comandos[0] and "--backup-rollback" not in comandos[0]
     # Só os argumentos do sgi-atualizar-servidor: o servidor busca o branch e roda o script dessa versão
-    assert comandos[0].startswith("sgi-atualizar-servidor --ramo feat/x ") and "--descartar-alteracoes-locais" in comandos[0]
+    assert comandos[0].startswith("--ramo feat/x ") and "--descartar-alteracoes-locais" in comandos[0]
 
 
 def test_prod_usa_backup_e_rollback_sem_testes_e_o_commit_testado(logs, monkeypatch):

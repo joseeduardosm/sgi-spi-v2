@@ -138,8 +138,8 @@ def _conectar_ssh(host: str, usuario: str) -> paramiko.SSHClient:
 def _executar_ssh(host: str, usuario: str, comando: str, arquivo) -> int:
     """
     Roda `comando` no servidor (bloqueante; chamar em thread), grava cada linha em
-    `arquivo` assim que chega e devolve o código de saída. Com a chave da esteira, o
-    servidor ignora o nome do programa e só usa os argumentos (command= no authorized_keys).
+    `arquivo` assim que chega e devolve o código de saída. Com a chave da esteira o servidor
+    sempre roda o sgi-atualizar-servidor (command= no authorized_keys) e `comando` são só os argumentos.
     """
     cliente = _conectar_ssh(host, usuario)
     try:
@@ -207,7 +207,7 @@ def _comando_atualizar(ramo: str, commit: str | None, opcoes: str) -> str:
         raise ValueError(f"Nome de branch inválido: {ramo!r}")
     if commit and not COMMIT_VALIDO.fullmatch(commit):
         raise ValueError(f"Commit inválido: {commit!r}")
-    return f"sgi-atualizar-servidor --ramo {ramo}" + (f" --commit {commit}" if commit else "") + f" {opcoes}"
+    return f"--ramo {ramo}" + (f" --commit {commit}" if commit else "") + f" {opcoes}"
 
 
 MARCADOR_TESTES = "__testes__:"

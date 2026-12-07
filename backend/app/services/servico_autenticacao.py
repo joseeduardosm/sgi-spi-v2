@@ -110,5 +110,6 @@ def para_usuario_sessao(usuario: Usuario) -> UsuarioSessao:
         campos_pendentes=servico_perfil.campos_pendentes(usuario),
         revisao_obrigatoria=servico_perfil.revisao_vencida(usuario),
         conta_root=servico_perfil.dispensado(usuario),
+        somente_aprovacao_release=servico_perfil.somente_aprovacao_release(usuario),
         tema=usuario.tema if usuario.tema in ("claro", "escuro") else "auto",
     )

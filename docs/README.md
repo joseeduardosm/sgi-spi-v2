@@ -11,6 +11,7 @@ Esta pasta é parte do código-fonte. Ela é a referência para o desenvolviment
 | [api.md](api.md) | Finalidade, arquitetura, URL base, convenções, formato de erros, índice de endpoints |
 | [autenticacao.md](autenticacao.md) | Login local e LDAP, token JWT, perfil institucional, papéis, ACL e integração com o Angular |
 | [endpoints/autenticacao.md](endpoints/autenticacao.md) | `/api/autenticacao/*`: login, sessão e próprio perfil |
+| [endpoints/releases.md](endpoints/releases.md) | `/api/releases/*` e `/api/aprovacoes/releases/*`: esteira de releases e aprovação pelos aprovadores |
 | [endpoints/usuarios.md](endpoints/usuarios.md) | `/api/usuarios/*`: cadastro de usuários |
 | [endpoints/setores.md](endpoints/setores.md) | `/api/setores/*`: setores e membros |
 | [endpoints/acl.md](endpoints/acl.md) | `/api/acl/*`: recursos, regras e acessos efetivos |

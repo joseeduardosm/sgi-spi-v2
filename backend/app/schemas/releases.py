@@ -60,6 +60,33 @@ class SaidaUsuarioSimples(BaseModel):
     model_config = {"from_attributes": True, "populate_by_name": True}
 
 
+class SaidaAprovador(BaseModel):
+    """Aprovador de uma rodada e a resposta dele."""
+    id: uuid.UUID
+    usuario: SaidaUsuarioSimples
+    situacao: str = Field(..., description="pendente, aprovado, reprovado ou encerrado (a rodada terminou sem a resposta dele).")
+    justificativa: str | None = Field(None, description="Da reprovação, ou da aprovação feita pelo root no lugar dele.")
+    respondido_em: datetime | None = None
+    respondido_por: int | None = Field(None, description="Preenchido quando quem respondeu foi o root (prazo vencido).")
+    email_enviado_em: datetime | None = Field(None, description="Convite enviado (a holog subiu).")
+    lembrete_vespera_em: datetime | None = None
+    lembrete_prazo_em: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class SaidaEventoHistorico(BaseModel):
+    """Evento da aprovação: enviada, convites_enviados, holog_falhou, aprovado, reprovado, aprovado_em_nome, release_aprovada, cobranca, lembrete, aprovador_trocado."""
+    rodada: int
+    evento: str
+    autor_nome: str
+    texto: str | None = Field(None, description="Instruções (enviada; HTML limpo) ou justificativa.")
+    dados: dict
+    em: datetime
+
+    model_config = {"from_attributes": True}
+
+
 class SaidaRelease(BaseModel):
     """Dados de uma release para exibição no frontend."""
     id: uuid.UUID
@@ -81,19 +108,55 @@ class SaidaRelease(BaseModel):
     testes_resumo: str | None = None
     testes_commit: str | None = None
     testes_em: datetime | None = None
+    # Aprovação (decisão de 2026-12-07)
+    rodada: int = Field(0, description="Rodada de aprovação atual (cada envio para a homologação abre uma; 0 = nunca enviada).")
+    instrucoes_teste: str | None = Field(None, description="O que os aprovadores devem testar (HTML limpo).")
+    prazo_teste: datetime | None = Field(None, description="Prazo para testar (data e hora).")
+    aprovadores_atuais: list[SaidaAprovador] = Field(default_factory=list, description="Aprovadores da rodada atual.")
 
     model_config = {"from_attributes": True, "populate_by_name": True}
 
 
-class EntradaAprovarRelease(BaseModel):
-    """Dados para aprovar uma release (comentário opcional)."""
-    comentario: str | None = Field(None, max_length=500)
+class EntradaEnvioHolog(BaseModel):
+    """Envio para a homologação: aprovadores, o que testar e o prazo."""
+    aprovadores_ids: list[int] = Field(..., min_length=1, description="1 ou N usuários que aprovam a release (todos precisam aprovar).")
+    instrucoes: str = Field(..., min_length=1, max_length=50000, description="O que os aprovadores devem testar (HTML; limpo no servidor).")
+    prazo: datetime = Field(..., description="Prazo para testar (data e hora, no futuro; sem fuso, vale o de São Paulo).")
+
+
+class EntradaTrocarAprovador(BaseModel):
+    """Troca de um aprovador pendente."""
+    usuario_id: int
+
+
+class EntradaJustificativa(BaseModel):
+    """Justificativa (reprovação ou aprovação no lugar do aprovador)."""
+    justificativa: str = Field(..., min_length=5, max_length=2000)
+
+
+class SaidaAprovadorResumo(BaseModel):
+    """Aprovador como o próprio aprovador vê (nome e situação)."""
+    nome: str
+    situacao: str
+
+
+class SaidaAprovacao(BaseModel):
+    """Release vista pelo aprovador (tela dedicada do dev)."""
+    release_id: uuid.UUID
+    nome: str
+    descricao: str | None
+    estado: str
+    rodada: int
+    instrucoes_teste: str | None
+    prazo_teste: datetime | None
+    prazo_vencido: bool
+    link_homologacao: str
+    minha_situacao: str = Field(..., description="Situação do usuário logado nesta rodada.")
+    minha_justificativa: str | None = None
+    pode_responder: bool = Field(..., description="Rodada liberada (holog no ar) e resposta dele pendente.")
+    aprovadores: list[SaidaAprovadorResumo]
 
 
 class EntradaCommitPush(BaseModel):
     mensagem: str = Field(..., min_length=1, max_length=500)
 
-
-class EntradaReprovarRelease(BaseModel):
-    """Dados para reprovar uma release (motivo obrigatório)."""
-    comentario: str = Field(..., min_length=5, max_length=500, description="Motivo da reprovação")

@@ -47,7 +47,7 @@ import paramiko
 from app.core.banco import FabricaSessao
 from app.core.configuracao import obter_configuracao
 from app.models.release import TESTES_APROVADOS, TESTES_FALHARAM, TESTES_NAO_EXECUTADOS
-from app.services.releases import github, servico_releases
+from app.services.releases import aprovacao, github, servico_releases
 
 registro_log = logging.getLogger(__name__)
 
@@ -195,6 +195,9 @@ async def _rodar(release_id: uuid.UUID, operacao: str, host: str, usuario: str, 
                 try:
                     with FabricaSessao() as sessao:
                         servico_releases.registrar_resultado(sessao, release_id, operacao, codigo == 0)
+                        # Holog no ar: convite por e-mail a cada aprovador da rodada (falha: só o histórico)
+                        if operacao == "holog":
+                            aprovacao.holog_concluida(sessao, release_id, codigo == 0)
                         sessao.commit()
                     if operacao == "holog":
                         arquivo.flush()

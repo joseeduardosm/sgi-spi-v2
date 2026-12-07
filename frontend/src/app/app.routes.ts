@@ -5,7 +5,7 @@ import { inject } from '@angular/core';
 import { Routes } from '@angular/router';
 
 import { guardaAcl, guardaChamados, guardaPainelExecutivo, guardaPerfil, guardaRede } from './core/acesso/acesso.guards';
-import { guardaAutenticacao, guardaContaRoot, guardaPapel, guardaVisitante } from './core/autenticacao/autenticacao.guards';
+import { guardaAutenticacao, guardaContaRoot, guardaForaDaAprovacao, guardaPapel, guardaVisitante } from './core/autenticacao/autenticacao.guards';
 import { AutenticacaoService } from './core/autenticacao/autenticacao.service';
 
 /**
@@ -50,12 +50,23 @@ export const rotas: Routes = [
     ],
   },
   {
+    // Aprovação de releases: tela dedicada, sem o layout do SGI. No dev é tudo o que quem não é root enxerga.
+    path: 'aprovacoes',
+    canActivate: [guardaAutenticacao],
+    loadComponent: () => import('./features/aprovacoes-release/layout-aprovacao.component').then((m) => m.LayoutAprovacaoComponent),
+    children: [
+      { path: '', title: 'Aprovação de releases | SGI SPI', loadComponent: () => import('./features/aprovacoes-release/lista-aprovacoes.component').then((m) => m.ListaAprovacoesComponent) },
+      { path: ':id', title: 'Aprovar release | SGI SPI', loadComponent: () => import('./features/aprovacoes-release/aprovacao-release.component').then((m) => m.AprovacaoReleaseComponent) },
+    ],
+  },
+  {
     // Rotas autenticadas, exibidas dentro do layout com barra lateral.
     // Cada módulo novo entra como filho desta rota e ganha um item em core/navegacao/navegacao.ts.
     path: '',
     loadComponent: () =>
       import('./shared/layout/layout-autenticado/layout-autenticado.component').then((m) => m.LayoutAutenticadoComponent),
-    canActivate: [guardaAutenticacao],
+    // guardaForaDaAprovacao: no dev, quem não é root vai para a tela de aprovação de releases
+    canActivate: [guardaAutenticacao, guardaForaDaAprovacao],
     // Com o perfil pendente, só /perfil fica acessível
     canActivateChild: [guardaPerfil],
     children: [

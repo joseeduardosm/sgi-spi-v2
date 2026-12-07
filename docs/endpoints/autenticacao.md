@@ -48,6 +48,7 @@ Valida login e senha e emite um token JWT de acesso. Com um diretório LDAP ativ
 | `campos_pendentes` | string[] | Campos obrigatórios não preenchidos (ex.: `["ramal", "andar"]`) |
 | `revisao_obrigatoria` | boolean | Perfil ainda não confirmado no mês civil atual (ou nunca confirmado) |
 | `conta_root` | boolean | Conta administrativa principal (login `LOGIN_ADMIN`): dispensada da confirmação do perfil e única com acesso à Notificações |
+| `somente_aprovacao_release` | boolean | No dev (`AMBIENTE=desenvolvimento`), quem não é a conta root só tem a aprovação de releases: o resto da API responde `403 somente_aprovacao_release` (ver [releases.md](releases.md)) |
 | `tema` | string | Tema da interface escolhido pelo usuário: `claro`, `escuro` ou `auto` (segue o sistema operacional; padrão) |
 
 ```json

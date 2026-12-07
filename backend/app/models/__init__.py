@@ -61,11 +61,13 @@ from app.models.tarefas import (
 )
 from app.models.usuario import OrigemUsuario, Papel, Usuario
 from app.models.wiki import WikiArtigo, WikiArtigoAutor, WikiLivro, WikiRevisao
-from app.models.release import Release
+from app.models.release import Release, ReleaseAprovador, ReleaseHistorico
 
 # Nomes exportados por `from app.models import *`
 __all__ = [
     "Release",
+    "ReleaseAprovador",
+    "ReleaseHistorico",
     "WikiArtigo",
     "WikiArtigoAutor",
     "WikiLivro",

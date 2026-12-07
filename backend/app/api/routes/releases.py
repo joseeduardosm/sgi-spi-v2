@@ -33,13 +33,15 @@ from app.api.respostas import INVALIDO, RESPOSTAS_AUTENTICADAS, resposta_nao_enc
 from app.core.erros import ErroApi
 from app.models.usuario import Usuario
 from app.schemas.releases import (
-    EntradaAprovarRelease,
     EntradaCommitPush,
     EntradaCriarRelease,
-    EntradaReprovarRelease,
+    EntradaEnvioHolog,
+    EntradaJustificativa,
+    EntradaTrocarAprovador,
+    SaidaEventoHistorico,
     SaidaRelease,
 )
-from app.services.releases import executor, github, servico_releases
+from app.services.releases import aprovacao, executor, github, servico_releases
 from app.services.releases.servico_releases import ErroRelease
 
 roteador = APIRouter(prefix="/releases", tags=["Releases"], responses=RESPOSTAS_AUTENTICADAS)
@@ -133,41 +135,57 @@ def obter(
 
 
 # ---------------------------------------------------------------------------
-# Ações de aprovação
+# Aprovação (os aprovadores respondem em app/api/routes/aprovacoes_release.py)
 # ---------------------------------------------------------------------------
+@roteador.get(
+    "/{release_id}/historico",
+    response_model=list[SaidaEventoHistorico],
+    summary="Histórico da aprovação",
+    description="Todas as rodadas: envio (aprovadores, o que testar, prazo), convites, respostas, lembretes e ações do root.",
+)
+def historico(release_id: uuid.UUID, sessao=Depends(obter_sessao), _: Usuario = Depends(_root)) -> list[SaidaEventoHistorico]:
+    with _traduzir():
+        return servico_releases.obter(sessao, release_id).historico  # type: ignore[return-value]
+
 
 @roteador.post(
-    "/{release_id}/aprovar",
+    "/{release_id}/aprovadores/{aprovador_id}/cobrar",
     response_model=SaidaRelease,
-    summary="Aprova a release",
+    summary="Cobra o aprovador pendente",
+    description="Reenvia o convite por e-mail (fica no histórico, com o resultado do envio).",
 )
-def aprovar(
-    release_id: uuid.UUID,
-    entrada: EntradaAprovarRelease,
-    sessao=Depends(obter_sessao),
-    usuario: Usuario = Depends(_root),
-) -> SaidaRelease:
+def cobrar(release_id: uuid.UUID, aprovador_id: uuid.UUID, sessao=Depends(obter_sessao), usuario: Usuario = Depends(_root)) -> SaidaRelease:
     with _traduzir():
-        _exigir_sem_operacao(release_id)
-        release = servico_releases.aprovar(sessao, release_id, usuario, entrada.comentario)
+        aprovacao.cobrar(sessao, release_id, aprovador_id, usuario)
         sessao.commit()
         return servico_releases.obter(sessao, release_id)  # type: ignore[return-value]
 
 
 @roteador.post(
-    "/{release_id}/reprovar",
+    "/{release_id}/aprovadores/{aprovador_id}/trocar",
     response_model=SaidaRelease,
-    summary="Reprova a release",
+    summary="Troca o aprovador pendente",
+    description="O novo aprovador entra na rodada atual e recebe o convite na hora, se a homologação já está no ar.",
 )
-def reprovar(
-    release_id: uuid.UUID,
-    entrada: EntradaReprovarRelease,
-    sessao=Depends(obter_sessao),
-    usuario: Usuario = Depends(_root),
-) -> SaidaRelease:
+def trocar_aprovador(release_id: uuid.UUID, aprovador_id: uuid.UUID, entrada: EntradaTrocarAprovador, sessao=Depends(obter_sessao),
+                     usuario: Usuario = Depends(_root)) -> SaidaRelease:
+    with _traduzir():
+        aprovacao.trocar_aprovador(sessao, release_id, aprovador_id, entrada.usuario_id, usuario)
+        sessao.commit()
+        return servico_releases.obter(sessao, release_id)  # type: ignore[return-value]
+
+
+@roteador.post(
+    "/{release_id}/aprovadores/{aprovador_id}/aprovar-em-nome",
+    response_model=SaidaRelease,
+    summary="Aprova no lugar do aprovador (prazo vencido)",
+    description="Só depois do prazo para testar e com justificativa (`409 prazo_em_curso` antes do prazo).",
+)
+def aprovar_em_nome(release_id: uuid.UUID, aprovador_id: uuid.UUID, entrada: EntradaJustificativa, sessao=Depends(obter_sessao),
+                    usuario: Usuario = Depends(_root)) -> SaidaRelease:
     with _traduzir():
         _exigir_sem_operacao(release_id)
-        release = servico_releases.reprovar(sessao, release_id, usuario, entrada.comentario)
+        aprovacao.aprovar_em_nome(sessao, release_id, aprovador_id, usuario, entrada.justificativa)
         sessao.commit()
         return servico_releases.obter(sessao, release_id)  # type: ignore[return-value]
 
@@ -206,17 +224,22 @@ def _iniciar(sessao, release_id: uuid.UUID, operacao: str, marcar) -> StreamingR
 
 @roteador.post(
     "/{release_id}/provisionar-holog",
-    summary="Atualiza a homologação com o código desta release",
-    description="No servidor 10.23.0.253: manutenção, código do branch, cópia do banco de produção, build e "
-                "restart; depois, com o sistema no ar, os testes automáticos (o resultado fica na release e não "
-                "impede a validação). Roda em segundo plano; a resposta é SSE com o log em tempo real.",
+    summary="Envia para a homologação, com os aprovadores",
+    description="Abre uma rodada de aprovação (`aprovadores_ids`, `instrucoes` em HTML, `prazo` em data e hora) e atualiza o "
+                "servidor 10.23.0.253: manutenção, código do branch, cópia do banco de produção, build e restart; depois, com o "
+                "sistema no ar, os testes automáticos. Se a atualização der certo, cada aprovador recebe o e-mail com o link da "
+                "homologação, o que validar e o link da tela de aprovação; se falhar, ninguém é avisado. "
+                "Roda em segundo plano; a resposta é SSE com o log em tempo real.",
 )
 async def provisionar_holog(
     release_id: uuid.UUID,
+    entrada: EntradaEnvioHolog,
     sessao=Depends(obter_sessao),
-    _: Usuario = Depends(_root),
+    usuario: Usuario = Depends(_root),
 ) -> StreamingResponse:
-    return _iniciar(sessao, release_id, "holog", servico_releases.marcar_em_holog)
+    def marcar(sessao, rid):
+        return aprovacao.enviar_para_homologacao(sessao, rid, usuario, entrada.aprovadores_ids, entrada.instrucoes, entrada.prazo)
+    return _iniciar(sessao, release_id, "holog", marcar)
 
 
 @roteador.post(

@@ -98,6 +98,9 @@ class Mensagem:
     responder_para: list[str] = field(default_factory=list)
     anexos: list[AnexoEmail] = field(default_factory=list)
     imagens: list[ImagemEmbutida] = field(default_factory=list)
+    # Sai de verdade mesmo em modo homologação. Só os e-mails da aprovação de releases usam: o dev (0.252) roda em
+    # modo homologação, mas os aprovadores precisam receber o convite e os lembretes (decisão de 2026-12-07)
+    envio_real: bool = False
 
 
 def _traduzir(erro: Exception, parametros: ParametrosSmtp) -> str:
@@ -218,7 +221,7 @@ def enviar(parametros: ParametrosSmtp, mensagem: Mensagem) -> ResultadoSmtp:
     # Homologação: não conecta ao servidor; o envio fica registrado como simulado
     from app.core.configuracao import obter_configuracao
 
-    if obter_configuracao().modo_homologacao:
+    if obter_configuracao().modo_homologacao and not mensagem.envio_real:
         return ResultadoSmtp(True, _ms(inicio), f"{SIMULADO} {len(destinatarios)} destinatário(s), nada saiu do servidor.", email["Message-ID"], simulado=True)
     try:
         conexao = _conectar(parametros)

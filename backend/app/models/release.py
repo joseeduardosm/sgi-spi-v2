@@ -12,8 +12,11 @@ Uma release representa um branch do GitHub e percorre os estados:
 desenvolvimento → em_holog → aprovada/reprovada → em_producao → concluida.
 Se o provisionamento da holog ou o deploy falhar: falha_holog / falha_producao
 (dá para tentar a mesma etapa de novo).
-O histórico de quem aprovou, quando foi para holog e quando foi para produção
-fica registrado nos campos de auditoria.
+Aprovação (decisão de 2026-12-07): ao enviar para a homologação, o dev escolhe
+1 ou N aprovadores, escreve o que testar (texto rico) e o prazo (data e hora).
+Cada envio é uma rodada. Com a holog no ar, cada aprovador recebe e-mail; a
+release fica aprovada quando todos aprovam, e uma reprovação (com
+justificativa) reprova a rodada na hora. Tudo fica em ReleaseHistorico.
 
 NEGÓCIO:
 Permite que toda a esteira de CI/CD (criar branch, provisionar ambientes,
@@ -28,7 +31,7 @@ import uuid
 from datetime import datetime
 
 import sqlalchemy as sa
-from sqlalchemy import DateTime, ForeignKey, String, Text, Uuid
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.banco import Base, agora_utc
@@ -102,6 +105,78 @@ class Release(Base):
     testes_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     prod_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    # Rodada de aprovação atual (cada envio para a homologação abre uma nova; 0 = nunca enviada)
+    rodada: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # O que os aprovadores devem testar (HTML limpo) e até quando
+    instrucoes_teste: Mapped[str | None] = mapped_column(Text)
+    prazo_teste: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     # Relacionamentos para leitura fácil nos schemas
     criador = relationship("Usuario", foreign_keys=[criado_por], lazy="select")
     aprovador = relationship("Usuario", foreign_keys=[aprovado_por], lazy="select")
+    aprovadores = relationship("ReleaseAprovador", back_populates="release", cascade="all, delete-orphan",
+                               order_by="ReleaseAprovador.criado_em", lazy="selectin")
+    historico = relationship("ReleaseHistorico", back_populates="release", cascade="all, delete-orphan",
+                             order_by="ReleaseHistorico.em", lazy="select")
+
+    @property
+    def aprovadores_atuais(self) -> list["ReleaseAprovador"]:
+        """Aprovadores da rodada atual (lido pelo schema de saída)."""
+        return self.aprovadores_da_rodada()
+
+    def aprovadores_da_rodada(self) -> list["ReleaseAprovador"]:
+        """Aprovadores da rodada atual (sem os substituídos)."""
+        return [a for a in self.aprovadores if a.rodada == self.rodada and a.situacao != APROVADOR_SUBSTITUIDO]
+
+
+# Situação de cada aprovador numa rodada
+APROVADOR_PENDENTE = "pendente"
+APROVADOR_APROVADO = "aprovado"
+APROVADOR_REPROVADO = "reprovado"
+APROVADOR_ENCERRADO = "encerrado"  # a rodada terminou (reprovada por outro ou reenviada) sem a resposta dele
+APROVADOR_SUBSTITUIDO = "substituido"  # o root trocou o aprovador
+
+
+class ReleaseAprovador(Base):
+    """Um aprovador de uma rodada da release: a resposta dele e os e-mails enviados."""
+
+    __tablename__ = "releases_aprovadores"
+    __table_args__ = (UniqueConstraint("release_id", "rodada", "usuario_id", name="uq_releases_aprovadores_rodada_usuario"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    release_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("releases.id", ondelete="CASCADE"), index=True)
+    rodada: Mapped[int] = mapped_column(Integer)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), index=True)
+    situacao: Mapped[str] = mapped_column(String(20), default=APROVADOR_PENDENTE, server_default=APROVADOR_PENDENTE)
+    # Justificativa da reprovação (obrigatória) ou da aprovação feita pelo root no lugar do aprovador
+    justificativa: Mapped[str | None] = mapped_column(Text)
+    respondido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Quem respondeu, quando não foi o próprio aprovador (o root, no prazo vencido)
+    respondido_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
+    # E-mails: convite (depois que a holog sobe) e lembretes (véspera e no prazo)
+    email_enviado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lembrete_vespera_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lembrete_prazo_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc, server_default=sa.func.now())
+
+    release = relationship("Release", back_populates="aprovadores")
+    usuario = relationship("Usuario", foreign_keys=[usuario_id], lazy="joined")
+
+
+class ReleaseHistorico(Base):
+    """Evento da aprovação da release (envio, e-mails, aprovação, reprovação, lembretes, ações do root)."""
+
+    __tablename__ = "releases_historico"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    release_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("releases.id", ondelete="CASCADE"), index=True)
+    rodada: Mapped[int] = mapped_column(Integer)
+    # Ex.: enviada, convites_enviados, holog_falhou, aprovado, reprovado, release_aprovada, cobranca, lembrete, aprovador_trocado
+    evento: Mapped[str] = mapped_column(String(40))
+    autor_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
+    autor_nome: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    texto: Mapped[str | None] = mapped_column(Text)
+    dados: Mapped[dict] = mapped_column(JSON, default=dict)
+    em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc, server_default=sa.func.now())
+
+    release = relationship("Release", back_populates="historico")

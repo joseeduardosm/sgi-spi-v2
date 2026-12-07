@@ -6,7 +6,7 @@ import { inject, Injectable } from '@angular/core';
 
 import { ambiente } from '../../../environments/ambiente';
 import { AutenticacaoService } from '../../core/autenticacao/autenticacao.service';
-import { LogOperacao, OperacaoEmAndamento, OperacaoRelease, Release } from './releases.models';
+import { EventoHistoricoRelease, LogOperacao, OperacaoEmAndamento, OperacaoRelease, Release } from './releases.models';
 
 @Injectable({ providedIn: 'root' })
 export class ReleasesApiService {
@@ -26,12 +26,24 @@ export class ReleasesApiService {
     return this.http.post<Release>(this.base, dados);
   }
 
-  aprovar(id: string, comentario: string) {
-    return this.http.post<Release>(`${this.base}/${id}/aprovar`, { comentario });
+  /** Histórico da aprovação (todas as rodadas). */
+  historico(id: string) {
+    return this.http.get<EventoHistoricoRelease[]>(`${this.base}/${id}/historico`);
   }
 
-  reprovar(id: string, comentario: string) {
-    return this.http.post<Release>(`${this.base}/${id}/reprovar`, { comentario });
+  /** Reenvia o convite ao aprovador pendente. */
+  cobrar(id: string, aprovadorId: string) {
+    return this.http.post<Release>(`${this.base}/${id}/aprovadores/${aprovadorId}/cobrar`, {});
+  }
+
+  /** Troca o aprovador pendente por outro usuário. */
+  trocarAprovador(id: string, aprovadorId: string, usuarioId: number) {
+    return this.http.post<Release>(`${this.base}/${id}/aprovadores/${aprovadorId}/trocar`, { usuario_id: usuarioId });
+  }
+
+  /** Prazo vencido: o root aprova no lugar do aprovador, com justificativa. */
+  aprovarEmNome(id: string, aprovadorId: string, justificativa: string) {
+    return this.http.post<Release>(`${this.base}/${id}/aprovadores/${aprovadorId}/aprovar-em-nome`, { justificativa });
   }
 
   obterLog(id: string, operacao: OperacaoRelease) {

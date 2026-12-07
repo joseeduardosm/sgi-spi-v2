@@ -61,6 +61,63 @@ export interface Release {
   testes_em: string | null;
   criador: UsuarioSimples | null;
   aprovador: UsuarioSimples | null;
+  /** Rodada de aprovação atual (cada envio para a homologação abre uma; 0 = nunca enviada). */
+  rodada: number;
+  /** O que os aprovadores devem testar (HTML limpo pelo servidor). */
+  instrucoes_teste: string | null;
+  prazo_teste: string | null;
+  aprovadores_atuais: AprovadorRelease[];
+}
+
+export type SituacaoAprovador = 'pendente' | 'aprovado' | 'reprovado' | 'encerrado' | 'substituido';
+
+export const ROTULOS_APROVADOR: Record<SituacaoAprovador, string> = {
+  pendente: 'Pendente',
+  aprovado: 'Aprovado',
+  reprovado: 'Reprovado',
+  encerrado: 'Encerrado sem resposta',
+  substituido: 'Substituído',
+};
+
+/** Aprovador de uma rodada e a resposta dele. */
+export interface AprovadorRelease {
+  id: string;
+  usuario: { id: number; nome: string };
+  situacao: SituacaoAprovador;
+  justificativa: string | null;
+  respondido_em: string | null;
+  /** Preenchido quando o root aprovou no lugar dele (prazo vencido). */
+  respondido_por: number | null;
+  email_enviado_em: string | null;
+  lembrete_vespera_em: string | null;
+  lembrete_prazo_em: string | null;
+}
+
+/** Evento do histórico da aprovação. */
+export interface EventoHistoricoRelease {
+  rodada: number;
+  evento: string;
+  autor_nome: string;
+  texto: string | null;
+  dados: Record<string, unknown>;
+  em: string;
+}
+
+/** Release vista pelo aprovador (tela dedicada do dev). */
+export interface AprovacaoRelease {
+  release_id: string;
+  nome: string;
+  descricao: string | null;
+  estado: EstadoRelease;
+  rodada: number;
+  instrucoes_teste: string | null;
+  prazo_teste: string | null;
+  prazo_vencido: boolean;
+  link_homologacao: string;
+  minha_situacao: SituacaoAprovador;
+  minha_justificativa: string | null;
+  pode_responder: boolean;
+  aprovadores: { nome: string; situacao: SituacaoAprovador }[];
 }
 
 export const ROTULOS_ESTADO: Record<EstadoRelease, string> = {

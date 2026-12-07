@@ -84,6 +84,16 @@ def dispensado(usuario: Usuario) -> bool:
     return usuario.login.strip().lower() == obter_configuracao().login_admin.strip().lower()
 
 
+def somente_aprovacao_release(usuario: Usuario) -> bool:
+    """No dev (`AMBIENTE=desenvolvimento`), quem não é a conta root só usa a tela de aprovação de releases.
+
+    Decisão de 2026-12-07: o aprovador entra no dev só para aprovar ou reprovar; o banco do dev é cópia da produção, então
+    o resto do SGI fica fechado (no front e na API). A personificação pelo root não é restringida.
+    """
+    return (obter_configuracao().ambiente == "desenvolvimento" and not dispensado(usuario)
+            and getattr(usuario, "personificado_por", None) is None)
+
+
 def dispensado_da_confirmacao(usuario: Usuario) -> bool:
     """Não precisa completar nem confirmar o cadastro: a conta root e as **contas de integração** (`conta_integracao`).
 

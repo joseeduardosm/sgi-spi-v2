@@ -119,46 +119,6 @@ def marcar_em_holog(sessao: Session, release_id: uuid.UUID) -> Release:
     return release
 
 
-def aprovar(
-    sessao: Session,
-    release_id: uuid.UUID,
-    usuario: Usuario,
-    comentario: str | None,
-) -> Release:
-    """Aprova uma release que está em homologação."""
-    release = _carregar(sessao, release_id)
-    if release.estado != ESTADO_EM_HOLOG:
-        raise ErroRelease(
-            f"Só é possível aprovar releases que estejam em homologação (estado atual: '{release.estado}').",
-            "estado_invalido",
-        )
-    release.estado = ESTADO_APROVADA
-    release.aprovado_por = usuario.id
-    release.aprovado_em = agora_utc()
-    release.comentario = comentario
-    return release
-
-
-def reprovar(
-    sessao: Session,
-    release_id: uuid.UUID,
-    usuario: Usuario,
-    comentario: str,
-) -> Release:
-    """Reprova uma release que está em homologação."""
-    release = _carregar(sessao, release_id)
-    if release.estado != ESTADO_EM_HOLOG:
-        raise ErroRelease(
-            f"Só é possível reprovar releases que estejam em homologação (estado atual: '{release.estado}').",
-            "estado_invalido",
-        )
-    release.estado = ESTADO_REPROVADA
-    release.aprovado_por = usuario.id
-    release.aprovado_em = agora_utc()
-    release.comentario = comentario
-    return release
-
-
 def marcar_em_producao(sessao: Session, release_id: uuid.UUID) -> Release:
     """Registra que o deploy em produção foi iniciado."""
     release = _carregar(sessao, release_id)

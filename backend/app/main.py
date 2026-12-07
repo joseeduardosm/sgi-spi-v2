@@ -34,6 +34,7 @@ from app.core.erros import (
     tratar_erro_validacao,
 )
 from app.services.agendador_aniversarios import AgendadorParabens
+from app.services.releases.agendador_aprovacao import AgendadorAprovacaoRelease
 from app.services.agendador_ldap import AgendadorSincronizacaoLdap
 from app.services.chamados.tempo_real import sinalizar_encerramento
 from app.services.servico_usuarios import garantir_conta_admin
@@ -53,6 +54,8 @@ async def ciclo_de_vida(_: FastAPI) -> AsyncIterator[None]:
     # Inicia a sincronização periódica dos usuários do LDAP e o parabéns de aniversário (mensagem interna + e-mail, uma vez
     # por dia) em segundo plano. Em homologação nenhum dos dois roda: nada toca o AD nem manda mensagem às pessoas.
     agendadores = [] if config.modo_homologacao else [AgendadorSincronizacaoLdap(), AgendadorParabens()]
+    # Lembretes do prazo de aprovação das releases: só no dev, onde as releases ficam (decide sozinho em `iniciar`)
+    agendadores.append(AgendadorAprovacaoRelease())
     for agendador in agendadores:
         agendador.iniciar()
     yield

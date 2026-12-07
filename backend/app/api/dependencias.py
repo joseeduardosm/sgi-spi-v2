@@ -36,7 +36,7 @@ Importado por praticamente todos os arquivos de app/api/routes.
 from collections.abc import Callable
 
 import jwt
-from fastapi import Depends, Response, status
+from fastapi import Depends, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -66,7 +66,12 @@ CABECALHO_TOKEN_RENOVADO = "X-Token-Renovado"
 CABECALHO_TOKEN_EXPIRA_EM = "X-Token-Expira-Em"
 
 
+# No dev, o que quem não é root alcança: a sessão (login, perfil) e a aprovação de releases
+CAMINHOS_DO_APROVADOR = ("/autenticacao/", "/aprovacoes/releases")  # caminhos sem o prefixo /api
+
+
 def obter_usuario_autenticado(
+    requisicao: Request,
     resposta: Response,
     credenciais: HTTPAuthorizationCredentials | None = Depends(esquema_bearer),
     sessao: Session = Depends(obter_sessao),
@@ -111,6 +116,11 @@ def obter_usuario_autenticado(
         usuario.personificado_por = real
         # `auditar` lê isto para gravar quem realmente agiu (sem mexer nas chamadas de auditoria)
         sessao.info["personificado_por"] = (real.id, real.login)
+    # Dev: quem não é root só usa a tela de aprovação de releases (decisão de 2026-12-07)
+    if servico_perfil.somente_aprovacao_release(usuario):
+        caminho = requisicao.url.path.removeprefix("/api")
+        if not caminho.startswith(CAMINHOS_DO_APROVADOR):
+            raise ErroApi(status.HTTP_403_FORBIDDEN, "Neste servidor você só tem acesso à aprovação de releases.", "somente_aprovacao_release")
     # Quem está usando o sistema não cai: perto do vencimento, a resposta traz um token novo (só para usuário ativo)
     renovado = renovar_token(conteudo)
     if renovado:

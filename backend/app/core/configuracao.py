@@ -162,6 +162,8 @@ class Configuracao(BaseSettings):
     # Instalação: docs/manuais/releases-servidores.md
     esteira_chave_ssh: str = "/home/administrador/.ssh/sgi_esteira"
     holog_host: str = "10.23.0.253"
+    # Endereço da homologação no e-mail dos aprovadores da release
+    url_homologacao: str = "http://10.23.0.253"
     holog_user: str = "administrador"
     prod_host: str = "10.23.0.254"
     prod_user: str = "administrador"

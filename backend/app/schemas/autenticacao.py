@@ -45,6 +45,7 @@ class UsuarioSessao(BaseModel):
     campos_pendentes: list[str] = Field(default_factory=list, description="Campos obrigatórios do perfil não preenchidos.")
     revisao_obrigatoria: bool = Field(False, description="Revalidação do perfil vencida (mais de 30 dias) ou nunca feita.")
     conta_root: bool = Field(False, description="Conta administrativa principal (login `LOGIN_ADMIN`): libera a tela Notificações do sistema.")
+    somente_aprovacao_release: bool = Field(False, description="No dev: o usuário só tem a tela de aprovação de releases (o resto do SGI fica fechado).")
     tema: Literal["claro", "escuro", "auto"] = Field("auto", description="Tema da interface escolhido pelo usuário (`auto` segue o sistema operacional).")
     perfis: list[PerfilSessao] = Field(default_factory=list, description="Perfis de acesso ativos do usuário (diretos e pelos setores). **Todos valem juntos**: as ações se somam.")
     personificado_por: PersonificadorSessao | None = Field(

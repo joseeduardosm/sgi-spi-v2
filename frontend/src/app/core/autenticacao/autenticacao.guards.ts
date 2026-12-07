@@ -18,6 +18,13 @@ export const guardaAutenticacao: CanActivateFn = (_rota, estado) => {
   return inject(Router).createUrlTree(['/login'], { queryParams: { retorno: estado.url } });
 };
 
+/**
+ * No dev, quem não é root só tem a tela de aprovação de releases (decisão de 2026-12-07): o layout do SGI
+ * nem carrega, e a navegação vai para /aprovacoes. A API também recusa o resto.
+ */
+export const guardaForaDaAprovacao: CanActivateFn = () =>
+  inject(AutenticacaoService).usuario()?.somente_aprovacao_release ? inject(Router).createUrlTree(['/aprovacoes']) : true;
+
 /** Impede que um usuário já autenticado veja a tela de login. */
 export const guardaVisitante: CanActivateFn = () => {
   const autenticacao = inject(AutenticacaoService);

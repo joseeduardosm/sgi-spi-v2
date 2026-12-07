@@ -33,6 +33,8 @@ export interface Usuario {
   revisao_obrigatoria?: boolean;
   /** Conta administrativa principal (login root): única com acesso às Notificações do sistema. */
   conta_root?: boolean;
+  /** No dev: o usuário só tem a tela de aprovação de releases (o resto do SGI fica fechado). */
+  somente_aprovacao_release?: boolean;
   /** Tema da interface escolhido pelo usuário (`auto` segue o sistema operacional). */
   tema?: 'claro' | 'escuro' | 'auto';
   /** Perfis ativos do usuário (para alternar no menu do usuário) e o que vale agora. */

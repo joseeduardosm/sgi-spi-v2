@@ -28,7 +28,7 @@ test_openapi_documenta_endpoints confere a documentação das rotas reunidas.
 
 from fastapi import APIRouter
 
-from app.api.routes import acl, assinatura_email, backup, autenticacao, atalhos, menu, busca, chamados, chamados_glpi, chamados_migracao, chamados_painel, chamados_qualidade, contratacoes, documentacao, diretorio, favoritos, integracao_bookstack, integracao_glpi, integracao_sigeo, ldap, manuais, melhorias, problemas, releases, sla, painel_executivo, notificacoes, notificacoes_changelog, notificacoes_cliente_windows, notificacoes_preferencias, noticias, patrimonio, preferencias, protocolo, rede, reserva_espacos, rh, rh_admissao, rh_cargos, rh_pessoal, rh_pre_cadastro, tarefas, saude, setores, smtp, usuarios, versoes, wiki
+from app.api.routes import acl, assinatura_email, backup, autenticacao, atalhos, menu, busca, chamados, chamados_glpi, chamados_migracao, chamados_painel, chamados_qualidade, contratacoes, documentacao, diretorio, favoritos, integracao_bookstack, integracao_glpi, integracao_sigeo, ldap, manuais, melhorias, problemas, releases, aprovacoes_release, sla, painel_executivo, notificacoes, notificacoes_changelog, notificacoes_cliente_windows, notificacoes_preferencias, noticias, patrimonio, preferencias, protocolo, rede, reserva_espacos, rh, rh_admissao, rh_cargos, rh_pessoal, rh_pre_cadastro, tarefas, saude, setores, smtp, usuarios, versoes, wiki
 from app.api.routes.setup import proxy as setup_proxy
 from app.api.routes.contratos import absorcao as absorcao_contratos, alteracoes, portarias, contratos, correcoes, diario, empresas, execucao, exportacao, importacao, importacao_modelos, migracao, modelos, orcamento, parametros as parametros_contratos, rascunhos, relatorios
 
@@ -107,6 +107,7 @@ roteador_api.include_router(absorcao_contratos.roteador)
 roteador_api.include_router(diario.roteador)
 roteador_api.include_router(rascunhos.roteador)
 roteador_api.include_router(releases.roteador)
+roteador_api.include_router(aprovacoes_release.roteador)
 # Setup Agent: proxy para o serviço administrativo independente (porta 8080)
 # Exige SuperRoot; toda a lógica fica no Setup Agent
 roteador_api.include_router(setup_proxy.roteador)

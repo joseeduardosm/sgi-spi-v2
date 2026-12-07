@@ -1,6 +1,6 @@
 // Criado por José Eduardo Santana Martins
 // Este arquivo serve para a tela de detalhe de uma release: esteira visual, log em tempo real,
-// botões de provisionar a homologação, aprovar, reprovar e fazer deploy em produção.
+// envio para a homologação com os aprovadores, acompanhamento da aprovação e deploy em produção.
 // As operações rodam no servidor em segundo plano: ao reabrir a página, o log é retomado.
 
 import { DatePipe } from '@angular/common';
@@ -9,10 +9,17 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 
+import { OpcaoUsuario } from '../../core/modelos/usuario.model';
 import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto.component';
+import { SeletorUsuariosComponent } from '../../shared/componentes/seletor-usuarios/seletor-usuarios.component';
+import { EditorRicoComponent } from '../contratacoes/editor-rico.component';
+import { UsuariosApiService } from '../usuarios/usuarios-api.service';
 import { TrilhaComponent } from '../../shared/componentes/trilha/trilha.component';
 import { DialogosService } from '../../shared/servicos/dialogos.service';
-import { COR_ESTADO, EstadoRelease, OperacaoEmAndamento, OperacaoRelease, Release, ROTULOS_ESTADO, ROTULOS_TESTES } from './releases.models';
+import {
+  AprovadorRelease, COR_ESTADO, EstadoRelease, EventoHistoricoRelease, OperacaoEmAndamento, OperacaoRelease, Release, ROTULOS_APROVADOR, ROTULOS_ESTADO,
+  ROTULOS_TESTES,
+} from './releases.models';
 import { ReleasesApiService } from './releases-api.service';
 
 type Operacao = OperacaoRelease | null;
@@ -23,7 +30,7 @@ const ESTADOS_DEPLOY: EstadoRelease[] = ['aprovada', 'falha_producao'];
 
 @Component({
   selector: 'app-detalhe-release',
-  imports: [DatePipe, FormsModule, EsqueletoComponent, TrilhaComponent],
+  imports: [DatePipe, FormsModule, EsqueletoComponent, TrilhaComponent, SeletorUsuariosComponent, EditorRicoComponent],
   template: `
     <div class="cabecalho-pagina">
       <div>
@@ -130,7 +137,8 @@ const ESTADOS_DEPLOY: EstadoRelease[] = ['aprovada', 'falha_producao'];
           <div class="acao-release-bloco">
             <div>
               <strong>Homologação</strong>
-              <p>Atualiza o servidor de homologação (10.23.0.253) com o código deste branch e uma cópia do banco de produção. O sistema fica em manutenção enquanto isso.</p>
+              <p>Atualiza o servidor de homologação (10.23.0.253) com o código deste branch e uma cópia do banco de produção. O sistema fica em manutenção enquanto isso.
+                Se a atualização der certo, cada aprovador recebe um e-mail com o link da homologação e o que validar.</p>
               @if (r.estado === 'falha_holog') {
                 <p class="aviso-inline">A última tentativa falhou. Veja o log abaixo e tente de novo.</p>
               } @else if (!podeHolog(r.estado)) {
@@ -155,27 +163,36 @@ const ESTADOS_DEPLOY: EstadoRelease[] = ['aprovada', 'falha_producao'];
               class="acao-primaria"
               [class.carregando]="operacaoAtiva() === 'holog'"
               [disabled]="bloqueado() || !podeHolog(r.estado)"
-              (click)="provisionarHolog()"
+              (click)="abrirEnvio(r)"
             >
-              {{ r.estado === 'falha_holog' ? 'Tentar novamente' : 'Provisionar holog' }}
+              {{ r.estado === 'falha_holog' ? 'Tentar novamente' : 'Enviar para homologação' }}
             </button>
           </div>
 
-          <!-- Aprovar / Reprovar -->
-          @if (r.estado === 'em_holog' && operacaoAtiva() !== 'holog') {
-            <div class="acao-release-bloco">
+          @if (envioAberto()) {
+            <form class="formulario-envio-holog" (ngSubmit)="provisionarHolog()">
               <div>
-                <strong>Aprovação</strong>
-                <p>Aprovar permite o deploy em produção. Reprovar volta a release para desenvolvimento.</p>
-                @if (r.testes_situacao !== 'aprovados') {
-                  <p class="aviso-inline">Os testes automáticos não foram aprovados: mesmo aprovada, a release só vai para produção depois que eles passarem.</p>
-                }
+                <label for="aprovadores-release">Aprovadores *</label>
+                <app-seletor-usuarios idCampo="aprovadores-release" [(selecionados)]="aprovadores" [fonte]="buscarUsuarios"
+                                      textoAjuda="Quem valida a release (todos precisam aprovar)" />
               </div>
+              <div>
+                <label>O que os aprovadores devem testar *</label>
+                <app-editor-rico [(html)]="instrucoes" rotulo="O que testar" [colarFormatado]="true" />
+              </div>
+              <div>
+                <label for="prazo-release">Prazo para testar (data e hora) *</label>
+                <input id="prazo-release" name="prazo" type="datetime-local" class="campo-texto" [(ngModel)]="prazo" />
+                <p class="dica-formulario">Um dia antes e no prazo, quem ainda não respondeu recebe um lembrete por e-mail.</p>
+              </div>
+              @if (pendenciasEnvio().length) {
+                <p class="aviso-inline">{{ pendenciasEnvio().join(' · ') }}</p>
+              }
               <div class="grupo-botoes-decisao">
-                <button type="button" class="acao-perigo" [disabled]="bloqueado()" (click)="reprovar()">Reprovar</button>
-                <button type="button" class="acao-positiva" [disabled]="bloqueado()" (click)="aprovar()">Aprovar</button>
+                <button type="button" class="acao-secundaria" (click)="envioAberto.set(false)">Cancelar</button>
+                <button type="submit" class="acao-primaria" [disabled]="bloqueado() || pendenciasEnvio().length > 0">Enviar para homologação</button>
               </div>
-            </div>
+            </form>
           }
 
           <!-- Deploy Produção -->
@@ -207,6 +224,84 @@ const ESTADOS_DEPLOY: EstadoRelease[] = ['aprovada', 'falha_producao'];
 
         </div>
       </section>
+
+      <!-- Aprovação -->
+      @if (r.rodada > 0) {
+        <section class="painel-gestao painel-release" aria-label="Aprovação">
+          <div class="barra-ferramentas">
+            <div>
+              <h2>Aprovação · rodada {{ r.rodada }}</h2>
+              <p>Prazo para testar: {{ r.prazo_teste | date:'dd/MM/yyyy HH:mm' }}
+                @if (prazoVencido(r)) { <span class="texto-erro">(vencido)</span> }
+                · a release só fica aprovada quando todos aprovam; uma reprovação devolve ao desenvolvimento.</p>
+            </div>
+          </div>
+          <div class="corpo-release">
+            @if (r.estado === 'em_holog' && !convitesEnviados(r)) {
+              <p class="dica-formulario">Os aprovadores recebem o convite quando a atualização da homologação terminar com sucesso.</p>
+            }
+            <table class="tabela-gestao">
+              <thead><tr><th>Aprovador</th><th>Situação</th><th>Quando</th><th>Justificativa</th><th></th></tr></thead>
+              <tbody>
+                @for (a of r.aprovadores_atuais; track a.id) {
+                  <tr>
+                    <td>{{ a.usuario.nome }}</td>
+                    <td>{{ rotuloAprovador(a) }}@if (a.respondido_por) { <small> (pelo root)</small> }</td>
+                    <td>{{ a.respondido_em | date:'dd/MM/yyyy HH:mm' }}</td>
+                    <td>{{ a.justificativa ?? '' }}</td>
+                    <td>
+                      @if (a.situacao === 'pendente' && r.estado === 'em_holog') {
+                        <div class="grupo-botoes-decisao">
+                          <button type="button" class="acao-secundaria acao-pequena" [disabled]="bloqueado() || !convitesEnviados(r)" (click)="cobrar(a)">Cobrar</button>
+                          <button type="button" class="acao-secundaria acao-pequena" [disabled]="bloqueado()" (click)="abrirAcao(a, 'trocar')">Trocar</button>
+                          @if (prazoVencido(r)) {
+                            <button type="button" class="acao-secundaria acao-pequena" [disabled]="bloqueado()" (click)="abrirAcao(a, 'aprovar')">Aprovar no lugar</button>
+                          }
+                        </div>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+            @if (acaoAprovador(); as acao) {
+              <div class="formulario-envio-holog">
+                @if (acao.tipo === 'trocar') {
+                  <label for="novo-aprovador">Trocar {{ acao.aprovador.usuario.nome }} por</label>
+                  <app-seletor-usuarios idCampo="novo-aprovador" [multiplo]="false" [(selecionados)]="substituto" [fonte]="buscarUsuarios" />
+                } @else {
+                  <label for="justificativa-em-nome">Por que aprovar no lugar de {{ acao.aprovador.usuario.nome }}? *</label>
+                  <textarea id="justificativa-em-nome" class="campo-texto" rows="3" maxlength="2000" [(ngModel)]="justificativaEmNome"></textarea>
+                }
+                <div class="grupo-botoes-decisao">
+                  <button type="button" class="acao-secundaria" (click)="acaoAprovador.set(null)">Cancelar</button>
+                  <button type="button" class="acao-primaria" [disabled]="acao.tipo === 'trocar' ? !substituto().length : justificativaEmNome.trim().length < 5"
+                          (click)="confirmarAcao()">{{ acao.tipo === 'trocar' ? 'Trocar aprovador' : 'Aprovar no lugar' }}</button>
+                </div>
+              </div>
+            }
+            @if (r.instrucoes_teste) {
+              <details>
+                <summary>O que testar</summary>
+                <div class="conteudo-rico" [innerHTML]="r.instrucoes_teste"></div>
+              </details>
+            }
+            @if (historico().length) {
+              <details>
+                <summary>Histórico da aprovação ({{ historico().length }})</summary>
+                <ol class="historico-release">
+                  @for (h of historico(); track $index) {
+                    <li>
+                      <strong>{{ h.em | date:'dd/MM/yyyy HH:mm' }}</strong> · rodada {{ h.rodada }} · {{ rotuloEvento(h) }}
+                      @if (h.evento !== 'enviada' && h.texto) { — {{ h.texto }} }
+                    </li>
+                  }
+                </ol>
+              </details>
+            }
+          </div>
+        </section>
+      }
 
       <!-- Log em tempo real -->
       @if (linhasLog().length || operacaoAtiva()) {
@@ -247,6 +342,19 @@ export class DetalheReleaseComponent implements OnInit, OnDestroy {
   protected readonly bloqueado = computed(() => !!this.operacaoAtiva() || !!this.outraOperacao());
   protected mensagemCommit = '';
 
+  // Envio para a homologação: aprovadores, o que testar e prazo (data e hora local)
+  private readonly usuariosApi = inject(UsuariosApiService);
+  protected readonly buscarUsuarios = this.usuariosApi.opcoes;
+  protected readonly envioAberto = signal(false);
+  protected readonly aprovadores = signal<OpcaoUsuario[]>([]);
+  protected readonly instrucoes = signal('');
+  protected prazo = '';
+  // Ações sobre um aprovador pendente (trocar / aprovar no lugar) e histórico
+  protected readonly acaoAprovador = signal<{ tipo: 'trocar' | 'aprovar'; aprovador: AprovadorRelease } | null>(null);
+  protected readonly substituto = signal<OpcaoUsuario[]>([]);
+  protected justificativaEmNome = '';
+  protected readonly historico = signal<EventoHistoricoRelease[]>([]);
+
   private cancelarStream: (() => void) | null = null;
   private releaseId = '';
 
@@ -276,6 +384,9 @@ export class DetalheReleaseComponent implements OnInit, OnDestroy {
           this.release.set(r);
           this.carregando.set(false);
           if (abertura) this.retomar(r);
+          if (r.rodada > 0) {
+            this.api.historico(this.releaseId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe((h) => this.historico.set(h));
+          }
         },
         error: () => {
           this.erro.set('Release não encontrada.');
@@ -328,49 +439,103 @@ export class DetalheReleaseComponent implements OnInit, OnDestroy {
     this.ligarStream(op, (aoLinha, aoFim, aoErro) => this.api.acompanhar(this.releaseId, op, aoLinha, aoFim, aoErro));
   }
 
+  /** Abre o formulário de envio, já com os aprovadores e o roteiro da rodada anterior (se houver). */
+  protected abrirEnvio(r: Release): void {
+    if (!this.envioAberto()) {
+      this.aprovadores.set(r.aprovadores_atuais.map((a) => ({ id: a.usuario.id, login: '', nome_completo: a.usuario.nome, cargo: '', ativo: true })));
+      this.instrucoes.set(r.instrucoes_teste ?? '');
+      this.prazo = '';
+    }
+    this.envioAberto.set(true);
+  }
+
+  /** O que falta para enviar (aprovadores, o que testar, prazo futuro). */
+  protected pendenciasEnvio(): string[] {
+    const falta: string[] = [];
+    if (!this.aprovadores().length) falta.push('Escolha ao menos um aprovador');
+    if (!this.instrucoes().replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()) falta.push('Descreva o que testar');
+    const prazo = this.prazo ? new Date(this.prazo) : null;
+    if (!prazo || Number.isNaN(prazo.getTime())) falta.push('Informe o prazo (data e hora)');
+    else if (prazo.getTime() <= Date.now()) falta.push('O prazo precisa ser no futuro');
+    return falta;
+  }
+
   protected provisionarHolog(): void {
+    if (this.pendenciasEnvio().length) return;
+    const nomes = this.aprovadores().map((u) => u.nome_completo).join(', ');
     void this.dialogos.confirmar({
-      titulo: 'Provisionar a homologação?',
-      mensagem: `O servidor de homologação (10.23.0.253) vai entrar em manutenção, receber o código do branch "${this.release()?.ramo}" e ter o banco substituído por uma cópia da produção. Dados de teste feitos lá serão perdidos. Continua?`,
-      rotuloConfirmar: 'Provisionar',
+      titulo: 'Enviar para homologação?',
+      mensagem: `O servidor de homologação (10.23.0.253) vai entrar em manutenção, receber o código do branch "${this.release()?.ramo}" e ter o banco substituído por uma cópia da produção. Dados de teste feitos lá serão perdidos.\n\nSe a atualização der certo, ${nomes} ${this.aprovadores().length > 1 ? 'recebem' : 'recebe'} o e-mail para testar e aprovar. Continua?`,
+      rotuloConfirmar: 'Enviar',
     }).then((ok) => {
       if (!ok) return;
+      const corpo = { aprovadores_ids: this.aprovadores().map((u) => u.id), instrucoes: this.instrucoes(), prazo: new Date(this.prazo).toISOString() };
+      this.envioAberto.set(false);
       this.ligarStream('holog', (aoLinha, aoFim, aoErro) =>
-        this.api.iniciarStream('provisionar-holog', this.releaseId, aoLinha, aoFim, aoErro));
+        this.api.iniciarStream('provisionar-holog', this.releaseId, aoLinha, aoFim, aoErro, corpo));
     });
   }
 
-  protected aprovar(): void {
-    void this.dialogos.confirmar({
-      titulo: 'Aprovar release?',
-      mensagem: 'Ao aprovar, o botão de deploy em produção será habilitado. Confirma?',
-      rotuloConfirmar: 'Aprovar',
-    }).then((ok) => {
-      if (!ok) return;
-      this.api.aprovar(this.releaseId, '')
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          next: (r) => this.release.set(r),
-          error: (err) => void this.dialogos.confirmar({ titulo: 'Erro', mensagem: err?.error?.detalhe ?? 'Não foi possível aprovar.', rotuloConfirmar: 'OK' }),
-        });
+  protected cobrar(a: AprovadorRelease): void {
+    this.api.cobrar(this.releaseId, a.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.release.set(r);
+        this.carregarRelease();
+      },
+      error: (e) => this.dialogos.mostrarErro(e),
     });
   }
 
-  protected reprovar(): void {
-    void this.dialogos.confirmar({
-      titulo: 'Reprovar release?',
-      mensagem: 'Confirma a reprovação desta release?',
-      rotuloConfirmar: 'Reprovar',
-      perigo: true,
-    }).then((ok) => {
-      if (!ok) return;
-      this.api.reprovar(this.releaseId, '')
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          next: (r) => this.release.set(r),
-          error: (err) => void this.dialogos.confirmar({ titulo: 'Erro', mensagem: err?.error?.detalhe ?? 'Não foi possível reprovar.', rotuloConfirmar: 'OK' }),
-        });
+  protected abrirAcao(a: AprovadorRelease, tipo: 'trocar' | 'aprovar'): void {
+    this.substituto.set([]);
+    this.justificativaEmNome = '';
+    this.acaoAprovador.set({ tipo, aprovador: a });
+  }
+
+  protected confirmarAcao(): void {
+    const acao = this.acaoAprovador();
+    if (!acao) return;
+    const pedido = acao.tipo === 'trocar'
+      ? this.api.trocarAprovador(this.releaseId, acao.aprovador.id, this.substituto()[0].id)
+      : this.api.aprovarEmNome(this.releaseId, acao.aprovador.id, this.justificativaEmNome.trim());
+    pedido.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.acaoAprovador.set(null);
+        this.carregarRelease();
+      },
+      error: (e) => this.dialogos.mostrarErro(e),
     });
+  }
+
+  protected prazoVencido(r: Release): boolean {
+    return !!r.prazo_teste && new Date(r.prazo_teste).getTime() <= Date.now();
+  }
+
+  protected convitesEnviados(r: Release): boolean {
+    return r.aprovadores_atuais.some((a) => !!a.email_enviado_em);
+  }
+
+  protected rotuloAprovador(a: AprovadorRelease): string {
+    return ROTULOS_APROVADOR[a.situacao] ?? a.situacao;
+  }
+
+  /** Texto de cada evento do histórico. */
+  protected rotuloEvento(h: EventoHistoricoRelease): string {
+    const d = h.dados as Record<string, string | string[] | boolean | undefined>;
+    const lista = (v: unknown) => (Array.isArray(v) ? v.join(', ') : '');
+    switch (h.evento) {
+      case 'enviada': return `${h.autor_nome} enviou para a homologação · aprovadores: ${lista(d['aprovadores'])}`;
+      case 'convites_enviados': return `Homologação no ar · convites enviados: ${lista(d['enviados']) || 'nenhum'}${lista(d['falharam']) ? ` · sem e-mail: ${lista(d['falharam'])}` : ''}`;
+      case 'holog_falhou': return 'A atualização da homologação falhou; ninguém foi avisado';
+      case 'aprovado': return `${h.autor_nome} aprovou`;
+      case 'reprovado': return `${h.autor_nome} reprovou`;
+      case 'aprovado_em_nome': return `${h.autor_nome} aprovou no lugar de ${d['aprovador']}`;
+      case 'release_aprovada': return 'Release aprovada por todos';
+      case 'cobranca': return `${h.autor_nome} cobrou ${d['aprovador']}${d['enviado'] ? '' : ' (o e-mail não saiu)'}`;
+      case 'lembrete': return `Lembrete ${d['tipo'] === 'venceu' ? 'do prazo vencido' : 'da véspera'} para ${d['aprovador']}${d['enviado'] ? '' : ' (o e-mail não saiu)'}`;
+      case 'aprovador_trocado': return `${h.autor_nome} trocou ${d['saiu']} por ${d['entrou']}`;
+      default: return h.evento;
+    }
   }
 
   protected deployProducao(): void {

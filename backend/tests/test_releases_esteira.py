@@ -58,9 +58,12 @@ def test_falha_holog_permite_provisionar_de_novo():
 
 
 def test_falha_holog_nao_permite_aprovar():
+    """Aprovação agora é dos aprovadores da rodada (decisão de 2026-12-07); com a holog em falha, ninguém responde."""
+    from app.services.releases import aprovacao
+
     rid = _criar_release(ESTADO_FALHA_HOLOG)
     with FabricaSessao() as sessao, pytest.raises(ErroRelease):
-        servico_releases.aprovar(sessao, rid, usuario=type("U", (), {"id": None})(), comentario=None)
+        aprovacao.aprovar(sessao, rid, usuario=type("U", (), {"id": 1})())
 
 
 def test_falha_producao_permite_novo_deploy():

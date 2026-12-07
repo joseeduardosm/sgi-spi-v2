@@ -48,6 +48,11 @@ export class LoginComponent {
         const destino = this.retorno();
         // Aceita apenas caminhos internos para evitar redirecionamento aberto
         const seguro = destino?.startsWith('/') && !destino.startsWith('//') ? destino : '/';
+        // No dev, quem não é root só tem a aprovação de releases (o link do e-mail traz /aprovacoes/<id>)
+        if (usuario.somente_aprovacao_release) {
+          void this.roteador.navigateByUrl(seguro.startsWith('/aprovacoes') ? seguro : '/aprovacoes');
+          return;
+        }
         // Perfil pendente sempre leva à página "Meu perfil"
         void this.roteador.navigateByUrl(usuario.perfil_restrito ? '/perfil' : seguro);
       },

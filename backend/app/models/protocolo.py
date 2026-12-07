@@ -16,7 +16,7 @@
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.banco import Base, agora_utc
@@ -49,7 +49,12 @@ class TipoProtocolo(Base):
 class SequenciaProtocolo(Base):
     """Faixa de números de um tipo em um exercício (ano)."""
     __tablename__ = "protocolo_sequencias"
-    __table_args__ = (UniqueConstraint("tipo_id", "exercicio", name="uq_protocolo_sequencias_tipo_exercicio"),)
+    __table_args__ = (
+        UniqueConstraint("tipo_id", "exercicio", name="uq_protocolo_sequencias_tipo_exercicio"),
+        # A faixa reservada cabe dentro da sequência (fim + 1 = nenhum número liberado aos demais setores); migração f8b3c5d7e9a1
+        CheckConstraint("liberar_a_partir_de IS NULL OR (liberar_a_partir_de >= inicio AND liberar_a_partir_de <= fim + 1)",
+                        name="ck_protocolo_sequencias_liberar"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     tipo_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("protocolo_tipos.id", ondelete="CASCADE"), index=True)

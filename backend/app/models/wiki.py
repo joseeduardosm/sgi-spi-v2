@@ -25,7 +25,7 @@ Migrations: 42d3abe4f0b8_wiki_base_conhecimento.py, 5aca11b59afc_wiki_artigo_aut
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, JSON, String, Text, Uuid, text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, JSON, String, Text, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.banco import Base, agora_utc
@@ -60,6 +60,12 @@ class WikiLivro(Base):
 class WikiArtigo(Base):
     """Artigo da Base de Conhecimento. Pode ter origem em um chamado resolvido ou ser escrito diretamente."""
     __tablename__ = "wiki_artigos"
+    # Busca textual em português (título + corpo); criado pela migração 42d3abe4f0b8 e declarado aqui para o
+    # autogenerate não propor apagá-lo. Só existe no PostgreSQL (o GIN e o to_tsvector não existem em outros bancos).
+    __table_args__ = (
+        Index("ix_wiki_artigos_fts", text("to_tsvector('portuguese', titulo || ' ' || coalesce(corpo, ''))"),
+              postgresql_using="gin").ddl_if(dialect="postgresql"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     # NULL = artigo sem livro (legado / em rascunho sem categoria)
@@ -95,8 +101,8 @@ class WikiArtigoAutor(Base):
     __tablename__ = "wiki_artigo_autores"
 
     artigo_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("wiki_artigos.id", ondelete="CASCADE"),
-                                                   primary_key=True)
-    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), primary_key=True)
+                                                   primary_key=True, index=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), primary_key=True, index=True)
 
     usuario: Mapped["Usuario"] = relationship("Usuario", lazy="selectin")
 

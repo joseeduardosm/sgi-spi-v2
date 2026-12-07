@@ -466,7 +466,7 @@ def painel(sessao: Session, contrato_id: uuid.UUID, usuario: Usuario) -> PainelR
     return PainelReajuste(
         em_andamento=leitura(contrato, em_andamento, anexos) if em_andamento else None,
         vigencias_disponiveis=[
-            VigenciaDisponivel(sequencia=v.sequencia, inicio=v.inicio, fim=v.fim) for v in vigencias(contrato) if not v.retroativa
+            VigenciaDisponivel(sequencia=v.sequencia, inicio=v.inicio, fim=v.fim, retroativa=v.retroativa) for v in vigencias(contrato)
         ],
         vigencias_retroativas_disponiveis=[
             VigenciaDisponivel(sequencia=v.sequencia, inicio=v.inicio, fim=v.fim) for v in [_proxima_retroativa(contrato, reajustes)] if v is not None

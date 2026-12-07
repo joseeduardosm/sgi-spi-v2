@@ -1264,6 +1264,8 @@ export interface VigenciaDisponivel {
   sequencia: number;
   inicio: string;
   fim: string;
+  /** Vigência retroativa (anterior ao início original). */
+  retroativa?: boolean;
 }
 
 /** Resposta das rotas de reajuste. */

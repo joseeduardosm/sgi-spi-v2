@@ -212,14 +212,14 @@
       </section>
     } @else if (p.pode_editar) {
       <section class="cartao-dados" aria-labelledby="titulo-iniciar">
-        <header><div><h2 id="titulo-iniciar">Iniciar reajuste</h2><small>Um reajuste por vez; cada vigência só pode ser reajustada uma vez.</small></div></header>
+        <header><div><h2 id="titulo-iniciar">Iniciar reajuste</h2><small>Um reajuste por vez; uma vigência (inclusive retroativa) pode ter mais de um, cada um com data de efeito posterior à do anterior.</small></div></header>
         <div class="corpo">
           @if (p.vigencias_disponiveis.length) {
             <div class="grade-formulario tres-colunas">
               <div><label for="reajuste-data">Novos valores valem a partir de *</label><input id="reajuste-data" type="date" [(ngModel)]="dataEfeito" /><small class="dica-formulario">O mês dessa data é pago proporcionalmente aos dias de cada preço; na memória de cálculo dá para cobrar o mês inteiro.</small></div>
               <div><label for="reajuste-vigencia">Vigência *</label>
                 <select id="reajuste-vigencia" [(ngModel)]="vigencia">
-                  @for (v of p.vigencias_disponiveis; track v.sequencia) { <option [ngValue]="v.sequencia">{{ v.sequencia }}ª · {{ v.inicio | dataBr }} a {{ v.fim | dataBr }}</option> }
+                  @for (v of p.vigencias_disponiveis; track v.sequencia) { <option [ngValue]="v.sequencia">{{ v.sequencia }}ª · {{ v.inicio | dataBr }} a {{ v.fim | dataBr }}@if (v.retroativa) { (retroativa) }</option> }
                 </select></div>
               <div style="align-self: end; margin-bottom: 16px"><button type="button" class="acao-primaria" [disabled]="!dataEfeito || !vigencia" (click)="abrir()">Abrir reajuste</button></div>
             </div>

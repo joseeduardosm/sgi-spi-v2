@@ -520,12 +520,13 @@ class VigenciaDisponivel(BaseModel):
     sequencia: int
     inicio: date
     fim: date
+    retroativa: bool = Field(False, description="Vigência retroativa (anterior ao início original); aceita o reajuste comum e o retroativo.")
 
 
 class PainelReajuste(BaseModel):
     """Resposta das rotas de reajuste: o que está em andamento, as opções e o histórico."""
     em_andamento: LeituraReajuste | None
-    vigencias_disponiveis: list[VigenciaDisponivel] = Field(..., description="Vigências disponíveis para reajuste (podem ter reajustes anteriores concluídos).")
+    vigencias_disponiveis: list[VigenciaDisponivel] = Field(..., description="Vigências disponíveis para o reajuste comum: todas, inclusive as retroativas (podem ter reajustes anteriores concluídos).")
     vigencias_retroativas_disponiveis: list[VigenciaDisponivel] = Field(
         default_factory=list, description="Vigências retroativas que aceitam reajuste retroativo agora (da mais recente para trás, uma por vez)."
     )

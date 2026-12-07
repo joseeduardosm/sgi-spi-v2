@@ -127,8 +127,6 @@ export class FormularioContratoComponent implements OnInit {
 
   /** Contrato recém-criado aguardando configuração de meses parciais (null = sem modal). */
   protected readonly mesParcialPos = signal<{ contratoId: string; grade: GradeMesParcial } | null>(null);
-  /** Torna-se true quando o usuário salva os meses parciais ou clica em "Pular". */
-  protected readonly mesParcialDecidido = signal(false);
 
   // Janela do item (2 passos)
   protected readonly itemAberto = signal<{ passo: 1 | 2; indice: number | null } | null>(null);
@@ -526,7 +524,6 @@ export class FormularioContratoComponent implements OnInit {
         this.salvando.set(false);
         if (grade && grade.meses.length > 0) {
           // Contrato com meses parciais: exibe modal antes de redirecionar
-          this.mesParcialDecidido.set(false);
           this.mesParcialPos.set({ contratoId: contrato.id, grade });
         } else {
           void this.roteador.navigate(['/contratos', contrato.id]);

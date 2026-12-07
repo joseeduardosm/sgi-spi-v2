@@ -296,15 +296,11 @@
     <div style="padding: 0 16px 8px">
       <p>Este contrato tem meses com menos de 30 dias (início ou fim no meio do mês). Informe abaixo as quantidades reais para esses meses — ou deixe em branco para usar o cálculo automático.</p>
     </div>
-    <app-aba-meses-parciais [contratoId]="pos.contratoId" (salvo)="mesParcialDecidido.set(true)" />
+    <!-- Salvar ou pular fecha o modal e já abre o contrato -->
+    <app-aba-meses-parciais [contratoId]="pos.contratoId" (salvo)="irParaContrato()" />
     <footer style="display:flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid var(--cor-borda)">
-      @if (!mesParcialDecidido()) {
-        <small class="dica-formulario" style="margin: 0">Salve as quantidades acima ou pule para usar o cálculo automático.</small>
-        <button type="button" class="acao-secundaria" (click)="mesParcialDecidido.set(true)">Pular — usar cálculo automático</button>
-      } @else {
-        <span></span>
-        <button type="button" class="acao-primaria" (click)="irParaContrato()">Ir para o contrato →</button>
-      }
+      <small class="dica-formulario" style="margin: 0">Salve as quantidades acima ou pule para usar o cálculo automático.</small>
+      <button type="button" class="acao-secundaria" (click)="irParaContrato()">Pular — usar cálculo automático</button>
     </footer>
   </section>
 }

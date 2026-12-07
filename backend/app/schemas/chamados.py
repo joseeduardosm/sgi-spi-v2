@@ -661,7 +661,7 @@ class ConfigPainel(BaseModel):
     segundos_pagina: int = Field(15, ge=5, le=300, description="Quanto tempo cada página fica na tela quando não cabe tudo.")
     voz: bool = Field(True, description="Anunciar por voz os chamados novos.")
     cor_linha: bool = Field(True, description="Cor do prazo na linha inteira (`false`: só no selo da coluna Situação).")
-    colunas: list[Literal["abertura", "titulo", "usuario", "local", "espera", "situacao", "responsavel"]] = Field(
+    colunas: list[Literal["abertura", "titulo", "usuario", "local", "espera", "situacao", "responsavel", "prazo"]] = Field(
         default_factory=lambda: ["abertura", "titulo", "usuario", "local", "espera", "situacao"], description="Colunas mostradas (o título é obrigatório).")
 
 

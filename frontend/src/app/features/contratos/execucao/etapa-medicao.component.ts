@@ -13,6 +13,7 @@ import { valorPorExtenso } from '../../../shared/utilitarios/extenso';
 import { DialogosService } from '../../../shared/servicos/dialogos.service';
 import { PIPES_FORMATACAO } from '../../../shared/utilitarios/formatadores.pipes';
 import { DetalheCompetencia, NotaSelecionada } from '../compartilhado/contratos.models';
+import { comCienciaDeSaldo } from '../compartilhado/ciencia-saldo';
 import { ExecucaoApiService } from '../compartilhado/execucao-api.service';
 import { RascunhoServidorComponent } from '../compartilhado/rascunho-servidor.component';
 import { OpcaoEmailComponent } from '../compartilhado/opcao-email.component';
@@ -356,7 +357,7 @@ export class EtapaMedicaoComponent implements OnChanges {
       if (!ok) return;
     }
     const itens = d.itens.map((i) => ({ id: i.id, quantidade_medida: paraDecimalApi(this.medidas[i.id]), acerto: this.acertoDe(i.id).toFixed(2), despesa_variavel: !!this.marcadas[i.id] }));
-    this.api.salvarMedicao(d.contrato_id, d.id, itens, this.notas().map((n) => n.id), this.justificativa_excedente()).subscribe({
+    comCienciaDeSaldo(this.dialogos, (ciente) => this.api.salvarMedicao(d.contrato_id, d.id, itens, this.notas().map((n) => n.id), this.justificativa_excedente(), ciente)).subscribe({
       next: (novo) => {
         // Medição gravada de verdade: o rascunho da equipe não serve mais
         this.rascunhoDaEquipe()?.apagar();
@@ -425,7 +426,11 @@ export class EtapaMedicaoComponent implements OnChanges {
       segundos: 5,
     });
     if (!ok) return;
-    this.dialogos.executar(this.api.concluirMedicao(d.contrato_id, d.id, d.notas_selecionadas.map((n) => n.id), this.temAvaliacao() || this.retroativa() ? null : (this.prepostosIds() as string[]), this.temAvaliacao() || this.retroativa() ? null : Number(this.prazoContestacao())), 'Gerando a memória de cálculo…').subscribe({
+    const prepostos = this.temAvaliacao() || this.retroativa() ? null : (this.prepostosIds() as string[]);
+    const prazo = this.temAvaliacao() || this.retroativa() ? null : Number(this.prazoContestacao());
+    comCienciaDeSaldo(this.dialogos, (ciente) =>
+      this.dialogos.executar(this.api.concluirMedicao(d.contrato_id, d.id, d.notas_selecionadas.map((n) => n.id), prepostos, prazo, ciente), 'Gerando a memória de cálculo…'),
+    ).subscribe({
       next: (novo) => this.atualizado.emit(novo),
       error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível concluir a medição'),
     });

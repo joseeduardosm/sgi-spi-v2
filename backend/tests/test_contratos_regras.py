@@ -220,11 +220,12 @@ def test_ob_debita_nf_e_nf_adicional_e_saldo_fica_comprometido(cliente, admin, e
     assert (lidas["2026NE00001"]["comprometido"], lidas["2026NE00001"]["saldo_livre"]) == ("1000.00", "0.00")
     assert (lidas["2026NE00002"]["comprometido"], lidas["2026NE00002"]["saldo_livre"]) == ("1105.00", "48895.00")
 
-    # Fevereiro não pode contar só com a NE1: o saldo dela está comprometido com janeiro
+    # Fevereiro só com a NE1: o saldo dela está comprometido com janeiro, então salvar pede a ciência (decisão de 2026-12-07)
     fevereiro = cliente.get(_url(contrato, "/competencias/identificador/2026-02"), headers=gestora).json()
+    assert notas["2026NE00001"] in [n["id"] for n in fevereiro["notas_disponiveis"]]  # a NE sem saldo livre continua na lista
     itens = [{"id": i["id"], "quantidade_medida": i["quantidade_prevista"]} for i in fevereiro["itens"]]
     r = cliente.put(_url(contrato, f"/competencias/{fevereiro['id']}/medicao"), json={"itens": itens, "notas_empenho_ids": [notas["2026NE00001"]]}, headers=gestora)
-    assert r.status_code == 400 and "saldo livre" in r.json()["detalhe"]
+    assert r.status_code == 409 and r.json()["codigo"] == "saldo_ne_insuficiente" and r.json()["disponivel"] == "0.00"
 
     # NF principal (valor da medição) + NF adicional de 500: a OB debita 2.605 nas mesmas NEs, em ordem
     r = juntar_nf(cliente, base, gestora, "2105.00", "10", adicional=("500.00", "11"))
@@ -277,8 +278,8 @@ def test_varias_notas_fiscais_na_mesma_medicao(cliente, admin, equipe):  # noqa:
     assert conferir_retencao(cliente, base, gestora).status_code == 200
 
 
-def test_nf_que_passa_do_saldo_livre_das_nes_e_recusada(cliente, admin, equipe):  # noqa: F811
-    """NF maior que o saldo livre das NEs escolhidas é recusada."""
+def test_nf_que_passa_do_saldo_livre_das_nes_pede_ciencia(cliente, admin, equipe):  # noqa: F811
+    """NF maior que o saldo livre das NEs escolhidas pede a ciência (409) e segue com ela (decisão de 2026-12-07)."""
     contrato, gestora, fiscal = equipe
     _preparar_execucao(cliente, contrato, gestora)
     cliente.post(_url(contrato, "/execucao/gerar"), headers=gestora)
@@ -286,7 +287,50 @@ def test_nf_que_passa_do_saldo_livre_das_nes_e_recusada(cliente, admin, equipe):
     base, r = _medir_e_concluir(cliente, contrato, gestora, fiscal, "2026-01", [notas["2026NE00002"]])
     assert r.status_code == 200
     r = juntar_nf(cliente, base, gestora, "60000.00", "10")
-    assert r.status_code == 400 and "saldo" in r.json()["detalhe"]
+    assert r.status_code == 409 and r.json()["codigo"] == "saldo_ne_insuficiente" and r.json()["etapa"] == "nota fiscal"
+    assert (r.json()["necessario"], r.json()["disponivel"]) == ("60000.00", "50000.00")
+    r = juntar_nf(cliente, base, gestora, "60000.00", "10", ciente_falta_saldo=True)
+    assert r.status_code == 200, r.text
+
+
+def test_ob_sem_saldo_pede_ciencia_e_a_ultima_ne_fica_negativa_ate_o_reforco(cliente, admin, equipe):  # noqa: F811
+    """OB sem saldo nas NEs: pede a ciência; com ela, paga, a última NE fica negativa e o reforço (Alterar NE) acerta o saldo."""
+    from tests.apoio_contratos import cientes_de_falta_de_saldo
+
+    contrato, gestora, fiscal = equipe
+    _preparar_execucao(cliente, contrato, gestora)
+    cliente.post(_url(contrato, "/execucao/gerar"), headers=gestora)
+    notas = {n["numero"]: n["id"] for n in cliente.get(_url(contrato, "/notas-empenho"), headers=gestora).json()}
+    ne1 = notas["2026NE00001"]  # R$ 1.000,00 para uma competência de R$ 2.105,00
+    competencia = cliente.get(_url(contrato, "/competencias/identificador/2026-01"), headers=gestora).json()
+    base = _url(contrato, f"/competencias/{competencia['id']}")
+    itens = [{"id": i["id"], "quantidade_medida": i["quantidade_prevista"]} for i in competencia["itens"]]
+    assert cliente.put(f"{base}/medicao", json={"itens": itens, "notas_empenho_ids": [ne1], "ciente_falta_saldo": True}, headers=gestora).status_code == 200
+    cliente.post(f"{base}/medicao/ciencia", headers=gestora)
+    cliente.post(f"{base}/medicao/ciencia", headers=fiscal)
+    r = cliente.post(f"{base}/medicao/concluir", json=corpo_conclusao(base, [ne1]) | {"ciente_falta_saldo": True}, headers=gestora)
+    assert r.status_code == 200, r.text
+    assert juntar_nf(cliente, base, gestora, "2105.00", "10", ciente_falta_saldo=True).status_code == 200
+    assert conferir_retencao(cliente, base, gestora).status_code == 200
+    for documento in cliente.get(base, headers=gestora).json()["documentos"]:
+        cliente.post(f"{base}/checklist/{documento['id']}", files={"arquivo": ("d.pdf", PDF)}, headers=gestora)
+    cliente.post(f"{base}/cadin", data={"possui_pendencia": "false"}, files={"certidao": ("c.pdf", PDF)}, headers=gestora)
+    cliente.post(f"{base}/consolidado", headers=gestora)
+    # OB sem a ciência: 409 e nada muda
+    r = cliente.post(f"{base}/ordem-bancaria", files={"arquivo": ("ob.pdf", PDF)}, headers=gestora)
+    assert r.status_code == 409 and r.json()["codigo"] == "saldo_ne_insuficiente" and r.json()["etapa"] == "ordem bancária"
+    assert cliente.get(base, headers=gestora).json()["etapa_atual"] == "ordem_bancaria"
+    # Com a ciência: conclui e a NE fica negativa
+    r = cliente.post(f"{base}/ordem-bancaria", data={"ciente_falta_saldo": "true"}, files={"arquivo": ("ob.pdf", PDF)}, headers=gestora)
+    assert r.status_code == 200 and r.json()["situacao"] == "concluida", r.text
+    lida = next(n for n in cliente.get(_url(contrato, "/notas-empenho"), headers=gestora).json() if n["id"] == ne1)
+    assert (lida["consumido"], lida["saldo"]) == ("2105.00", "-1105.00")
+    assert [c["etapa"] for c in cientes_de_falta_de_saldo(contrato["id"])] == ["medição", "medição", "nota fiscal", "ordem bancária"]
+    # Reforço do empenho cadastrado depois: o saldo volta a zero
+    r = cliente.put(_url(contrato, f"/notas-empenho/{ne1}"), json={"numero": "2026NE00001", "valor_original": "2105.00"}, headers=gestora)
+    assert r.status_code in (200, 204), r.text
+    lida = next(n for n in cliente.get(_url(contrato, "/notas-empenho"), headers=gestora).json() if n["id"] == ne1)
+    assert lida["saldo"] == "0.00"
 
 
 # --- Sob demanda acima do saldo da vigência ----------------------------------------------------------

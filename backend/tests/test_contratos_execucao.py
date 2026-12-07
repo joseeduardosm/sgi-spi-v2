@@ -111,8 +111,8 @@ def test_notas_de_empenho(cliente, admin, equipe):
     assert cliente.get("/api/contratos/relatorios/notas-empenho", headers=gestora).status_code == 403
 
 
-def test_ne_de_cancelamento_abate_saldo_e_bloqueia_medicao_sem_saldo(cliente, admin, equipe):
-    """Cancelamento: número próprio e único, até o saldo, parcial ou total; sem saldo em nenhuma NE, a medição é bloqueada."""
+def test_ne_de_cancelamento_abate_saldo_e_medicao_sem_saldo_pede_ciencia(cliente, admin, equipe):
+    """Cancelamento: número próprio e único, até o saldo, parcial ou total; sem saldo em nenhuma NE, a medição pede a ciência (decisão de 2026-12-07)."""
     contrato, gestora, _ = equipe
     _preparar_execucao(cliente, contrato, gestora)
     cliente.post(_url(contrato, "/execucao/gerar"), headers=gestora)
@@ -133,7 +133,7 @@ def test_ne_de_cancelamento_abate_saldo_e_bloqueia_medicao_sem_saldo(cliente, ad
     assert cliente.post(url, json={"numero": "NC3", "valor": "0"}, headers=gestora).status_code == 422
     # NE com cancelamento não pode ser excluída
     assert cliente.delete(_url(contrato, f"/notas-empenho/{nota['id']}"), headers=gestora).status_code == 400
-    # Cancelando todo o saldo de todas as NEs, medir fica bloqueado
+    # Cancelando todo o saldo de todas as NEs, medir pede a ciência da falta de saldo
     for n in cliente.get(_url(contrato, "/notas-empenho"), headers=gestora).json():
         if Decimal(n["saldo"]) > 0:
             u = _url(contrato, f"/notas-empenho/{n['id']}/cancelamentos")
@@ -141,7 +141,9 @@ def test_ne_de_cancelamento_abate_saldo_e_bloqueia_medicao_sem_saldo(cliente, ad
     competencia = cliente.get(_url(contrato, "/competencias/identificador/2026-01"), headers=gestora).json()
     medicao = {"itens": [{"id": i["id"], "quantidade_medida": i["quantidade_prevista"]} for i in competencia["itens"]], "notas_empenho_ids": [nota["id"]]}
     r = cliente.put(_url(contrato, f"/competencias/{competencia['id']}/medicao"), json=medicao, headers=gestora)
-    assert r.status_code == 400 and "cancelamento" in r.json()["detalhe"]
+    assert r.status_code == 409 and r.json()["codigo"] == "saldo_ne_insuficiente" and r.json()["disponivel"] == "0.00"
+    r = cliente.put(_url(contrato, f"/competencias/{competencia['id']}/medicao"), json=medicao | {"ciente_falta_saldo": True}, headers=gestora)
+    assert r.status_code == 200, r.text
 
 
 # --- MVP 3: execução ponta a ponta -------------------------------------------------------------
@@ -304,17 +306,39 @@ def test_competencia_da_medicao_ate_a_ordem_bancaria(cliente, admin, equipe):
     assert extrato.count("pagamento") == 2 and extrato.count("estorno") == 2
 
 
-def test_nota_de_empenho_sem_saldo_nao_serve_para_a_medicao(cliente, admin, equipe):
-    """NE sem saldo suficiente é recusada na medição; competência futura fica pendente."""
-    contrato, gestora, _ = equipe
+def test_nota_de_empenho_sem_saldo_pede_ciencia_na_medicao(cliente, admin, equipe):
+    """NE sem saldo suficiente não bloqueia: salvar e concluir a medição pedem a ciência (409) e seguem com ela (decisão de 2026-12-07).
+
+    Também: a competência futura fica pendente até "Liberar todas as competências"."""
+    from tests.apoio_contratos import cientes_de_falta_de_saldo
+
+    contrato, gestora, fiscal = equipe
     _preparar_execucao(cliente, contrato, gestora)
     cliente.post(_url(contrato, "/execucao/gerar"), headers=gestora)
     notas = {n["numero"]: n["id"] for n in cliente.get(_url(contrato, "/notas-empenho"), headers=gestora).json()}
     competencia = cliente.get(_url(contrato, "/competencias/identificador/2026-01"), headers=gestora).json()
+    base = _url(contrato, f"/competencias/{competencia['id']}")
     medicao = {"itens": [{"id": i["id"], "quantidade_medida": i["quantidade_prevista"]} for i in competencia["itens"]],
                "notas_empenho_ids": [notas["2026NE00001"]]}
-    r = cliente.put(_url(contrato, f"/competencias/{competencia['id']}/medicao"), json=medicao, headers=gestora)
-    assert r.status_code == 400 and "saldo suficiente" in r.json()["detalhe"]
+    # Sem a ciência: 409 com os números do alerta, e nada é gravado
+    r = cliente.put(f"{base}/medicao", json=medicao, headers=gestora)
+    assert r.status_code == 409, r.text
+    alerta = r.json()
+    assert alerta["codigo"] == "saldo_ne_insuficiente" and alerta["notas"] == ["2026NE00001"] and alerta["contrato"] == contrato["numero"]
+    assert (alerta["necessario"], alerta["disponivel"], alerta["falta"], alerta["etapa"]) == ("2105.00", "1000.00", "1105.00", "medição")
+    assert cliente.get(base, headers=gestora).json()["notas_selecionadas"] == [] and cientes_de_falta_de_saldo(contrato["id"]) == []
+    # Com a ciência: grava e registra quem assumiu o reforço do empenho
+    assert cliente.put(f"{base}/medicao", json=medicao | {"ciente_falta_saldo": True}, headers=gestora).status_code == 200
+    assert [(c["etapa"], c["falta"]) for c in cientes_de_falta_de_saldo(contrato["id"])] == [("medição", "1105.00")]
+    # Concluir também pede a ciência
+    cliente.post(f"{base}/medicao/ciencia", headers=gestora)
+    cliente.post(f"{base}/medicao/ciencia", headers=fiscal)
+    corpo = corpo_conclusao(base, [notas["2026NE00001"]])
+    r = cliente.post(f"{base}/medicao/concluir", json=corpo, headers=gestora)
+    assert r.status_code == 409 and r.json()["codigo"] == "saldo_ne_insuficiente"
+    r = cliente.post(f"{base}/medicao/concluir", json=corpo | {"ciente_falta_saldo": True}, headers=gestora)
+    assert r.status_code == 200, r.text
+    assert len(cientes_de_falta_de_saldo(contrato["id"])) == 2
     futura = cliente.get(_url(contrato, "/competencias/identificador/2026-04"), headers=gestora).json()
     assert futura["situacao"] == "pendente" and not futura["liberada"]
     # "Liberar todas as competências" tira a trava do fim do período

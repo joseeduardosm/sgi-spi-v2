@@ -203,6 +203,43 @@ def test_juntar_ob_sugerida(cliente, esperando_ob, monkeypatch):
     assert cliente.post(url, json={"codigo": "390001000012026OB00032"}, headers=gestora).status_code == 400
 
 
+def _sem_saldo(competencia_id) -> None:
+    """Deixa a NE da competência com R$ 500,00 para os R$ 1.000,00 a pagar."""
+    with FabricaSessao() as s:
+        c = s.get(Competencia, competencia_id)
+        s.get(NotaEmpenho, c.notas[0].nota_id).valor_original = Decimal("500.00")
+        s.commit()
+
+
+def test_rotina_conclui_sem_saldo_na_ne_e_registra_a_falta(cliente, esperando_ob, monkeypatch):
+    """O pagamento já saiu no SIGEO: a rotina conclui mesmo sem saldo, a NE fica negativa e a falta vai para a auditoria (decisão de 2026-12-07)."""
+    from tests.apoio_contratos import cientes_de_falta_de_saldo
+
+    contrato, competencia_id, gestora = esperando_ob
+    monkeypatch.setattr("app.services.contratos.servico_notificacoes.notificar_ob", lambda *a, **k: None)
+    _sem_saldo(competencia_id)
+    with FabricaSessao() as s:
+        r = so.conferir(s, [_linha("20240605988", 40, "900.00", "SERV. NF 1 REF SET/26")])
+    assert len(r.concluidas) == 1 and not r.pendencias
+    ne = next(n for n in cliente.get(_url(contrato, "/notas-empenho"), headers=gestora).json() if n["numero"] == "2026NE00002")
+    assert ne["saldo"] == "-500.00"
+    assert [(c["etapa"], c["falta"]) for c in cientes_de_falta_de_saldo(contrato["id"])] == [("ordem bancária (SIGEO)", "500.00")]
+
+
+def test_juntar_ob_sugerida_sem_saldo_pede_ciencia(cliente, esperando_ob, monkeypatch):
+    """"Juntar esta OB" sem saldo na NE: 409 com o alerta; com a ciência, conclui."""
+    contrato, competencia_id, gestora = esperando_ob
+    monkeypatch.setattr("app.services.contratos.servico_notificacoes.notificar_ob", lambda *a, **k: None)
+    with FabricaSessao() as s:
+        so.conferir(s, [_linha("20240605988", 41, "900.00", "PAGTO SEM REFERENCIA")])
+    _sem_saldo(competencia_id)
+    url = _url(contrato, f"/competencias/{competencia_id}/ordem-bancaria/sigeo/juntar")
+    r = cliente.post(url, json={"codigo": "390001000012026OB00041"}, headers=gestora)
+    assert r.status_code == 409 and r.json()["codigo"] == "saldo_ne_insuficiente"
+    r = cliente.post(url, json={"codigo": "390001000012026OB00041", "ciente_falta_saldo": True}, headers=gestora)
+    assert r.status_code == 200 and r.json()["etapa_atual"] == "concluida", r.text
+
+
 def test_ob_ja_usada_nao_serve_a_outra_competencia(cliente, esperando_ob, monkeypatch):
     """A OB gravada (forma curta) numa competência não é oferecida a outra, mesmo vindo com o código longo do SIGEO."""
     _, competencia_id, _ = esperando_ob

@@ -46,7 +46,7 @@ Configurar a execução (checklist de documentos mensais e formulário de avalia
   - Cada ação exige a competência na sua etapa (senão `400`).
   - A medição só é liberada depois do fim do período.
 - **Medição:**
-  - informa a quantidade medida de todos os itens (até 10 casas) e as NEs em **ordem de consumo**; o **saldo livre** somado dessas NEs deve cobrir o valor a pagar (saldo livre = saldo − o **comprometido** por outras competências com medição concluída e ainda não pagas);
+  - informa a quantidade medida de todos os itens (até 10 casas) e as NEs em **ordem de consumo**; o **saldo livre** somado dessas NEs deveria cobrir o valor a pagar (saldo livre = saldo − o **comprometido** por outras competências com medição concluída e ainda não pagas). Se não cobre, salvar e concluir pedem a **ciência da falta de saldo** (ver [Falta de saldo nas NEs](#falta-de-saldo-nas-nes-alerta-não-bloqueio));
   - nenhum item pode ser medido acima do **saldo líquido** (ver abaixo): `400` ao salvar e de novo ao concluir, porque uma glosa pode ser registrada depois de salva a medição;
   - qualquer alteração apaga as ciências;
   - a conclusão exige **ao menos uma ciência de integrante da equipe** (as demais são opcionais) e gera a memória de cálculo em PDF (nova versão só se os dados mudaram);
@@ -87,7 +87,7 @@ A memória de cálculo em PDF mostra as mesmas colunas e, havendo glosas, a seç
   - **Uma ou mais notas fiscais** por medição (até 20), cada uma com **PDF obrigatório e XML opcional** (tabela `contratos_competencias_notas_fiscais`, migração `b8e41f6a2c93`: a NF principal virou a nota 1 e a adicional a nota 2). O XML é lido automaticamente (NF-e modelo 55, NFS-e Padrão Nacional ou NFS-e da Prefeitura de São Paulo; ver [Leitura do XML](#leitura-do-xml)): **número, chave e valor bruto vêm do XML**, e as retenções informadas nele ficam como sugestão para a etapa seguinte;
   - data de recebimento e prazo de pagamento: vencimento = recebimento + prazo (dias corridos);
   - a mesma nota (chave) não pode ser juntada em outra competência (`400`); a mesma nota não entra duas vezes na medição;
-  - todas as notas são pagas pelas **mesmas NEs** apontadas na medição: o saldo livre delas precisa cobrir a soma dos valores brutos, senão `400`;
+  - todas as notas são pagas pelas **mesmas NEs** apontadas na medição: se o saldo livre delas não cobre a soma dos valores brutos, a NF pede a **ciência da falta de saldo** (ver [Falta de saldo nas NEs](#falta-de-saldo-nas-nes-alerta-não-bloqueio));
   - ao concluir, **e-mail ao Financeiro com cópia para a equipe** (Reply-To: equipe): assunto `Contrato NNN/AAAA - MM/AAAA - Nota fiscal anexada no sistema`; corpo "Foi juntada a nota fiscal para conferência de tributação pelo setor competente:" com o link direto para a etapa (`{URL_PUBLICA}/contratos/{id}/execucao/{identificador}?etapa=retencao`). Resultado em `email_nf`; `POST …/reenviar-email-nf` reenvia.
 - **Retenção de tributos** (Financeiro, equipe ou SuperRoot):
   - a tela mostra a nota **renderizada a partir do XML** (emitente, tomador, número/série, emissão, competência, código do serviço, itens ou discriminação, totais) e as **conferências automáticas** (`ok` / `alerta` / `info`): emitente = empresa do contrato; tomador = SPI (`TOMADOR_CNPJ`, 96.480.850/0001-03); nota autorizada; valor da NF × valor autorizado da medição; competência da NFS-e × competência da execução; código do serviço (guia de ISS);
@@ -174,6 +174,18 @@ A memória de cálculo em PDF mostra as mesmas colunas e, havendo glosas, a seç
 
 ---
 
+## Falta de saldo nas NEs: alerta, não bloqueio
+
+Decisão de 2026-12-07: a falta de saldo nas Notas de Empenho **não impede nenhuma etapa**. O reforço do empenho costuma chegar depois, e a responsabilidade de pedi-lo fica registrada.
+
+- **Onde:** salvar a medição (`PUT …/medicao`), concluir a medição, juntar a nota fiscal, anexar a OB e juntar a OB sugerida pelo SIGEO.
+- **Conta:** o saldo **livre** das NEs escolhidas (saldo − o comprometido por outras competências medidas e não pagas) contra o valor da etapa (valor a pagar; na NF, a soma das notas mais os documentos de despesas).
+- **Sem a ciência:** `409` com `codigo = "saldo_ne_insuficiente"` e os campos `contrato`, `notas` (números), `necessario`, `disponivel`, `falta` e `etapa`. Nada é gravado.
+- **Com a ciência** (`ciente_falta_saldo: true` no JSON; `ciente_falta_saldo=true` nos formulários da NF e da OB): a ação segue e a auditoria registra `contrato.execucao.saldo_ne.ciente` (quem, quando, etapa, NEs, necessário, disponível e falta).
+- **Na tela:** um alerta em vermelho, com o botão liberado depois de 5 segundos: "A NE X do Contrato Y cadastrada no SGI não possui saldo suficiente… Ao prosseguir, você se responsabiliza por solicitar o reforço do empenho e por atualizar a NE no SGI." Cancelar não grava nada.
+- **OB sem saldo:** o débito esgota as NEs na ordem e lança o que falta na **última**, que fica com saldo negativo. Ao cadastrar o reforço (Alterar NE, novo `valor_original`), o saldo volta.
+- **Conferência automática do SIGEO:** o pagamento já saiu, então conclui sem perguntar e registra a ciência na auditoria em nome de `sistema`.
+
 ## Checklists
 
 | Método e caminho | Descrição |
@@ -247,7 +259,7 @@ O `DetalheCompetencia` traz o `ResumoCompetencia` e mais:
   - `itens[]` (preço, fator, prevista, medida, subtotal, `saldo`, `glosas`, `saldo_liquido`), `total_previsto`, `total_medido`;
   - `glosas_periodo[]` (`ocorrencia_id`, `data_ocorrencia`, `descricao_ocorrencia`, `registrada_por_nome`, `item_id`, `descricao_item`, `quantidade`);
   - `email_medicao` (`enviado_em`, `ok`, `destinatarios[]`, `erro`), `email_medicao_pendente`, `prazo_contestacao_dias`, `contestacao` (prazo em dias úteis, ver acima) e `pode_reemitir_medicao`;
-  - NEs: `notas_selecionadas`, `notas_disponiveis` (só as com saldo livre), cada uma com `saldo` e `saldo_livre`;
+  - NEs: `notas_selecionadas`, `notas_disponiveis` (todas as NEs do contrato, inclusive as sem saldo livre), cada uma com `saldo` e `saldo_livre`;
   - `avisos[]` (ex.: item medido acima do saldo líquido por causa de uma glosa registrada depois);
   - ciências: `ciencias`, `ciencias_minimas` (hoje 1);
   - `memorias[]` e `medicao_concluida_em`.
@@ -354,11 +366,11 @@ Etapa final da competência. `multipart/form-data` com o campo `arquivo` (**PDF*
 **Documentos Importantes:** o documento consolidado da competência e a OB/PD juntada aqui aparecem juntos em um único item **"Pagamento MM/AAAA"** do contrato, com a data em que a OB foi juntada (`GET /api/contratos/{contrato_id}/pagamentos`, ver [contratos-cadastro.md](contratos-cadastro.md)); vale também para competências já pagas, e a reabertura da competência retira o item.
 
 - **Quando:** só com `etapa_atual = ordem_bancaria` (todas as etapas anteriores concluídas, inclusive o consolidado). Em outra etapa, `400` com a etapa atual (ou "já foi concluída").
-- **O que faz:** anexa o PDF, debita nas NEs escolhidas na medição, na ordem escolhida, o **valor a pagar** (soma das notas fiscais, valores brutos), lança um `pagamento` no extrato de cada NE usada e conclui a competência (`etapa_atual = concluida`). Falta de saldo nas NEs: `400` explicando quanto falta.
+- **O que faz:** anexa o PDF, debita nas NEs escolhidas na medição, na ordem escolhida, o **valor a pagar** (soma das notas fiscais, valores brutos), lança um `pagamento` no extrato de cada NE usada e conclui a competência (`etapa_atual = concluida`). Sem saldo livre suficiente nas NEs, pede a **ciência da falta de saldo** (campo de formulário `ciente_falta_saldo`); com ela, o que falta é debitado na **última** NE, que fica com saldo negativo até o reforço do empenho ser cadastrado (Alterar NE).
 - **Repetir:** depois de aceita, a mesma chamada é recusada (`400`); para corrigir é preciso reabrir a competência (SuperRoot ou gestor), o que estorna os débitos.
 - **Quem pode:** quem pode editar o contrato (equipe vigente, criador, controle total ou SuperRoot, com Modificação em Contratos) **ou** quem tem em **algum perfil** a ação própria **"Lançar ordem bancária"** (`LANCAR_OB`, ver [acl.md](acl.md#ações-próprias-de-um-módulo)). A ação própria vale em **qualquer contrato** e **só** para a OB: a conta não altera mais nada no contrato. Para a integração achar o contrato e a competência (`GET /contratos`, `GET /contratos/{id}/execucao`), o perfil também precisa de **Consultar contratos** (`LEITURA`).
 - **E-mail de pagamento:** sai em segundo plano ao lançar a OB, **exceto** em execução retroativa: competência anterior à data "Desconsiderar alertas a partir de" do contrato (ou ao corte global de 01/09/2026) conclui normalmente, mas **não envia e-mail**; o motivo fica em `email_ob_erro` e `POST …/ordem-bancaria/reenviar-email` continua disponível para quem quiser avisar mesmo assim. Vale também para a OB concluída pelo SIGEO.
-- **Erros:** `400` etapa errada, arquivo inválido ou sem saldo; `401`; `403` sem permissão; `404` contrato ou competência inexistente.
+- **Erros:** `400` etapa errada ou arquivo inválido; `409 saldo_ne_insuficiente` sem saldo nas NEs e sem a ciência; `401`; `403` sem permissão; `404` contrato ou competência inexistente.
 - **Auditoria:** `contrato.execucao.ordem_bancaria` (com o débito e as NEs usadas).
 
 ## Competência retroativa (anterior ao corte de alertas)
@@ -386,7 +398,7 @@ Junta à competência uma das OBs que a conferência do SIGEO **sugeriu** e não
 
 - **Efeito:** gera o "Comprovante de pagamento (SIGEO)" com o nome de quem confirmou, debita o **valor a pagar** nas NEs escolhidas (como na OB anexada), grava `ob_origem = sigeo`, `ob_numero`, `ob_data`, `ob_valor`, limpa `ob_sigeo_pendencia` e `ob_sigeo_sugestoes`, conclui a competência, audita (`contrato.execucao.ordem_bancaria.sigeo`) e envia o e-mail de pagamento em segundo plano.
 - **Resposta `200`:** o detalhe da competência (`DetalheCompetencia`), já concluída.
-- **Erros:** `400` (`regra_contrato`) se a competência não está na etapa `ordem_bancaria`, se a OB não está entre as sugeridas, se já foi juntada a outra competência ou se falta saldo nas NEs; `403` sem permissão; `404` contrato ou competência inexistente.
+- **Erros:** `400` (`regra_contrato`) se a competência não está na etapa `ordem_bancaria`, se a OB não está entre as sugeridas, se já foi juntada a outra competência; `409 saldo_ne_insuficiente` se falta saldo nas NEs e o corpo não traz `ciente_falta_saldo: true`; `403` sem permissão; `404` contrato ou competência inexistente.
 
 Exemplo:
 

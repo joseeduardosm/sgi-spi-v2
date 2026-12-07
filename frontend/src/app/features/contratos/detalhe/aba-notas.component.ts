@@ -108,7 +108,7 @@ import { paraDecimalApi, paraDecimalTela } from '../compartilhado/rotulos';
           <div class="grade-formulario">
             <div><label for="canc-justificativa">Justificativa</label><textarea id="canc-justificativa" name="justificativa" rows="3" maxlength="2000" [(ngModel)]="cancJustificativa"></textarea></div>
           </div>
-          <p class="dica-formulario">Pode cancelar até o saldo da NE ({{ nota.saldo | moeda }}), mesmo que parte esteja comprometida por medições. Se todas as NEs ficarem sem saldo, as medições são bloqueadas.</p>
+          <p class="dica-formulario">Pode cancelar até o saldo da NE ({{ nota.saldo | moeda }}), mesmo que parte esteja comprometida por medições. Se as NEs ficarem sem saldo, cada etapa pede a ciência da falta de saldo antes de seguir.</p>
           <footer>
             <button type="button" class="acao-secundaria" (click)="cancelando.set(null)">Voltar</button>
             <button type="submit" class="acao-perigo" [disabled]="!cancNumero.trim() || !cancValor">Cancelar NE</button>

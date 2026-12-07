@@ -156,7 +156,8 @@ def xml_nfe(valor: str, numero: str = "1", cnpj_emitente: str = CNPJ_CONTRATADA,
 
 
 def juntar_nf(cliente, base: str, h: dict, valor: str, numero: str = "1", adicional: tuple[str, str] | None = None,
-              recebida_em: str = "2026-02-05", prazo: str = "30", extras: tuple[tuple[str, str], ...] = (), despesas: tuple[tuple[str, str], ...] = (), **xml_extras):
+              recebida_em: str = "2026-02-05", prazo: str = "30", extras: tuple[tuple[str, str], ...] = (), despesas: tuple[tuple[str, str], ...] = (),
+              ciente_falta_saldo: bool = False, **xml_extras):
     """Etapa 3: envia PDF + XML da nota e, se houver, de outras notas (`adicional=(valor, numero)` e `extras=[(valor, numero), …]`)."""
     # Lista de notas: a principal (com os extras do XML), a adicional e as demais; cada uma vira um par PDF + XML.
     notas = [(valor, numero, xml_extras)] + ([(*adicional, {})] if adicional else []) + [(v, n, {}) for v, n in extras]
@@ -167,6 +168,8 @@ def juntar_nf(cliente, base: str, h: dict, valor: str, numero: str = "1", adicio
         arquivos.append(("xmls", (f"{nome}.xml", xml_nfe(v, n, **extra), "application/xml")))
     corpo = json.dumps([{"arquivo": i, "xml": i} for i in range(len(notas))])
     dados = {"recebida_em": recebida_em, "prazo_pagamento_dias": prazo, "notas": corpo}
+    if ciente_falta_saldo:
+        dados["ciente_falta_saldo"] = "true"
     # Documentos de despesas variáveis: (tipo, valor) com um PDF cada
     if despesas:
         dados["despesas"] = json.dumps([{"tipo": t, "valor": v, "numero": str(i + 1), "arquivo": i} for i, (t, v) in enumerate(despesas)])
@@ -272,3 +275,17 @@ def escolher_calculo(cliente, url: str, h: dict, modo: str = "automatico") -> di
     r = cliente.put(f"{url}/modo-retroativo", json={"modo": modo}, headers=h)
     assert r.status_code == 200, r.text
     return r.json()
+
+
+def cientes_de_falta_de_saldo(contrato_id: str) -> list[dict]:
+    """Ciências de falta de saldo nas NEs gravadas na auditoria do contrato (os `dados` de cada uma, na ordem)."""
+    import uuid
+
+    from sqlalchemy import select
+
+    from app.core.banco import FabricaSessao
+    from app.models import RegistroAuditoria
+
+    with FabricaSessao() as s:
+        return list(s.scalars(select(RegistroAuditoria.dados).where(RegistroAuditoria.acao == "contrato.execucao.saldo_ne.ciente",
+                                                                     RegistroAuditoria.alvo_id == str(uuid.UUID(contrato_id))).order_by(RegistroAuditoria.id)))

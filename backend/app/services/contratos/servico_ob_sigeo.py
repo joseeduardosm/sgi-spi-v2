@@ -375,7 +375,7 @@ def conferir(sessao: Session, linhas: list[dict[str, str]], ensaio: bool = False
                                                       "contrato-execucao-ob", autor.id if autor else None, contrato_id=contrato.id)
             servico_competencias.concluir_ordem_bancaria(
                 sessao, contrato, competencia, anexo, autor, origem="sigeo", numero=numeros, data=max(p.lancamento for p in do_mes), valor=soma,
-                descricao=" | ".join(p.descricao for p in do_mes))
+                descricao=" | ".join(p.descricao for p in do_mes), ciente_falta_saldo=True)  # rotina: o pagamento já saiu; a falta de saldo vai para a auditoria
             competencia.ob_sigeo_verificado_em = agora_utc()
             sessao.commit()
             concluir.append((contrato.id, competencia.id))
@@ -507,7 +507,7 @@ def buscar_da_competencia(sessao: Session, contrato, competencia) -> dict:
     return {"concluida": False, "mensagem": "Ainda não há OB deste mês no SIGEO para o processo financeiro do contrato. A conferência geral do sistema tenta de novo no próximo ciclo."}
 
 
-def juntar_sugerida(sessao: Session, contrato: Contrato, competencia: Competencia, codigo: str, autor) -> Decimal:
+def juntar_sugerida(sessao: Session, contrato: Contrato, competencia: Competencia, codigo: str, autor, ciente_falta_saldo: bool = False) -> Decimal:
     """Botão "Juntar esta OB": conclui a competência com uma OB que a conferência do SIGEO sugeriu na pendência.
 
     A pessoa já conferiu que o pagamento é desta competência; o sistema gera o comprovante em PDF (com o nome de quem confirmou), debita
@@ -534,6 +534,6 @@ def juntar_sugerida(sessao: Session, contrato: Contrato, competencia: Competenci
     anexo = servico_anexos.guardar_pdf_gerado(sessao, conteudo, f"comprovante-sigeo-{contrato.numero_arquivo}-{competencia.competencia:%Y-%m}.pdf",
                                               "contrato-execucao-ob", autor.id, contrato_id=contrato.id)
     debito = servico_competencias.concluir_ordem_bancaria(sessao, contrato, competencia, anexo, autor, origem="sigeo", numero=numero_ob(ob.codigo),
-                                                          data=ob.lancamento, valor=ob.valor, descricao=ob.descricao)
+                                                          data=ob.lancamento, valor=ob.valor, descricao=ob.descricao, ciente_falta_saldo=ciente_falta_saldo)
     competencia.ob_sigeo_verificado_em = agora_utc()
     return debito

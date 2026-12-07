@@ -6,6 +6,9 @@ import { finalize, Observable } from 'rxjs';
 
 import { ErroExibivel, erroExibivel } from '../utilitarios/erros-api';
 
+/** Erro que encerra uma ação que a pessoa desistiu de fazer (ex.: "Cancelar" numa confirmação): `mostrarErro` o ignora. */
+export const ACAO_CANCELADA = Object.freeze({ acaoCancelada: true });
+
 /** Opções de uma confirmação. */
 export interface OpcoesConfirmacao {
   titulo: string;
@@ -83,6 +86,8 @@ export class DialogosService {
 
   /** Mostra o erro de uma chamada à API (mensagem, código e correlação). */
   mostrarErro(erro: unknown, titulo = 'Não foi possível concluir a operação'): void {
+    // A pessoa desistiu da ação: não há erro a mostrar
+    if (erro === ACAO_CANCELADA) return;
     const exibivel = erroExibivel(erro);
     // Perfil vencido (revalidação de 30 dias): o interceptor já leva à página de perfil, que explica o que falta; a janela de erro só atrapalharia
     if (exibivel.codigo === 'revisao_perfil_obrigatoria') return;

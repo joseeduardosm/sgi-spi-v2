@@ -430,14 +430,6 @@ def cancelar_nota(sessao: Session, contrato_id: uuid.UUID, nota_id: uuid.UUID, d
     sessao.commit()
 
 
-def exigir_saldo_para_medir(sessao: Session, contrato: Contrato) -> None:
-    """Bloqueia medir/concluir medições quando NEs de cancelamento deixaram o contrato sem saldo em todas as NEs."""
-    notas = carregar_notas(sessao, contrato.id)
-    # Só bloqueia se houver NE de cancelamento: sem cancelamentos, a falta de saldo é tratada na própria medição
-    if notas and any(n.cancelamentos for n in notas) and saldo_notas(notas) <= 0:
-        raise ErroRegraContrato("As NEs de cancelamento consumiram todo o saldo de empenho do contrato. Cadastre uma nova NE para continuar as medições.")
-
-
 def excluir_nota(sessao: Session, contrato_id: uuid.UUID, nota_id: uuid.UUID, autor: Usuario) -> None:
     """Exclui a NE, desde que nunca tenha sido escolhida nem debitada."""
     contrato = obter_contrato(sessao, contrato_id)
@@ -511,19 +503,28 @@ def saldo_notas(notas: list[NotaEmpenho]) -> Decimal:
     return sum((n.saldo for n in notas), ZERO)
 
 
-def movimentos_em_ordem(notas: list[NotaEmpenho], debito: Decimal) -> list[tuple[NotaEmpenho, Decimal]] | None:
-    """Distribui o débito pelas NEs na ordem escolhida (esgota a 1ª antes da 2ª). Nulo se faltar saldo."""
-    # Tira de cada NE, na ordem, o que ela puder cobrir até zerar o débito
+def movimentos_em_ordem(notas: list[NotaEmpenho], debito: Decimal) -> list[tuple[NotaEmpenho, Decimal]]:
+    """Distribui o débito pelas NEs na ordem escolhida (esgota a 1ª antes da 2ª).
+
+    Se o saldo não cobrir, o que sobra vai para a última NE, que fica com saldo negativo até o reforço do empenho
+    ser cadastrado (Alterar NE). A falta de saldo é alerta, não bloqueio (decisão de 2026-12-07).
+    """
     restante = debito
-    lancamentos = []
+    lancamentos: list[tuple[NotaEmpenho, Decimal]] = []
     for nota in notas:
         if restante <= 0:
             break
-        parcela = min(nota.saldo, restante)
+        parcela = min(max(nota.saldo, ZERO), restante)
         if parcela > 0:
             lancamentos.append((nota, parcela))
             restante -= parcela
-    return None if restante > 0 else lancamentos
+    if restante > 0 and notas:
+        ultima = notas[-1]
+        if lancamentos and lancamentos[-1][0] is ultima:
+            lancamentos[-1] = (ultima, lancamentos[-1][1] + restante)
+        else:
+            lancamentos.append((ultima, restante))
+    return lancamentos
 
 
 def notas_por_contrato(sessao: Session) -> dict[uuid.UUID, list[NotaEmpenho]]:

@@ -349,6 +349,7 @@ def concluir_medicao(contrato_id: uuid.UUID, competencia_id: uuid.UUID, dados: C
     with traduzir_erros(sessao):
         competencias.concluir_medicao(
             sessao, contrato_id, competencia_id, dados.notas_empenho_ids, autor, dados.prepostos_ids, dados.prazo_contestacao_dias,
+            ciente_falta_saldo=dados.ciente_falta_saldo,
         )
         _enviar_pacote_se_pronto(sessao, tarefas, competencia_id)
         return _depois(sessao, contrato_id, competencia_id, autor)
@@ -502,6 +503,7 @@ def nota_fiscal(
     xmls: Annotated[list[UploadFile], File(description="XMLs das notas (referenciados por posição em `notas`).")] = [],
     despesas: Annotated[str | None, Form(description='JSON: lista final de documentos de despesas variáveis, {"id": uuid|null, "tipo": "nota_debito"|"recibo"|"outros", "numero": texto|null, "valor": decimal, "arquivo": posição|null}. Obrigatória (ao menos um) com item de despesa variável na medição; vazia nas demais.')] = None,
     arquivos_despesas: Annotated[list[UploadFile], File(description="PDFs dos documentos de despesas variáveis (referenciados por posição em `despesas`).")] = [],
+    ciente_falta_saldo: Annotated[bool, Form(description="Ciência de que as NEs não têm saldo livre suficiente (sem ela: `409 saldo_ne_insuficiente`).")] = False,
     sessao: Session = Depends(obter_sessao),
     autor: Usuario = Depends(pode_modificar),
 ):
@@ -521,7 +523,7 @@ def nota_fiscal(
         competencias.registrar_nota_fiscal(
             sessao, contrato_id, competencia_id, dados, itens, [arquivo_pdf(a) for a in arquivos],
             [(x.file, x.filename or "nota_fiscal.xml") for x in xmls], autor,
-            despesas=itens_despesas, arquivos_despesas=[arquivo_pdf(a) for a in arquivos_despesas],
+            despesas=itens_despesas, arquivos_despesas=[arquivo_pdf(a) for a in arquivos_despesas], ciente_falta_saldo=ciente_falta_saldo,
         )
         tarefas.add_task(servico_notificacoes.notificar_nf, competencia_id)
         return _depois(sessao, contrato_id, competencia_id, autor)
@@ -734,11 +736,12 @@ def consolidado(contrato_id: uuid.UUID, competencia_id: uuid.UUID, sessao: Sessi
                "Depois de aceita, repetir a chamada é recusado (`400`). Quem pode: quem edita o contrato (equipe vigente, criador, controle total ou SuperRoot, com Modificação em Contratos) "
                "**ou** quem tem no perfil a ação própria \"Lançar ordem bancária\" (vale em qualquer contrato, só para a OB).",
                responses={**NAO_ENCONTRADA, **ARQUIVO_RECUSADO, **SEM_VINCULO})
-def ordem_bancaria(contrato_id: uuid.UUID, competencia_id: uuid.UUID, tarefas: BackgroundTasks, arquivo: UploadFile = File(...), sessao: Session = Depends(obter_sessao),
-                   autor: Usuario = Depends(pode_lancar_ob)):
+def ordem_bancaria(contrato_id: uuid.UUID, competencia_id: uuid.UUID, tarefas: BackgroundTasks, arquivo: UploadFile = File(...),
+                   ciente_falta_saldo: Annotated[bool, Form(description="Ciência de que as NEs não têm saldo livre suficiente (sem ela: `409 saldo_ne_insuficiente`).")] = False,
+                   sessao: Session = Depends(obter_sessao), autor: Usuario = Depends(pode_lancar_ob)):
     """Etapa 8: anexa a OB, debita as NEs na ordem escolhida e conclui a competência; o e-mail de pagamento sai em segundo plano."""
     with traduzir_erros(sessao):
-        competencias.registrar_ordem_bancaria(sessao, contrato_id, competencia_id, *arquivo_pdf(arquivo), autor)
+        competencias.registrar_ordem_bancaria(sessao, contrato_id, competencia_id, *arquivo_pdf(arquivo), autor, ciente_falta_saldo=ciente_falta_saldo)
         tarefas.add_task(servico_notificacoes.notificar_ob, contrato_id, competencia_id, True)
         return _depois(sessao, contrato_id, competencia_id, autor)
 
@@ -766,7 +769,7 @@ def buscar_ob_sigeo(contrato_id: uuid.UUID, competencia_id: uuid.UUID, sessao: S
                description="Conclui a competência com uma das OBs que a conferência do SIGEO sugeriu e não pôde juntar sozinha (`ob_sigeo_sugestoes` do detalhe; ex.: OB sem "
                "o mês no texto). Corpo: `{\"codigo\"}`. Gera o comprovante em PDF com o nome de quem confirmou, debita o **valor a pagar** nas NEs escolhidas (como na OB anexada) "
                "e envia o e-mail de pagamento em segundo plano. `400` se a competência não está na etapa `ordem_bancaria`, se a OB não está entre as sugeridas, se já foi "
-               "juntada a outra competência ou se falta saldo nas NEs. Mesma permissão do lançamento da OB (quem edita o contrato ou tem a ação \"Lançar ordem bancária\").",
+               "juntada a outra competência; `409 saldo_ne_insuficiente` se falta saldo livre nas NEs e não veio `ciente_falta_saldo`. Mesma permissão do lançamento da OB (quem edita o contrato ou tem a ação \"Lançar ordem bancária\").",
                responses={**NAO_ENCONTRADA, **INVALIDO, **SEM_VINCULO})
 def juntar_ob_sigeo(contrato_id: uuid.UUID, competencia_id: uuid.UUID, corpo: JuntarObSigeo, tarefas: BackgroundTasks, sessao: Session = Depends(obter_sessao),
                     autor: Usuario = Depends(pode_lancar_ob)):
@@ -778,7 +781,7 @@ def juntar_ob_sigeo(contrato_id: uuid.UUID, competencia_id: uuid.UUID, corpo: Ju
         competencia = next((c for c in contrato.competencias if c.id == competencia_id), None)
         if competencia is None:
             raise ErroApi(404, "Competência não encontrada.", "nao_encontrado")
-        servico_ob_sigeo.juntar_sugerida(sessao, contrato, competencia, corpo.codigo, autor)
+        servico_ob_sigeo.juntar_sugerida(sessao, contrato, competencia, corpo.codigo, autor, ciente_falta_saldo=corpo.ciente_falta_saldo)
         sessao.commit()
         tarefas.add_task(servico_notificacoes.notificar_ob, contrato_id, competencia_id, True)
         return _depois(sessao, contrato_id, competencia_id, autor)

@@ -13,6 +13,7 @@ import { PIPES_FORMATACAO } from '../../../shared/utilitarios/formatadores.pipes
 import { formatarData, formatarMoeda } from '../../../shared/utilitarios/formatadores';
 import { HtmlConfiavelPipe } from '../../contratacoes/html-confiavel.pipe';
 import { DetalheCompetencia, DocumentoMensal, Etapa, ObSigeoSugerida } from '../compartilhado/contratos.models';
+import { comCienciaDeSaldo } from '../compartilhado/ciencia-saldo';
 import { ExecucaoApiService } from '../compartilhado/execucao-api.service';
 import { ParametrosContratosService } from '../compartilhado/parametros-contratos.service';
 import { ROTULOS_ETAPA } from '../compartilhado/rotulos';
@@ -453,7 +454,7 @@ export class EtapaFinaisComponent {
     });
     if (!ok) return;
     this.juntando.set(o.codigo);
-    this.api.juntarObSigeo(d.contrato_id, d.id, o.codigo).subscribe({
+    comCienciaDeSaldo(this.dialogos, (ciente) => this.api.juntarObSigeo(d.contrato_id, d.id, o.codigo, ciente)).subscribe({
       next: (novo) => { this.juntando.set(null); this.atualizado.emit(novo); },
       error: (e) => { this.juntando.set(null); this.dialogos.mostrarErro(e, 'Não foi possível juntar a OB'); },
     });
@@ -483,7 +484,8 @@ export class EtapaFinaisComponent {
       segundos: 5,
     });
     if (!ok) return;
-    this.dialogos.executar(this.api.ordemBancaria(d.contrato_id, d.id, this.ob), 'Registrando a Ordem Bancária…').subscribe({
+    const ob = this.ob;
+    comCienciaDeSaldo(this.dialogos, (ciente) => this.dialogos.executar(this.api.ordemBancaria(d.contrato_id, d.id, ob, ciente), 'Registrando a Ordem Bancária…')).subscribe({
       next: (novo) => this.atualizado.emit(novo),
       error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível anexar a OB'),
     });

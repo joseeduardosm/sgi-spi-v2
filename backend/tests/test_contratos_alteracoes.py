@@ -630,7 +630,7 @@ def test_reajuste_retroativo_deflaciona_com_piso_e_exige_ordem(cliente, admin, e
     reajuste = cliente.put(f"{url}/memoria", json={"itens": itens}, headers=gestora).json()["em_andamento"]
     # 1000 ÷ 1,05 = 952,3810, mas o referencial de 980 é o piso; o outro item não tem piso
     assert reajuste["itens"][0]["valor_unitario_reajustado"] == "980.000000000"
-    assert reajuste["itens"][1]["valor_unitario_reajustado"] == str((Decimal(segundo["valor_unitario_atual"]) / Decimal("1.05")).quantize(Decimal("0.0001")))
+    assert reajuste["itens"][1]["valor_unitario_reajustado"] == str((Decimal(segundo["valor_unitario_atual"]) / Decimal("1.05")).quantize(Decimal("0.000000001")))
     assert reajuste["competencias_com_diferenca"] == 0 and Decimal(reajuste["valor_global_reajustado"]) < Decimal(reajuste["valor_global_atual"])
     cliente.post(f"{url}/evidencia", files={"arquivo": ("ev.pdf", PDF)}, headers=gestora)
     cliente.post(f"{url}/memoria/arquivos", headers=gestora)

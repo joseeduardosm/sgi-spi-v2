@@ -23,7 +23,7 @@ Previsão orçamentária mensal por vigência e controle das Notas de Empenho (N
   - número único no contrato, sem diferenciar maiúsculas;
   - valor original > 0;
   - saldo = valor original − débitos do extrato (pagamentos − estornos);
-  - **comprometido** = valor a pagar das competências com medição concluída e ainda sem OB que apontam a NE, distribuído na ordem de consumo; **saldo livre** = saldo − comprometido. Medição, NF e OB comparam o saldo livre com o valor e, se faltar, pedem a ciência da falta de saldo (alerta, não bloqueio: ver [contratos-execucao.md](contratos-execucao.md#falta-de-saldo-nas-nes-alerta-não-bloqueio)). Depois de uma OB sem saldo, o saldo da NE pode ficar **negativo** até o reforço;
+  - **comprometido** = valor a pagar das competências com medição concluída e ainda sem OB que apontam a NE, distribuído na ordem de consumo; **saldo livre** = saldo − comprometido. Falta de saldo livre não impede nenhuma etapa: o alerta aparece na ciência da medição (ver [contratos-execucao.md](contratos-execucao.md#falta-de-saldo-nas-nes-alerta-na-ciência-da-medição)). Depois de uma OB sem saldo, o saldo da NE pode ficar **negativo** até o reforço;
   - faixa de consumo: `verde` até 50%, `amarelo` até 75%, `vermelho` acima;
   - o valor não pode ficar abaixo do consumido;
   - só pode ser excluída se não estiver ligada a nenhuma competência nem tiver débitos.
@@ -93,7 +93,7 @@ Registra a **NE de cancelamento**: abate `valor` do saldo da NE original (parcia
 { "numero": "2026NE00099", "valor": "50000.00", "justificativa": "Redução do escopo" }
 ```
 
-Regras: o `numero` (até 30) é único no contrato entre NEs e cancelamentos (sem diferenciar maiúsculas); `valor` > 0 e até o saldo atual da NE, mesmo que parte esteja reservada por medições. Se, depois do cancelamento, nenhuma NE do contrato tiver saldo, as medições seguem com a **ciência da falta de saldo** (ver [contratos-execucao.md](contratos-execucao.md#falta-de-saldo-nas-nes-alerta-não-bloqueio)). NE com cancelamento não pode ser excluída nem ter o valor abaixo de consumido + cancelado. Resposta **`201`**: a lista de NEs. Erros: `400` (valor acima do saldo), `404`, `409` (número repetido), `422`, `403`.
+Regras: o `numero` (até 30) é único no contrato entre NEs e cancelamentos (sem diferenciar maiúsculas); `valor` > 0 e até o saldo atual da NE, mesmo que parte esteja reservada por medições. Se, depois do cancelamento, nenhuma NE do contrato tiver saldo, as medições seguem; a ciência da medição pede para assumir a falta (ver [contratos-execucao.md](contratos-execucao.md#falta-de-saldo-nas-nes-alerta-na-ciência-da-medição)). NE com cancelamento não pode ser excluída nem ter o valor abaixo de consumido + cancelado. Resposta **`201`**: a lista de NEs. Erros: `400` (valor acima do saldo), `404`, `409` (número repetido), `422`, `403`.
 
 ## `DELETE /api/contratos/{contrato_id}/notas-empenho/{nota_id}`
 

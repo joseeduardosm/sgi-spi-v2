@@ -25,7 +25,7 @@ Migrations: 42d3abe4f0b8_wiki_base_conhecimento.py, 5aca11b59afc_wiki_artigo_aut
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, JSON, String, Text, Uuid
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, JSON, String, Text, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.banco import Base, agora_utc
@@ -43,9 +43,9 @@ class WikiLivro(Base):
     # Setor dono do livro; NULL = livro transversal (visível por regra de visibilidade)
     setor_id: Mapped[int | None] = mapped_column(ForeignKey("setores.id", ondelete="SET NULL"), nullable=True)
     # Padrão de visibilidade herdado pelos artigos: 'publica' | 'setor' | 'interna'
-    visibilidade_padrao: Mapped[str] = mapped_column(String(20), nullable=False, default="setor", server_default="'setor'")
+    visibilidade_padrao: Mapped[str] = mapped_column(String(20), nullable=False, default="setor", server_default=text("'setor'"))
     criado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True)
-    icone: Mapped[str] = mapped_column(String(10), nullable=False, default="📖", server_default="'📖'")
+    icone: Mapped[str] = mapped_column(String(10), nullable=False, default="📖", server_default=text("'📖'"))
     ativo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     ordem: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
@@ -67,10 +67,10 @@ class WikiArtigo(Base):
     titulo: Mapped[str] = mapped_column(String(300), nullable=False)
     corpo: Mapped[str] = mapped_column(Text, nullable=False)
     # Sobrescreve o visibilidade_padrao do livro quando diferente
-    visibilidade: Mapped[str] = mapped_column(String(20), nullable=False, default="setor", server_default="'setor'")
+    visibilidade: Mapped[str] = mapped_column(String(20), nullable=False, default="setor", server_default=text("'setor'"))
     # 'rascunho' | 'publicado' | 'desatualizado'
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="publicado", server_default="'publicado'")
-    tags: Mapped[list] = mapped_column(JSON, nullable=False, default=list, server_default="'[]'")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="publicado", server_default=text("'publicado'"))
+    tags: Mapped[list] = mapped_column(JSON, nullable=False, default=list, server_default=text("'[]'"))
     proprietario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True)
     revisar_ate: Mapped[date | None] = mapped_column(Date, nullable=True)
     chamado_origem_numero: Mapped[int | None] = mapped_column(ForeignKey("chamados.numero", ondelete="SET NULL"), nullable=True)

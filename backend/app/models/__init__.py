@@ -60,9 +60,16 @@ from app.models.tarefas import (
     RdmTarefa, RecorrenciaTarefa, ResponsavelRecorrencia, ResponsavelTarefa, SeguidorTarefa, Tarefa, VinculoMarcadorRecorrencia, VinculoMarcadorTarefa,
 )
 from app.models.usuario import OrigemUsuario, Papel, Usuario
+from app.models.wiki import WikiArtigo, WikiArtigoAutor, WikiLivro, WikiRevisao
+from app.models.release import Release
 
 # Nomes exportados por `from app.models import *`
 __all__ = [
+    "Release",
+    "WikiArtigo",
+    "WikiArtigoAutor",
+    "WikiLivro",
+    "WikiRevisao",
     "AcompanhamentoChamado", "AnexoChamado", "ServicoChamados", "CategoriaItilChamados", "ServicoSetorPermitido", "Chamado", "ExpedienteChamados", "FaixaExpedienteChamados", "ParametroChamados",
     "MarcadorChamados", "VinculoMarcadorChamado", "Problema",
     "SetorAtendimentoChamados", "SlaChamados", "SolucaoChamado", "AtorChamado", "CampoChamados", "TarefaChamado", "ValidacaoChamado", "ValorCampoChamado",

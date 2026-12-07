@@ -10,10 +10,10 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, Uuid
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.banco import Base, agora_utc
+from app.models.auditoria import TipoJson
 
 
 class AbsorcaoContrato(Base):
@@ -33,7 +33,7 @@ class AbsorcaoContrato(Base):
     # Número do contrato origem no momento da absorção (preserva auditoria mesmo se origem for excluída)
     numero_origem: Mapped[str] = mapped_column(String(60))
     # Grupos que foram absorvidos (ex.: ["competencias", "reajustes", "equipe"])
-    grupos: Mapped[list] = mapped_column(JSONB)
+    grupos: Mapped[list] = mapped_column(TipoJson)  # JSONB no PostgreSQL
     # Como o número foi tratado: "manter_provisorio" | "usar_origem" | "sufixo_v2"
     numero_modo: Mapped[str] = mapped_column(String(30))
     # Se True, a origem foi excluída após a absorção

@@ -20,11 +20,16 @@ export interface OpcoesConfirmacao {
   perigo?: boolean;
   /** Pergunta de sim ou não: botões "Sim" (verde, acao-positiva) e "Não" (vermelho, acao-recusar) no lugar de Cancelar/Confirmar. */
   simNao?: boolean;
+  /** Terceiro botão (ex.: "Corrigir antes"), entre Cancelar e Confirmar; sem contagem regressiva. Use com `escolher`. */
+  rotuloAlternativa?: string;
 }
+
+/** Resposta de `escolher`: o botão de confirmar, o terceiro botão ou cancelar (Cancelar, ×, Esc, clique fora). */
+export type Escolha = 'confirmar' | 'alternativa' | 'cancelar';
 
 /** Confirmação em exibição, com a função que entrega a resposta a quem pediu. */
 interface ConfirmacaoAberta extends Required<OpcoesConfirmacao> {
-  responder: (confirmado: boolean) => void;
+  responder: (resposta: boolean | 'alternativa') => void;
 }
 
 /**
@@ -50,14 +55,28 @@ export class DialogosService {
    * Uso: `if (await dialogos.confirmar({...})) { ... }`.
    */
   confirmar(opcoes: OpcoesConfirmacao): Promise<boolean> {
+    return this.abrir({ ...opcoes, rotuloAlternativa: '' }).then((resposta) => resposta === true);
+  }
+
+  /**
+   * Como `confirmar`, com um terceiro botão (`rotuloAlternativa`). Devolve qual foi escolhido.
+   * Uso: `const escolha = await dialogos.escolher({..., rotuloAlternativa: 'Corrigir antes'})`.
+   */
+  escolher(opcoes: OpcoesConfirmacao & { rotuloAlternativa: string }): Promise<Escolha> {
+    return this.abrir(opcoes).then((resposta) => (resposta === 'alternativa' ? 'alternativa' : resposta ? 'confirmar' : 'cancelar'));
+  }
+
+  /** Abre a confirmação (com ou sem terceiro botão) e devolve a resposta crua. */
+  private abrir(opcoes: OpcoesConfirmacao): Promise<boolean | 'alternativa'> {
     // Uma confirmação por vez: se havia outra aberta, ela é cancelada
     this.responderConfirmacao(false);
-    return new Promise<boolean>((resolver) => {
+    return new Promise<boolean | 'alternativa'>((resolver) => {
       const segundos = Math.max(0, opcoes.segundos ?? 0);
       this.confirmacao.set({
         rotuloConfirmar: 'Confirmar',
         perigo: false,
         simNao: false,
+        rotuloAlternativa: '',
         ...opcoes,
         segundos,
         responder: resolver,
@@ -74,11 +93,11 @@ export class DialogosService {
   }
 
   /** Resposta do usuário (botões Confirmar/Cancelar ou Esc). */
-  responderConfirmacao(confirmado: boolean): void {
+  responderConfirmacao(confirmado: boolean | 'alternativa'): void {
     const aberta = this.confirmacao();
     if (!aberta) return;
-    // Não confirma antes do fim da contagem, mesmo que o botão seja acionado por outro meio
-    if (confirmado && this.segundosRestantes() > 0) return;
+    // Não confirma antes do fim da contagem, mesmo que o botão seja acionado por outro meio (o terceiro botão não espera)
+    if (confirmado === true && this.segundosRestantes() > 0) return;
     this.pararRelogio();
     this.confirmacao.set(null);
     aberta.responder(confirmado);

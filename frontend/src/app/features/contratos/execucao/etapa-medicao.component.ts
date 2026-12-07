@@ -357,7 +357,7 @@ export class EtapaMedicaoComponent implements OnChanges {
       if (!ok) return;
     }
     const itens = d.itens.map((i) => ({ id: i.id, quantidade_medida: paraDecimalApi(this.medidas[i.id]), acerto: this.acertoDe(i.id).toFixed(2), despesa_variavel: !!this.marcadas[i.id] }));
-    comCienciaDeSaldo(this.dialogos, (ciente) => this.api.salvarMedicao(d.contrato_id, d.id, itens, this.notas().map((n) => n.id), this.justificativa_excedente(), ciente)).subscribe({
+    this.api.salvarMedicao(d.contrato_id, d.id, itens, this.notas().map((n) => n.id), this.justificativa_excedente()).subscribe({
       next: (novo) => {
         // Medição gravada de verdade: o rascunho da equipe não serve mais
         this.rascunhoDaEquipe()?.apagar();
@@ -391,7 +391,12 @@ export class EtapaMedicaoComponent implements OnChanges {
   /** Registra a ciência do usuário logado. */
   protected ciencia(): void {
     const d = this.detalhe();
-    this.api.cienciaMedicao(d.contrato_id, d.id).subscribe({ next: (novo) => this.atualizado.emit(novo), error: (e) => this.dialogos.mostrarErro(e) });
+    // Falta de saldo nas NEs: cada pessoa assume na própria ciência, ou pede a correção antes (cancela todas as ciências)
+    comCienciaDeSaldo(
+      this.dialogos,
+      (ciente) => this.api.cienciaMedicao(d.contrato_id, d.id, ciente),
+      () => this.api.cancelarCienciasMedicao(d.contrato_id, d.id),
+    ).subscribe({ next: (novo) => this.atualizado.emit(novo), error: (e) => this.dialogos.mostrarErro(e) });
   }
 
   /** Competência anterior ao corte de alertas: não envia e-mail à contratada, então não pede preposto nem prazo. */
@@ -428,9 +433,7 @@ export class EtapaMedicaoComponent implements OnChanges {
     if (!ok) return;
     const prepostos = this.temAvaliacao() || this.retroativa() ? null : (this.prepostosIds() as string[]);
     const prazo = this.temAvaliacao() || this.retroativa() ? null : Number(this.prazoContestacao());
-    comCienciaDeSaldo(this.dialogos, (ciente) =>
-      this.dialogos.executar(this.api.concluirMedicao(d.contrato_id, d.id, d.notas_selecionadas.map((n) => n.id), prepostos, prazo, ciente), 'Gerando a memória de cálculo…'),
-    ).subscribe({
+    this.dialogos.executar(this.api.concluirMedicao(d.contrato_id, d.id, d.notas_selecionadas.map((n) => n.id), prepostos, prazo), 'Gerando a memória de cálculo…').subscribe({
       next: (novo) => this.atualizado.emit(novo),
       error: (e) => this.dialogos.mostrarErro(e, 'Não foi possível concluir a medição'),
     });

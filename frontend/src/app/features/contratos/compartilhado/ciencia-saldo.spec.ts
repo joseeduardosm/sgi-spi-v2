@@ -4,16 +4,17 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom, Observable, of, throwError } from 'rxjs';
 
-import { ACAO_CANCELADA, DialogosService, OpcoesConfirmacao } from '../../../shared/servicos/dialogos.service';
+import { ACAO_CANCELADA, DialogosService, Escolha, OpcoesConfirmacao } from '../../../shared/servicos/dialogos.service';
 import { comCienciaDeSaldo, mensagemFaltaSaldo } from './ciencia-saldo';
 
 const alerta = { codigo: 'saldo_ne_insuficiente', contrato: '008/2024', notas: ['2025NE117'], necessario: '17.29', disponivel: '14.14', falta: '3.15', etapa: 'nota fiscal' };
 const semSaldo = () => throwError(() => new HttpErrorResponse({ status: 409, error: alerta }));
 
 /** Diálogos falsos: guarda as confirmações pedidas e responde `resposta`. */
-function dialogosQueRespondem(resposta: boolean) {
+function dialogosQueRespondem(resposta: boolean | Escolha) {
   const pedidos: OpcoesConfirmacao[] = [];
-  const dialogos = { confirmar: (o: OpcoesConfirmacao) => { pedidos.push(o); return Promise.resolve(resposta); } } as unknown as DialogosService;
+  const escolha: Escolha = resposta === true ? 'confirmar' : resposta === false ? 'cancelar' : resposta;
+  const dialogos = { escolher: (o: OpcoesConfirmacao) => { pedidos.push(o); return Promise.resolve(escolha); } } as unknown as DialogosService;
   return { dialogos, pedidos };
 }
 
@@ -21,7 +22,7 @@ describe('comCienciaDeSaldo', () => {
   it('sem falta de saldo, executa uma vez e não pergunta nada', async () => {
     const { dialogos, pedidos } = dialogosQueRespondem(true);
     const chamadas: boolean[] = [];
-    const resultado = await firstValueFrom(comCienciaDeSaldo(dialogos, (ciente) => { chamadas.push(ciente); return of('ok'); }));
+    const resultado = await firstValueFrom(comCienciaDeSaldo(dialogos, (ciente) => { chamadas.push(ciente); return of('ok'); }, () => of('corrigido')));
     expect(resultado).toBe('ok');
     expect(chamadas).toEqual([false]);
     expect(pedidos.length).toBe(0);
@@ -31,7 +32,7 @@ describe('comCienciaDeSaldo', () => {
     const { dialogos, pedidos } = dialogosQueRespondem(true);
     const chamadas: boolean[] = [];
     const acao = (ciente: boolean): Observable<string> => { chamadas.push(ciente); return ciente ? of('ok') : semSaldo(); };
-    expect(await firstValueFrom(comCienciaDeSaldo(dialogos, acao))).toBe('ok');
+    expect(await firstValueFrom(comCienciaDeSaldo(dialogos, acao, () => of('corrigido')))).toBe('ok');
     expect(chamadas).toEqual([false, true]);
     expect(pedidos[0].segundos).toBe(5);
     expect(pedidos[0].perigo).toBe(true);
@@ -42,15 +43,24 @@ describe('comCienciaDeSaldo', () => {
   it('cancelado, não repete e termina com ACAO_CANCELADA', async () => {
     const { dialogos } = dialogosQueRespondem(false);
     const chamadas: boolean[] = [];
-    const erro = await firstValueFrom(comCienciaDeSaldo(dialogos, (ciente) => { chamadas.push(ciente); return semSaldo(); })).catch((e: unknown) => e);
+    const erro = await firstValueFrom(comCienciaDeSaldo(dialogos, (ciente) => { chamadas.push(ciente); return semSaldo(); }, () => of('corrigido'))).catch((e: unknown) => e);
     expect(erro).toBe(ACAO_CANCELADA);
     expect(chamadas).toEqual([false]);
+  });
+
+  it('"Corrigir antes" executa a correção e não repete a ciência', async () => {
+    const { dialogos, pedidos } = dialogosQueRespondem('alternativa');
+    const chamadas: boolean[] = [];
+    const r = await firstValueFrom(comCienciaDeSaldo(dialogos, (ciente) => { chamadas.push(ciente); return semSaldo(); }, () => of('corrigido')));
+    expect(r).toBe('corrigido');
+    expect(chamadas).toEqual([false]);
+    expect(pedidos[0].mensagem).toContain('todas as ciências desta medição são canceladas');
   });
 
   it('outros erros seguem sem perguntar', async () => {
     const { dialogos, pedidos } = dialogosQueRespondem(true);
     const outro = new HttpErrorResponse({ status: 400, error: { codigo: 'regra_contrato' } });
-    const erro = await firstValueFrom(comCienciaDeSaldo(dialogos, () => throwError(() => outro))).catch((e: unknown) => e);
+    const erro = await firstValueFrom(comCienciaDeSaldo(dialogos, () => throwError(() => outro), () => of('corrigido'))).catch((e: unknown) => e);
     expect(erro).toBe(outro);
     expect(pedidos.length).toBe(0);
   });

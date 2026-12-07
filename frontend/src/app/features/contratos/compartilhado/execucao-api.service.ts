@@ -256,13 +256,18 @@ export class ExecucaoApiService {
   }
 
   /** Etapa 1: grava as quantidades medidas e as NEs escolhidas, em ordem. */
-  salvarMedicao(id: string, c: string, itens: { id: string; quantidade_medida: string; acerto?: string; despesa_variavel?: boolean }[], notas: string[], justificativa_excedente?: string, cienteFaltaSaldo = false): Observable<DetalheCompetencia> {
-    return this.http.put<DetalheCompetencia>(this.competencia(id, c, '/medicao'), { itens, notas_empenho_ids: notas, justificativa_excedente: justificativa_excedente ?? '', ciente_falta_saldo: cienteFaltaSaldo });
+  salvarMedicao(id: string, c: string, itens: { id: string; quantidade_medida: string; acerto?: string; despesa_variavel?: boolean }[], notas: string[], justificativa_excedente?: string): Observable<DetalheCompetencia> {
+    return this.http.put<DetalheCompetencia>(this.competencia(id, c, '/medicao'), { itens, notas_empenho_ids: notas, justificativa_excedente: justificativa_excedente ?? '' });
   }
 
   /** Etapa 1: registra a ciência do usuário logado. */
-  cienciaMedicao(id: string, c: string): Observable<DetalheCompetencia> {
-    return this.http.post<DetalheCompetencia>(this.competencia(id, c, '/medicao/ciencia'), {});
+  cienciaMedicao(id: string, c: string, cienteFaltaSaldo = false): Observable<DetalheCompetencia> {
+    return this.http.post<DetalheCompetencia>(this.competencia(id, c, '/medicao/ciencia'), { ciente_falta_saldo: cienteFaltaSaldo });
+  }
+
+  /** Etapa 1: "Corrigir antes" — cancela todas as ciências da medição para a equipe corrigir a falta de saldo nas NEs. */
+  cancelarCienciasMedicao(id: string, c: string): Observable<DetalheCompetencia> {
+    return this.http.post<DetalheCompetencia>(this.competencia(id, c, '/medicao/ciencias/cancelar'), {});
   }
 
   /** Etapa 1: aplica, inteiro, um crédito de reajuste/repactuação do fundo do contrato nesta medição aberta. */
@@ -276,9 +281,9 @@ export class ExecucaoApiService {
   }
 
   /** Etapa 1: conclui a medição (as NEs precisam ser as mesmas da última gravação). */
-  concluirMedicao(id: string, c: string, notas: string[], prepostosIds: string[] | null, prazoContestacaoDias: number | null, cienteFaltaSaldo = false): Observable<DetalheCompetencia> {
+  concluirMedicao(id: string, c: string, notas: string[], prepostosIds: string[] | null, prazoContestacaoDias: number | null): Observable<DetalheCompetencia> {
     return this.http.post<DetalheCompetencia>(this.competencia(id, c, '/medicao/concluir'), {
-      notas_empenho_ids: notas, prepostos_ids: prepostosIds, prazo_contestacao_dias: prazoContestacaoDias, ciente_falta_saldo: cienteFaltaSaldo,
+      notas_empenho_ids: notas, prepostos_ids: prepostosIds, prazo_contestacao_dias: prazoContestacaoDias,
     });
   }
 
@@ -318,12 +323,10 @@ export class ExecucaoApiService {
     arquivos: File[]; xmls: File[];
     /** Documentos de despesas variáveis (obrigatórios com item marcado na medição) e seus PDFs. */
     despesas?: { id: string | null; tipo: string; numero: string | null; valor: string; arquivo: number | null }[]; arquivosDespesas?: File[];
-  }, cienteFaltaSaldo = false): Observable<DetalheCompetencia> {
+  }): Observable<DetalheCompetencia> {
     // Multipart: listas de notas e despesas vão como JSON em texto; os arquivos vão em campos repetidos,
     // e a posição de cada arquivo na lista é a referência usada em `arquivo`/`xml`
-    const corpo = this.formulario({
-      recebida_em: dados.recebida_em, prazo_pagamento_dias: dados.prazo_pagamento_dias, notas: JSON.stringify(dados.notas), ciente_falta_saldo: cienteFaltaSaldo,
-    });
+    const corpo = this.formulario({ recebida_em: dados.recebida_em, prazo_pagamento_dias: dados.prazo_pagamento_dias, notas: JSON.stringify(dados.notas) });
     if (dados.despesas?.length) corpo.append('despesas', JSON.stringify(dados.despesas));
     dados.arquivosDespesas?.forEach((a) => corpo.append('arquivos_despesas', a));
     dados.arquivos.forEach((a) => corpo.append('arquivos', a));
@@ -410,12 +413,12 @@ export class ExecucaoApiService {
 
   /** Etapa 7: anexa a ordem bancária e conclui a competência. */
   /** Junta a OB sugerida pela conferência do SIGEO (botão "Juntar esta OB") e conclui a competência. */
-  juntarObSigeo(id: string, c: string, codigo: string, cienteFaltaSaldo = false): Observable<DetalheCompetencia> {
-    return this.http.post<DetalheCompetencia>(this.competencia(id, c, '/ordem-bancaria/sigeo/juntar'), { codigo, ciente_falta_saldo: cienteFaltaSaldo });
+  juntarObSigeo(id: string, c: string, codigo: string): Observable<DetalheCompetencia> {
+    return this.http.post<DetalheCompetencia>(this.competencia(id, c, '/ordem-bancaria/sigeo/juntar'), { codigo });
   }
 
-  ordemBancaria(id: string, c: string, arquivo: File, cienteFaltaSaldo = false): Observable<DetalheCompetencia> {
-    return this.http.post<DetalheCompetencia>(this.competencia(id, c, '/ordem-bancaria'), this.formulario({ arquivo, ciente_falta_saldo: cienteFaltaSaldo }));
+  ordemBancaria(id: string, c: string, arquivo: File): Observable<DetalheCompetencia> {
+    return this.http.post<DetalheCompetencia>(this.competencia(id, c, '/ordem-bancaria'), this.formulario({ arquivo }));
   }
 
   /** Busca agora no SIGEO a OB da competência (contrato com Processo Financeiro); conclui se o mês e o líquido baterem. */

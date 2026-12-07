@@ -47,7 +47,7 @@ class ErroRegraContrato(Exception):
 class FaltaSaldoNotaEmpenho(ErroRegraContrato):
     """As NEs da competência não cobrem o valor e quem fez a ação ainda não deu ciência (vira 409 `saldo_ne_insuficiente`).
 
-    Não é bloqueio: a tela mostra o alerta, e a ação repetida com `ciente_falta_saldo` segue (decisão de 2026-12-07).
+    Só na ciência da medição: a tela mostra o alerta, e a ciência repetida com `ciente_falta_saldo` segue (decisão de 2026-12-07).
     """
 
     def __init__(self, contrato: str, notas: list[str], necessario, disponivel, etapa: str) -> None:
@@ -58,7 +58,7 @@ class FaltaSaldoNotaEmpenho(ErroRegraContrato):
         super().__init__(
             f"A(s) NE(s) {', '.join(notas)} do contrato {contrato} não tem(êm) saldo livre suficiente para a etapa {etapa}: "
             f"disponível R$ {disponivel:.2f}, necessário R$ {necessario:.2f}, faltam R$ {falta:.2f}. "
-            "Para prosseguir, confirme a ciência (ciente_falta_saldo) e solicite o reforço do empenho.",
+            "Para registrar a ciência, assuma a falta de saldo (ciente_falta_saldo) e solicite o reforço do empenho, ou corrija antes.",
             conflito=True,
         )
 

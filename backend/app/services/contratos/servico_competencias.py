@@ -1147,27 +1147,16 @@ def _resolver_notas(contrato: Contrato, ids: list[uuid.UUID]) -> list[NotaEmpenh
     return [notas[i] for i in ids]
 
 
-def _conferir_saldo(sessao: Session, contrato: Contrato, competencia: Competencia, notas: list[NotaEmpenho], valor: Decimal, etapa: str,
-                    autor: Usuario | None, ciente: bool, reservado: dict[uuid.UUID, Decimal] | None = None) -> None:
-    """Falta de saldo nas NEs é alerta, não bloqueio (decisão de 2026-12-07).
+def falta_de_saldo(contrato: Contrato, competencia: Competencia) -> tuple[list[NotaEmpenho], Decimal, Decimal] | None:
+    """(NEs, necessário, disponível) quando o saldo livre das NEs da medição não cobre o valor a pagar; senão None.
 
-    Sem a ciência de quem faz a ação, levanta `FaltaSaldoNotaEmpenho` (a tela pergunta e repete com a ciência).
-    Com a ciência, registra na auditoria quem assumiu a responsabilidade de pedir o reforço do empenho e segue.
-    `reservado` desconta o que outras competências medidas e não pagas já comprometeram (saldo livre).
+    Saldo livre = saldo − o que outras competências medidas e não pagas já comprometeram.
     """
-    reservado = reservado or {}
+    notas = _resolver_notas(contrato, [n.nota_id for n in competencia.notas])
+    reservado = compromissos(contrato, exceto=competencia.id)
     disponivel = sum((n.saldo - reservado.get(n.id, ZERO) for n in notas), ZERO)
-    if disponivel >= valor:
-        return
-    numeros = [n.numero for n in notas]
-    if not ciente:
-        raise FaltaSaldoNotaEmpenho(contrato.numero, numeros, valor, disponivel, etapa)
-    dados = {"etapa": etapa, "notas": numeros, "necessario": str(valor), "disponivel": str(disponivel), "falta": str(valor - disponivel)}
-    if autor is None:
-        auditar(sessao, "sistema", "contrato.execucao.saldo_ne.ciente", f"Contrato {contrato.numero} · {competencia.numero_competencia}",
-                alvo_tipo="contrato", alvo_id=contrato.id, dados={"competencia": competencia.competencia, **dados})
-    else:
-        _auditar(sessao, autor, "contrato.execucao.saldo_ne.ciente", contrato, competencia, **dados)
+    necessario = valor_a_pagar(competencia)
+    return (notas, necessario, disponivel) if disponivel < necessario else None
 
 
 @dataclass(frozen=True)
@@ -1312,9 +1301,6 @@ def salvar_medicao(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid
     elif competencia.excedente_justificativa:
         competencia.excedente_justificativa = ""
         competencia.excedente_por_nome = ""
-    # As NEs deveriam cobrir o valor a pagar (descontado o que outras competências já reservaram): se não cobrem, só com a ciência de quem mede
-    _conferir_saldo(sessao, contrato, competencia, notas, valor_a_pagar(competencia), "medição", autor, dados.ciente_falta_saldo,
-                    compromissos(contrato, exceto=competencia.id))
     # Se a seleção de NEs mudou, substitui a lista (a posição define a ordem de consumo)
     anteriores = [n.nota_id for n in competencia.notas]
     if anteriores != dados.notas_empenho_ids:
@@ -1330,8 +1316,13 @@ def salvar_medicao(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid
     sessao.commit()
 
 
-def registrar_ciencia(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID, autor: Usuario) -> None:
-    """Etapa 1: registra a ciência do usuário logado na medição salva."""
+def registrar_ciencia(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID, autor: Usuario, ciente_falta_saldo: bool = False) -> None:
+    """Etapa 1: registra a ciência do usuário logado na medição salva.
+
+    Falta de saldo nas NEs (decisão de 2026-12-07): é o único ponto do fluxo com o alerta. Cada pessoa que dá ciência precisa
+    assumir a falta (`ciente_falta_saldo`), senão `FaltaSaldoNotaEmpenho` (409); a ciência assumida vai para a auditoria.
+    Quem preferir corrigir antes usa `cancelar_ciencias_para_corrigir`.
+    """
     contrato = obter_contrato(sessao, contrato_id)
     competencia = _carregar_competencia(sessao, contrato, competencia_id)
     garantir_itens(contrato, competencia, sessao=sessao)
@@ -1348,8 +1339,33 @@ def registrar_ciencia(sessao: Session, contrato_id: uuid.UUID, competencia_id: u
     # Ciência repetida da mesma pessoa é ignorada (não gera erro)
     if any(c.usuario_id == autor.id for c in competencia.ciencias):
         return
+    falta = falta_de_saldo(contrato, competencia)
+    if falta is not None:
+        notas, necessario, disponivel = falta
+        if not ciente_falta_saldo:
+            raise FaltaSaldoNotaEmpenho(contrato.numero, [n.numero for n in notas], necessario, disponivel, "ciência da medição")
+        _auditar(sessao, autor, "contrato.execucao.saldo_ne.ciente", contrato, competencia, etapa="ciência da medição", papel=papel,
+                 notas=[n.numero for n in notas], necessario=str(necessario), disponivel=str(disponivel), falta=str(necessario - disponivel))
     competencia.ciencias.append(CienciaMedicao(usuario_id=autor.id, nome=_nome(autor), papel=papel, registrada_em=agora_utc()))
     _auditar(sessao, autor, "contrato.execucao.medicao.ciencia", contrato, competencia, papel=papel)
+    sessao.commit()
+
+
+def cancelar_ciencias_para_corrigir(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID, autor: Usuario) -> None:
+    """Etapa 1: alguém da equipe ou com controle total prefere corrigir a falta de saldo antes; cancela todas as ciências da medição.
+
+    Depois da correção (reforço cadastrado, outra NE escolhida), todos registram a ciência de novo.
+    """
+    contrato = obter_contrato(sessao, contrato_id)
+    competencia = _carregar_competencia(sessao, contrato, competencia_id)
+    _exigir_etapa(competencia, "medicao", "A medição")
+    papel = papel_para_ciencia(sessao, contrato, autor)
+    if papel is None:
+        raise SemPermissaoContrato("Somente a equipe do contrato ou quem tem controle total pode pedir a correção antes das ciências.")
+    canceladas = [c.nome for c in competencia.ciencias]
+    competencia.ciencias.clear()
+    _auditar(sessao, autor, "contrato.execucao.medicao.ciencias_canceladas", contrato, competencia, papel=papel, motivo="corrigir a falta de saldo nas NEs",
+             canceladas=canceladas)
     sessao.commit()
 
 
@@ -1397,7 +1413,7 @@ def _exigir_envio(contrato: Contrato, prepostos_ids: list[uuid.UUID] | None, pra
 
 def concluir_medicao(
     sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID, notas_ids: list[uuid.UUID], autor: Usuario,
-    prepostos_ids: list[uuid.UUID] | None = None, prazo_contestacao_dias: int | None = None, ciente_falta_saldo: bool = False,
+    prepostos_ids: list[uuid.UUID] | None = None, prazo_contestacao_dias: int | None = None,
 ) -> None:
     """Etapa 1: conclui a medição, gera a memória de cálculo e avança para a próxima etapa.
 
@@ -1434,8 +1450,6 @@ def concluir_medicao(
     excedentes = excedentes_da_medicao(contrato, competencia)
     if excedentes:
         raise ErroRegraContrato(" ".join(excedentes))
-    _conferir_saldo(sessao, contrato, competencia, notas, valor_a_pagar(competencia), "medição", autor, ciente_falta_saldo,
-                    compromissos(contrato, exceto=competencia.id))
     # Gera o PDF, marca a conclusão, avança a etapa e atualiza o executado dos itens do contrato
     gerar_memoria(sessao, contrato, competencia, autor)
     competencia.medicao_concluida_em = agora_utc()
@@ -1950,7 +1964,6 @@ def _exigir_nota_inedita(sessao: Session, competencia: Competencia, chave: str |
 def registrar_nota_fiscal(
     sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID, dados: dict, notas: list[dict], arquivos: list[tuple],
     xmls: list[tuple], autor: Usuario, despesas: list[dict] | None = None, arquivos_despesas: list[tuple] | None = None,
-    ciente_falta_saldo: bool = False,
 ) -> None:
     """Etapa 3: junta uma ou mais notas fiscais (PDF obrigatório; XML opcional); os valores vêm dos XMLs ou, sem XML, são informados.
 
@@ -2004,12 +2017,8 @@ def registrar_nota_fiscal(
             _exigir_nota_inedita(sessao, competencia, chave, str(posicao))
         preparadas.append((existente, ipdf, ixml, lido, posicao))
     preparadas_despesas = _preparar_despesas(competencia, despesas or [], arquivos_despesas or [])
-    # Todas as notas (e os documentos de despesas variáveis) são pagas pelas NEs apontadas na medição: o saldo livre delas deveria cobrir o total
+    # Total bruto das notas (vai para a auditoria). A falta de saldo nas NEs não é conferida aqui: foi assumida na ciência da medição
     total = calculos.arredondar(sum((Decimal(lido[1]["valor_bruto"]) for _, _, _, lido, _ in preparadas), ZERO))
-    total_despesas = calculos.arredondar(sum((item["valor"] for item, *_ in preparadas_despesas), ZERO))
-    ne = _resolver_notas(contrato, [n.nota_id for n in competencia.notas])
-    _conferir_saldo(sessao, contrato, competencia, ne, total + total_despesas, "nota fiscal", autor, ciente_falta_saldo,
-                    compromissos(contrato, exceto=competencia.id))
 
     # Remove as notas que ficaram de fora e libera a ordem (a restrição de unicidade é por competência e ordem)
     mantidas = {e.id for e, *_ in preparadas if e is not None}
@@ -2461,8 +2470,7 @@ def gerar_consolidado(sessao: Session, contrato_id, competencia_id, autor: Usuar
 # Etapa 7 — ordem bancária
 # ---------------------------------------------------------------------------------------------
 
-def registrar_ordem_bancaria(sessao: Session, contrato_id, competencia_id, arquivo: BinaryIO, nome: str, autor: Usuario,
-                             ciente_falta_saldo: bool = False) -> None:
+def registrar_ordem_bancaria(sessao: Session, contrato_id, competencia_id, arquivo: BinaryIO, nome: str, autor: Usuario) -> None:
     """Anexa a OB, debita o valor autorizado nas NEs (em ordem) e conclui a competência.
 
     Quem edita o contrato pode; quem tem no perfil a ação própria "Lançar ordem bancária" também, em qualquer contrato (e só para isto).
@@ -2475,22 +2483,19 @@ def registrar_ordem_bancaria(sessao: Session, contrato_id, competencia_id, arqui
     competencia = _carregar_competencia(sessao, contrato, competencia_id)
     _exigir_etapa(competencia, "ordem_bancaria", "A ordem bancária")
     anexo = servico_anexos.guardar_pdf(sessao, arquivo, nome, "contrato-execucao-ob", autor.id, contrato_id=contrato.id)
-    concluir_ordem_bancaria(sessao, contrato, competencia, anexo, autor, origem="manual", ciente_falta_saldo=ciente_falta_saldo)
+    concluir_ordem_bancaria(sessao, contrato, competencia, anexo, autor, origem="manual")
     sessao.commit()
 
 
 def concluir_ordem_bancaria(sessao: Session, contrato: Contrato, competencia: Competencia, anexo, autor: Usuario | None, *, origem: str,
-                            numero: str | None = None, data: date | None = None, valor: Decimal | None = None, descricao: str | None = None,
-                            ciente_falta_saldo: bool = False) -> Decimal:
+                            numero: str | None = None, data: date | None = None, valor: Decimal | None = None, descricao: str | None = None) -> Decimal:
     """Núcleo comum da OB (PDF juntado pela equipe ou pagamento achado no SIGEO): debita o valor a pagar nas NEs, na ordem, e conclui a competência.
 
-    Sem `commit` (o chamador decide). Sem saldo livre nas NEs: `FaltaSaldoNotaEmpenho` até vir a ciência; com ela, a última NE
-    fica negativa (ver `movimentos_em_ordem`). Devolve o valor debitado.
+    Sem `commit` (o chamador decide). Sem saldo nas NEs, a última fica negativa até o reforço (ver `movimentos_em_ordem`):
+    a falta de saldo já foi assumida na ciência da medição. Devolve o valor debitado.
     """
     notas = _resolver_notas(contrato, [n.nota_id for n in competencia.notas])
     debito = valor_a_pagar(competencia)
-    _conferir_saldo(sessao, contrato, competencia, notas, debito, "ordem bancária" if origem == "manual" else "ordem bancária (SIGEO)", autor,
-                    ciente_falta_saldo, compromissos(contrato, exceto=competencia.id))
     # Divide o valor a pagar entre as NEs na ordem escolhida
     lancamentos = movimentos_em_ordem(notas, debito)
     competencia.ob_anexo = anexo

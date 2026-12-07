@@ -10,7 +10,6 @@ import { EnvioPdfComponent } from '../../../shared/componentes/envio-pdf/envio-p
 import { DialogosService } from '../../../shared/servicos/dialogos.service';
 import { PIPES_FORMATACAO } from '../../../shared/utilitarios/formatadores.pipes';
 import { DespesaVariavel, DetalheCompetencia, NotaFiscal } from '../compartilhado/contratos.models';
-import { comCienciaDeSaldo } from '../compartilhado/ciencia-saldo';
 import { ExecucaoApiService } from '../compartilhado/execucao-api.service';
 import { oferecerBuscaObSigeo } from './busca-ob-sigeo';
 import { HistoricoRecusasComponent } from './historico-recusas.component';
@@ -239,7 +238,7 @@ export class EtapaNotaFiscalComponent implements OnChanges {
       arquivo: l.arquivo ? arquivosDespesas.push(l.arquivo) - 1 : null,
     }));
     const dados = { recebida_em: this.recebidaEm, prazo_pagamento_dias: this.prazo, notas, arquivos, xmls, despesas, arquivosDespesas };
-    comCienciaDeSaldo(this.dialogos, (ciente) => this.dialogos.executar(this.api.notaFiscal(d.contrato_id, d.id, dados, ciente), 'Lendo os XMLs e enviando as notas fiscais…')).subscribe({
+    this.dialogos.executar(this.api.notaFiscal(d.contrato_id, d.id, dados), 'Lendo os XMLs e enviando as notas fiscais…').subscribe({
       next: (novo) => {
         this.atualizado.emit(novo);
         // Competência retroativa de contrato com Processo Financeiro: já oferece buscar a OB no SIGEO

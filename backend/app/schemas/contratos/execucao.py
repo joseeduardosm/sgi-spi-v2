@@ -668,7 +668,6 @@ class GravacaoMedicao(BaseModel):
     itens: list[ItemMedidoGravacao]
     notas_empenho_ids: list[uuid.UUID] = Field(..., min_length=1, description="NEs em ordem de consumo.")
     justificativa_excedente: str = Field("", max_length=2000, description="Obrigatória quando qualquer item contínuo for medido acima do saldo líquido do mês usando saldo acumulado de meses anteriores.")
-    ciente_falta_saldo: bool = Field(False, description="Ciência de que as NEs não têm saldo livre suficiente: sem ela, a falta de saldo devolve `409 saldo_ne_insuficiente`; com ela, a ação segue e a ciência vai para a auditoria.")
 
 
 class PrepostoDoEmail(BaseModel):
@@ -693,6 +692,11 @@ class GrupoFinanceiro(BaseModel):
     usuarios: list[UsuarioFinanceiro]
 
 
+class CienciaMedicaoEntrada(BaseModel):
+    """Corpo (opcional) do `POST /medicao/ciencia`."""
+    ciente_falta_saldo: bool = Field(False, description="Assume a falta de saldo livre nas NEs da medição (sem ela, com falta de saldo: `409 saldo_ne_insuficiente`). A ciência assumida vai para a auditoria.")
+
+
 class ConclusaoMedicao(BaseModel):
     """Corpo do `POST /medicao/concluir`; a seleção de NEs precisa bater com a salva.
 
@@ -704,7 +708,6 @@ class ConclusaoMedicao(BaseModel):
         "Obrigatório quando o contrato não tem avaliação de qualidade.")
     prazo_contestacao_dias: int | None = Field(
         None, ge=1, le=60, description="Prazo, em dias úteis a contar do e-mail, para a contratada contestar glosas e descontos. Obrigatório quando o contrato não tem avaliação de qualidade.")
-    ciente_falta_saldo: bool = Field(False, description="Ciência de que as NEs não têm saldo livre suficiente: sem ela, a falta de saldo devolve `409 saldo_ne_insuficiente`; com ela, a ação segue e a ciência vai para a auditoria.")
 
 
 class EnvioMedicaoAvaliacao(BaseModel):
@@ -757,7 +760,6 @@ class JuntarObSigeo(BaseModel):
     """Qual OB sugerida juntar à competência."""
 
     codigo: str = Field(..., min_length=1, max_length=60, description="`codigo` de uma das OBs em `ob_sigeo_sugestoes` da competência.")
-    ciente_falta_saldo: bool = Field(False, description="Ciência de que as NEs não têm saldo livre suficiente: sem ela, a falta de saldo devolve `409 saldo_ne_insuficiente`; com ela, a ação segue e a ciência vai para a auditoria.")
 
 
 class ResultadoBuscaObSigeo(BaseModel):

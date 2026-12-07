@@ -211,10 +211,8 @@ def _sem_saldo(competencia_id) -> None:
         s.commit()
 
 
-def test_rotina_conclui_sem_saldo_na_ne_e_registra_a_falta(cliente, esperando_ob, monkeypatch):
-    """O pagamento já saiu no SIGEO: a rotina conclui mesmo sem saldo, a NE fica negativa e a falta vai para a auditoria (decisão de 2026-12-07)."""
-    from tests.apoio_contratos import cientes_de_falta_de_saldo
-
+def test_rotina_conclui_sem_saldo_na_ne_e_a_ne_fica_negativa(cliente, esperando_ob, monkeypatch):
+    """O pagamento já saiu no SIGEO: a rotina conclui mesmo sem saldo e a NE fica negativa até o reforço (decisão de 2026-12-07)."""
     contrato, competencia_id, gestora = esperando_ob
     monkeypatch.setattr("app.services.contratos.servico_notificacoes.notificar_ob", lambda *a, **k: None)
     _sem_saldo(competencia_id)
@@ -223,11 +221,10 @@ def test_rotina_conclui_sem_saldo_na_ne_e_registra_a_falta(cliente, esperando_ob
     assert len(r.concluidas) == 1 and not r.pendencias
     ne = next(n for n in cliente.get(_url(contrato, "/notas-empenho"), headers=gestora).json() if n["numero"] == "2026NE00002")
     assert ne["saldo"] == "-500.00"
-    assert [(c["etapa"], c["falta"]) for c in cientes_de_falta_de_saldo(contrato["id"])] == [("ordem bancária (SIGEO)", "500.00")]
 
 
-def test_juntar_ob_sugerida_sem_saldo_pede_ciencia(cliente, esperando_ob, monkeypatch):
-    """"Juntar esta OB" sem saldo na NE: 409 com o alerta; com a ciência, conclui."""
+def test_juntar_ob_sugerida_sem_saldo_segue(cliente, esperando_ob, monkeypatch):
+    """"Juntar esta OB" sem saldo na NE conclui direto: o alerta de saldo é só na ciência da medição."""
     contrato, competencia_id, gestora = esperando_ob
     monkeypatch.setattr("app.services.contratos.servico_notificacoes.notificar_ob", lambda *a, **k: None)
     with FabricaSessao() as s:
@@ -235,8 +232,6 @@ def test_juntar_ob_sugerida_sem_saldo_pede_ciencia(cliente, esperando_ob, monkey
     _sem_saldo(competencia_id)
     url = _url(contrato, f"/competencias/{competencia_id}/ordem-bancaria/sigeo/juntar")
     r = cliente.post(url, json={"codigo": "390001000012026OB00041"}, headers=gestora)
-    assert r.status_code == 409 and r.json()["codigo"] == "saldo_ne_insuficiente"
-    r = cliente.post(url, json={"codigo": "390001000012026OB00041", "ciente_falta_saldo": True}, headers=gestora)
     assert r.status_code == 200 and r.json()["etapa_atual"] == "concluida", r.text
 
 

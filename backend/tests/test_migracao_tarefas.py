@@ -111,3 +111,13 @@ def test_migracao_de_tarefas_do_sgi(tmp_path):
         pessoa = sessao.get(Usuario, saiu)
         assert (pessoa.login, pessoa.ativo, pessoa.hash_senha) == ("saiu", False, None)
         sessao.rollback()
+
+
+def test_pacote_le_a_tabela_pelo_nome_exato_em_qualquer_ordem_do_sistema_de_arquivos(tmp_path, monkeypatch):
+    """`task_markers` não pode ler `work_task_markers`, mesmo quando o glob devolve esse primeiro (como na homologação)."""
+    (tmp_path / "dados").mkdir()
+    _csv(tmp_path, 4, "task_markers", [{"Id": "1", "Color": "#9ad51a"}])
+    _csv(tmp_path, 9, "work_task_markers", [{"Id": "2", "WorkTaskId": "x"}])
+    original = migrar_tarefas.glob.glob
+    monkeypatch.setattr(migrar_tarefas.glob, "glob", lambda padrao: sorted(original(padrao), reverse=True))
+    assert migrar_tarefas.Pacote(tmp_path).tabela("task_markers") == [{"Id": "1", "Color": "#9ad51a"}]

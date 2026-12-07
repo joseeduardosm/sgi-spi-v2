@@ -51,6 +51,8 @@ import csv
 import glob
 import hashlib
 import json
+import os
+import re
 import shutil
 import sys
 import uuid
@@ -93,8 +95,13 @@ class Pacote:
         self.pasta = pasta
 
     def tabela(self, nome: str) -> list[dict[str, str]]:
-        """Lê a tabela `nome` do pacote (arquivo dados/*_<nome>.csv) como lista de dicionários; vazia se não existir."""
-        arquivos = glob.glob(str(self.pasta / "dados" / f"*_{nome}.csv"))
+        """Lê a tabela `nome` do pacote (arquivo dados/<NN>_<nome>.csv) como lista de dicionários; vazia se não existir.
+
+        O prefixo precisa ser só o número: `*_task_markers.csv` também casaria com `05_work_task_markers.csv`, e qual
+        dos dois o glob devolve primeiro depende do sistema de arquivos (no dev vinha o certo, na homologação não).
+        """
+        arquivos = [a for a in glob.glob(str(self.pasta / "dados" / f"*_{nome}.csv"))
+                    if re.fullmatch(rf"\d+_{re.escape(nome)}\.csv", os.path.basename(a))]
         if not arquivos:
             return []
         with open(arquivos[0], encoding="utf-8", newline="") as f:

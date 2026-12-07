@@ -330,15 +330,19 @@ def passo04_banco(prod_host, prod_user, prod_pass, db_user, db_pass, db_nome):
 
     _ok("Banco restaurado de produção")
 
-    # pg_restore --no-owner cria objetos como postgres; sgi_spi precisa de acesso total
-    for grant in [
-        f"GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO {HOLOG_PG_ROLE}",
-        f"GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO {HOLOG_PG_ROLE}",
-        f"GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public TO {HOLOG_PG_ROLE}",
-    ]:
-        _run(["sudo", "-n", "-u", "postgres", "psql", "-d", HOLOG_PG_BANCO, "-c", grant + ";"],
-             timeout=30)
-    _ok(f"Permissões concedidas ao role '{HOLOG_PG_ROLE}'")
+    # pg_restore --no-owner cria os objetos como postgres. O role da aplicação precisa ser o DONO (como o
+    # appuser na produção), não só ter GRANT: sem isso toda migração que altera uma tabela existente falha
+    # com "must be owner". O SQL vai pelo stdin porque o postgres não lê a pasta do projeto.
+    sql = (Path(__file__).resolve().parent / "sql" / "transferir_dono_do_banco.sql").read_text()
+    try:
+        r = subprocess.run(["sudo", "-n", "-u", "postgres", "psql", "-X", "-q", "-d", HOLOG_PG_BANCO,
+                            "-v", f"papel={HOLOG_PG_ROLE}", "-f", "-"],
+                           input=sql.encode(), capture_output=True, timeout=300)
+        cod, out = r.returncode, (r.stdout + r.stderr).decode(errors="replace")
+    except subprocess.TimeoutExpired:
+        cod, out = 124, "Timeout ao transferir o dono dos objetos"
+    _chk(cod, out, f"transferir o dono dos objetos para '{HOLOG_PG_ROLE}'")
+    _ok(f"Objetos do banco agora pertencem ao role '{HOLOG_PG_ROLE}' (como na produção)")
     return db_local_pass
 
 

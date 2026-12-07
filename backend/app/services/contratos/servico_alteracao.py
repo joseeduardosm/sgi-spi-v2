@@ -225,6 +225,7 @@ def salvar_quantitativos(sessao: Session, contrato_id: uuid.UUID, alteracao_id: 
     itens_contrato = {i.id: i for i in contrato.itens}
     # Meses afetados: do mês de efeito até o fim da vigência
     meses_efeito = [m for m in calculos.meses_da_vigencia(vigencia) if m.competencia >= alteracao.mes_efeito]
+    manuais = valores.quantidades_dos_meses_parciais(contrato)
     for entrada in dados.itens:
         linha = linhas[entrada.item_id]
         nova = entrada.quantidade_nova
@@ -239,10 +240,12 @@ def salvar_quantitativos(sessao: Session, contrato_id: uuid.UUID, alteracao_id: 
         diferenca = nova - linha.quantidade_original
         item = itens_contrato.get(linha.item_id)
         if linha.tipo == "continuo" and item is not None:
-            # Preço de cada mês (reajustes posteriores ao efeito também contam) e fator 30/360 do item
+            # Mês a mês, com a regra do valor global e da medição: preço de cada trecho, pró-rata do item e meses divididos.
+            # Mês parcial com a quantidade definida pelo usuário não muda com a alteração (a medição usa a quantidade definida)
             linha.impacto_valor = calculos.arredondar(sum(
-                (diferenca * valores.preco_em(contrato, item, m.inicio) * (m.fator if item.calcula_pro_rata else Decimal(1))
-                 for m in meses_efeito),
+                (valores.valor_continuo_no_mes(item, m, *valores.trechos_da_vigencia_no_mes(contrato, m.competencia, vigencia.sequencia),
+                                               diferenca, lambda i, quando: valores.preco_em(contrato, i, quando))
+                 for m in meses_efeito if (item.id, m.competencia) not in manuais),
                 ZERO,
             ))
         # Sob demanda: impacto = diferença no limite × preço unitário

@@ -348,6 +348,7 @@ impacto_mensal}]`, `base_atual`, `total_diferencas`, `base_repactuada`, `calculo
 - **Identificação:** `tipo`, `situacao`, a vigência, `mes_efeito` e `meses_restantes`;
 - **Itens:** `itens[]` (original, executado, nova, impacto, `abaixo_do_executado`);
 - **Valores:** `valor_global_original`, `impacto_valor`, `impacto_percentual`, `acumulado_percentual`, `exige_autorizacao`;
+- **Impacto do contínuo:** mês a mês desde o mês de efeito, com a regra do valor global (preço de cada trecho, pró-rata do item, meses divididos); mês parcial com quantidade definida em "Configurar meses parciais" não muda (impacto zero nele). Concluída a alteração, o valor global sobe exatamente `impacto_valor`;
 - **Documentos:** os anexos;
 - **Ciências:** `ciencias` e `ciencias_minimas` (hoje 1: uma ciência já libera a memória e a formalização).
 

@@ -278,12 +278,13 @@ def item_valor(contrato: Contrato, item: ItemContrato, vigencia: calculos.Vigenc
 def totais(contrato: Contrato) -> tuple[Decimal, Decimal]:
     """(base mensal atual, valor global da vigência atual).
 
-    Valor global = preços atuais × quantidades × meses da vigência (mesma fórmula do formulário
-    de edição). Itens sob demanda usam o limite da vigência em vez de quantidade mensal × meses.
+    Valor global somado mês a mês (`valores.valor_global_vigencia`), com o preço e a quantidade de cada mês e, nos meses
+    parciais, a quantidade definida pelo usuário: a mesma conta da medição, da previsão e do impacto das alterações
+    (CT-2, decisão de 2026-12-07). O formulário de edição mostra só uma estimativa (preço atual × meses).
     """
     atual = vigencias(contrato)[-1]
     itens = [item_valor(contrato, i, atual) for i in contrato.itens]
-    return calculos.base_mensal(itens), calculos.valor_global(itens, atual.meses)
+    return calculos.base_mensal(itens), valores.valor_global_vigencia(contrato, atual)
 
 
 def situacao(contrato: Contrato) -> str:

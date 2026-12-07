@@ -17,6 +17,9 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
+from sqlalchemy import select
+from sqlalchemy.orm import object_session
+
 from app.models.contratos import Contrato, ItemContrato
 from app.services.contratos import calculos
 
@@ -164,17 +167,50 @@ def executado_na_vigencia(contrato: Contrato, item: ItemContrato, sequencia: int
     )
 
 
-def quantidades_previstas_na_vigencia(contrato: Contrato, item: ItemContrato, vigencia: calculos.Vigencia) -> dict[date, Decimal]:
-    """Quantidade prevista do item contínuo em cada mês da vigência (mesma conta de `valor_global_vigencia`, sem o preço).
+def quantidades_dos_meses_parciais(contrato: Contrato) -> dict[tuple, Decimal]:
+    """Quantidades definidas pelo usuário em "Configurar meses parciais": {(item_id, mês): quantidade}.
 
-    Pró-rata nos meses parciais se o item usar; mês dividido por virada (de vigência ou de preço): pelos dias do trecho."""
+    É o que a medição prevê nesses meses (`itens_previstos`); o valor global e o impacto das alterações seguem o mesmo.
+    """
+    from app.models.contratos.execucao import QuantidadeMesParcialItem
+
+    sessao = object_session(contrato)
+    ids = [i.id for i in contrato.itens]
+    if sessao is None or not ids:
+        return {}
+    linhas = sessao.scalars(select(QuantidadeMesParcialItem).where(QuantidadeMesParcialItem.item_id.in_(ids)))
+    return {(linha.item_id, linha.competencia): linha.quantidade_manual for linha in linhas}
+
+
+def trechos_da_vigencia_no_mes(contrato: Contrato, mes: date, sequencia: int) -> tuple[list[Trecho], bool]:
+    """Trechos do mês nesta vigência e se o mês foi dividido (virada de vigência ou de preço)."""
+    todos = trechos_do_mes(contrato, mes)
+    return [t for t in todos if t.sequencia_vigencia == sequencia], len(todos) > 1
+
+
+def valor_continuo_no_mes(item: ItemContrato, mes: calculos.PeriodoMensal, trechos: list[Trecho], dividido: bool, quantidade: Decimal,
+                          preco, manual: Decimal | None = None) -> Decimal:
+    """Valor do item contínuo no mês, com a mesma regra da medição (`itens_previstos`).
+
+    - Quantidade definida pelo usuário no mês parcial (`manual`): vale ela, repartida pelos dias dos trechos;
+    - senão: mês dividido, pelos dias de cada trecho; mês parcial, pró-rata se o item usar ("Sempre integral": mês cheio).
+    `preco(item, data)` dá o preço em cada trecho.
+    """
+    if manual is not None:
+        soma = sum((t.fator for t in trechos), Decimal(0)) or Decimal(1)
+        return sum((manual * (t.fator / soma) * preco(item, t.inicio) for t in trechos), Decimal(0))
+    return sum((quantidade * preco(item, t.inicio) * (t.fator if dividido else (mes.fator if item.calcula_pro_rata else Decimal(1)))
+                for t in trechos), Decimal(0))
+
+
+def quantidades_previstas_na_vigencia(contrato: Contrato, item: ItemContrato, vigencia: calculos.Vigencia) -> dict[date, Decimal]:
+    """Quantidade prevista do item contínuo em cada mês da vigência (mesma conta de `valor_global_vigencia`, sem o preço)."""
+    manuais = quantidades_dos_meses_parciais(contrato)
     resultado = {}
     for mes in calculos.meses_da_vigencia(vigencia):
-        todos = trechos_do_mes(contrato, mes.competencia)
-        trechos, dividido = [t for t in todos if t.sequencia_vigencia == vigencia.sequencia], len(todos) > 1
-        quantidade = quantidade_mensal_em(contrato, item, mes.competencia)
-        resultado[mes.competencia] = sum(
-            (quantidade * (t.fator if dividido else (mes.fator if item.calcula_pro_rata else Decimal(1))) for t in trechos), Decimal(0))
+        trechos, dividido = trechos_da_vigencia_no_mes(contrato, mes.competencia, vigencia.sequencia)
+        resultado[mes.competencia] = valor_continuo_no_mes(item, mes, trechos, dividido, quantidade_mensal_em(contrato, item, mes.competencia),
+                                                           lambda *_: Decimal(1), manuais.get((item.id, mes.competencia)))
     return resultado
 
 
@@ -183,7 +219,8 @@ def valor_global_vigencia(
 ) -> Decimal:
     """Valor da vigência somado mês a mês, com o preço e a quantidade vigentes em cada mês.
 
-    Contínuos: quantidade do mês × preço do mês × fator 30/360 (itens com pró-rata).
+    Contínuos: quantidade do mês × preço do mês × fator 30/360 (itens com pró-rata; "Sempre integral" paga o mês cheio),
+    ou a quantidade definida pelo usuário no mês parcial ("Configurar meses parciais"): a mesma regra da medição.
     Sob demanda: apontamentos da previsão × preço do mês, mais o saldo não apontado do limite
     ao preço do último mês. Assim, reajustes e aditamentos/supressões só afetam os meses a partir
     do efeito, e o valor coincide com a soma da previsão orçamentária.
@@ -208,16 +245,16 @@ def valor_global_vigencia(
     for mes in meses:
         todos = trechos_do_mes(contrato, mes.competencia)
         por_mes[mes.competencia] = ([t for t in todos if t.sequencia_vigencia == vigencia.sequencia], len(todos) > 1)
+    # Meses parciais com a quantidade definida pelo usuário: valem como na medição
+    manuais = quantidades_dos_meses_parciais(contrato)
     total = Decimal(0)
     for item in contrato.itens:
         # Item contínuo: soma mês a mês (pró-rata nos meses parciais se o item usar; mês dividido: todos os itens pelos dias)
         if item.tipo == "continuo":
             for mes in meses:
                 trechos, dividido = por_mes[mes.competencia]
-                quantidade = quantidade_mensal_em(contrato, item, mes.competencia)
-                for trecho in trechos:
-                    fator = trecho.fator if dividido else (mes.fator if item.calcula_pro_rata else Decimal(1))
-                    total += quantidade * preco(item, trecho.inicio) * fator
+                total += valor_continuo_no_mes(item, mes, trechos, dividido, quantidade_mensal_em(contrato, item, mes.competencia), preco,
+                                               manuais.get((item.id, mes.competencia)))
         else:
             # Item sob demanda: soma os apontamentos (repartidos pelos dias quando o mês tem mais de um preço na vigência)
             # e completa com o saldo que não foi apontado

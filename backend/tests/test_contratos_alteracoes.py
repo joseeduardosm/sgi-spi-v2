@@ -644,3 +644,25 @@ def test_reajuste_retroativo_deflaciona_com_piso_e_exige_ordem(cliente, admin, e
     cliente.post(_url(contrato, "/execucao/gerar"), headers=gestora)
     assert cliente.get(_url(contrato, "/competencias/identificador/2025-06"), headers=gestora).json()["itens"][0]["valor_unitario"] == "980.000000000"
     assert cliente.get(_url(contrato, "/competencias/identificador/2026-01"), headers=gestora).json()["itens"][0]["valor_unitario"] == "1000.000000000"
+
+
+def test_valor_global_segue_a_quantidade_definida_nos_meses_parciais(cliente, admin):
+    """CT-2 (decisão de 2026-12-07): o valor global é mês a mês, como a medição; nos meses parciais vale a quantidade
+    definida pelo usuário em "Configurar meses parciais" (sem ela, pró-rata ou, no "Sempre integral", o mês cheio)."""
+    contrato = criar_contrato(cliente, admin, data_inicio="2026-01-16", itens=[
+        item("Limpeza", valor_unitario="1000.00"),
+        item("Portaria", calcula_pro_rata=False, quantidade_mensal="1", valor_unitario="500.00"),
+    ])
+    url = f"/api/contratos/{contrato['id']}"
+    antes = Decimal(cliente.get(url, headers=admin).json()["valor_global"])
+    # Limpeza com pró-rata: 2 × 1.000 × 12 meses; Portaria "Sempre integral": 13 meses do calendário cheios (500 cada)
+    assert antes == Decimal("24000.00") + Decimal("6500.00")
+    grade = cliente.get(f"{url}/meses-parciais", headers=admin).json()
+    precos = {"Limpeza": Decimal("1000"), "Portaria": Decimal("500")}
+    manual = {"Limpeza": Decimal("3"), "Portaria": Decimal("0.5")}
+    linhas = [{**l, "quantidade_manual": str(manual[l["descricao"]])} for l in grade["linhas"] if l["competencia"] == "2026-01-01"]
+    assert len(linhas) == 2
+    r = cliente.put(f"{url}/meses-parciais", json={"linhas": linhas}, headers=admin)
+    assert r.status_code == 200, r.text
+    esperado = antes + sum(((manual[l["descricao"]] - Decimal(l["quantidade_automatica"])) * precos[l["descricao"]] for l in linhas), Decimal(0))
+    assert Decimal(cliente.get(url, headers=admin).json()["valor_global"]) == esperado

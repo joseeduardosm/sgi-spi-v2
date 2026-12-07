@@ -24,7 +24,7 @@ Carteira de contratos, cadastro e edição (dados, processos SEI, equipe e itens
 - **Valores** (calculados, não gravados):
   - `subtotal_mensal` do item = quantidade mensal × valor unitário;
   - `base_mensal` = soma dos subtotais dos itens **contínuos**;
-  - `valor_global` = valor da **vigência atual**, somado **mês a mês**: contínuos = quantidade do mês × preço do mês × fator 30/360 (quando o item calcula pró-rata); sob demanda = apontamentos × preço do mês + limite ainda não apontado × preço do último mês. Assim, reajustes e aditamentos/supressões só alteram os meses a partir do seu efeito.
+  - `valor_global` = valor da **vigência atual**, somado **mês a mês**: contínuos = quantidade do mês × preço do mês × fator 30/360 (quando o item calcula pró-rata; o "Sempre integral" paga o mês cheio) ou, no mês parcial, a quantidade definida em "Configurar meses parciais" (`/meses-parciais`), a mesma regra da medição; sob demanda = apontamentos × preço do mês + limite ainda não apontado × preço do último mês. Assim, reajustes e aditamentos/supressões só alteram os meses a partir do seu efeito, e o valor global sobe exatamente o impacto do aditamento (CT-2, decisão de 2026-12-07). O formulário de edição mostra só uma estimativa (preço atual × meses).
 - **Itens:**
   - contínuo exige `quantidade_mensal > 0`; sob demanda exige `quantidade_total > 0`;
   - os quatro códigos orçamentários (classe, ND, SIAFÍSICO e CATMAT/CATSER) são obrigatórios;

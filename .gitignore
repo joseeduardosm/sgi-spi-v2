@@ -28,3 +28,12 @@ setup_agent/.env
 # Claude Code (configurações locais e cache)
 .claude/settings.local.json
 .claude/skills/
+
+# Caches de build (gerados a cada compilação; cada servidor tem os seus)
+/.angular/
+client/SgiAlertas/obj/
+client/SgiAlertas/bin/
+
+# Arquivos enviados pelos usuários (imagens do Wiki etc.): são dados de cada ambiente, não código.
+# O atualizar-servidor.sh também os preserva (git clean -e uploads/).
+uploads/

@@ -164,6 +164,20 @@ def executado_na_vigencia(contrato: Contrato, item: ItemContrato, sequencia: int
     )
 
 
+def quantidades_previstas_na_vigencia(contrato: Contrato, item: ItemContrato, vigencia: calculos.Vigencia) -> dict[date, Decimal]:
+    """Quantidade prevista do item contínuo em cada mês da vigência (mesma conta de `valor_global_vigencia`, sem o preço).
+
+    Pró-rata nos meses parciais se o item usar; mês dividido por virada (de vigência ou de preço): pelos dias do trecho."""
+    resultado = {}
+    for mes in calculos.meses_da_vigencia(vigencia):
+        todos = trechos_do_mes(contrato, mes.competencia)
+        trechos, dividido = [t for t in todos if t.sequencia_vigencia == vigencia.sequencia], len(todos) > 1
+        quantidade = quantidade_mensal_em(contrato, item, mes.competencia)
+        resultado[mes.competencia] = sum(
+            (quantidade * (t.fator if dividido else (mes.fator if item.calcula_pro_rata else Decimal(1))) for t in trechos), Decimal(0))
+    return resultado
+
+
 def valor_global_vigencia(
     contrato: Contrato, vigencia: calculos.Vigencia, precos_simulados: tuple[date, dict] | None = None, simulado_antes: bool = False
 ) -> Decimal:

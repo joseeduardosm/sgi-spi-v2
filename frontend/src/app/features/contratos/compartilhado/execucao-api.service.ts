@@ -256,13 +256,17 @@ export class ExecucaoApiService {
   }
 
   /** Etapa 1: grava as quantidades medidas e as NEs escolhidas, em ordem. */
-  salvarMedicao(id: string, c: string, itens: { id: string; quantidade_medida: string; acerto?: string; despesa_variavel?: boolean }[], notas: string[], justificativa_excedente?: string): Observable<DetalheCompetencia> {
-    return this.http.put<DetalheCompetencia>(this.competencia(id, c, '/medicao'), { itens, notas_empenho_ids: notas, justificativa_excedente: justificativa_excedente ?? '' });
+  salvarMedicao(id: string, c: string, itens: { id: string; quantidade_medida: string; acerto?: string; despesa_variavel?: boolean }[], notas: string[], justificativa_excedente?: string, impacto_excedente?: string): Observable<DetalheCompetencia> {
+    return this.http.put<DetalheCompetencia>(this.competencia(id, c, '/medicao'), {
+      itens, notas_empenho_ids: notas, justificativa_excedente: justificativa_excedente ?? '', impacto_excedente: impacto_excedente ?? '',
+    });
   }
 
   /** Etapa 1: registra a ciência do usuário logado. */
-  cienciaMedicao(id: string, c: string, cienteFaltaSaldo = false): Observable<DetalheCompetencia> {
-    return this.http.post<DetalheCompetencia>(this.competencia(id, c, '/medicao/ciencia'), { ciente_falta_saldo: cienteFaltaSaldo });
+  cienciaMedicao(id: string, c: string, cientes: { ciente_falta_saldo?: boolean; ciente_acima_do_objeto?: boolean } = {}): Observable<DetalheCompetencia> {
+    return this.http.post<DetalheCompetencia>(this.competencia(id, c, '/medicao/ciencia'), {
+      ciente_falta_saldo: !!cientes.ciente_falta_saldo, ciente_acima_do_objeto: !!cientes.ciente_acima_do_objeto,
+    });
   }
 
   /** Etapa 1: "Corrigir antes" — cancela todas as ciências da medição para a equipe corrigir a falta de saldo nas NEs. */

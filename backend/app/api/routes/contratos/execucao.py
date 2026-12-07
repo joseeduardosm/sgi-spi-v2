@@ -312,13 +312,15 @@ def salvar_medicao(contrato_id: uuid.UUID, competencia_id: uuid.UUID, dados: Gra
 @roteador.post("/competencias/{competencia_id}/medicao/ciencia", response_model=DetalheCompetencia, summary="Registrar minha ciência na medição",
                description="Somente integrantes vigentes da equipe (ou controle total, como `administrador`), uma vez por pessoa. Exige a medição salva. "
                "Se o saldo livre das NEs não cobre o valor a pagar, cada pessoa precisa assumir a falta: sem `ciente_falta_saldo`, `409 saldo_ne_insuficiente` "
-               "(com `contrato`, `notas`, `necessario`, `disponivel`, `falta`, `etapa`); com ele, a ciência é registrada e a falta vai para a auditoria.",
+               "(com `contrato`, `notas`, `necessario`, `disponivel`, `falta`, `etapa`); com ele, a ciência é registrada e a falta vai para a auditoria. "
+               "Depois, se a medição passa do total do objeto na vigência: sem `ciente_acima_do_objeto`, `409 medicao_acima_do_objeto` (com `contrato` e `itens`).",
                responses={**NAO_ENCONTRADA, **ESCRITA})
 def ciencia_medicao(contrato_id: uuid.UUID, competencia_id: uuid.UUID, dados: CienciaMedicaoEntrada | None = None, sessao: Session = Depends(obter_sessao),
                     autor: Usuario = Depends(pode_modificar)):
     """Etapa 1: registra a ciência do usuário logado (uma ciência já basta para concluir)."""
     with traduzir_erros(sessao):
-        competencias.registrar_ciencia(sessao, contrato_id, competencia_id, autor, ciente_falta_saldo=bool(dados and dados.ciente_falta_saldo))
+        competencias.registrar_ciencia(sessao, contrato_id, competencia_id, autor, ciente_falta_saldo=bool(dados and dados.ciente_falta_saldo),
+                                       ciente_acima_do_objeto=bool(dados and dados.ciente_acima_do_objeto))
         return _depois(sessao, contrato_id, competencia_id, autor)
 
 

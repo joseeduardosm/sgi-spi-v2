@@ -185,6 +185,8 @@ class Competencia(Base):
 
     # Medição com uso de saldo acumulado de meses anteriores: justificativa registrada pelo fiscal
     excedente_justificativa: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Medição acima da base do mês: o que será feito com o impacto no objeto (decisão de 2026-12-07)
+    excedente_impacto: Mapped[str] = mapped_column(Text, default="", server_default="")
     excedente_por_nome: Mapped[str] = mapped_column(String(250), default="", server_default="")
 
     # Etapa 1 — medição

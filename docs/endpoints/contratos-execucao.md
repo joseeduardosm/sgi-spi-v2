@@ -47,7 +47,7 @@ Configurar a execução (checklist de documentos mensais e formulário de avalia
   - A medição só é liberada depois do fim do período.
 - **Medição:**
   - informa a quantidade medida de todos os itens (até 10 casas) e as NEs em **ordem de consumo**; o **saldo livre** somado dessas NEs deveria cobrir o valor a pagar (saldo livre = saldo − o **comprometido** por outras competências com medição concluída e ainda não pagas). Se não cobre, salvar e concluir seguem; o alerta aparece na **ciência da medição** (ver [Falta de saldo nas NEs](#falta-de-saldo-nas-nes-alerta-na-ciência-da-medição));
-  - nenhum item pode ser medido acima do **saldo líquido** (ver abaixo): `400` ao salvar e de novo ao concluir, porque uma glosa pode ser registrada depois de salva a medição;
+  - pode-se medir **qualquer quantidade** (decisão de 2026-12-07). Acima da **base do mês** (saldo líquido), a medição exige a justificativa em duas partes; acima do **total do objeto**, cada ciência precisa assumir (ver [abaixo](#medição-acima-da-base-e-acima-do-objeto));
   - qualquer alteração apaga as ciências;
   - a conclusão exige **ao menos uma ciência de integrante da equipe** (as demais são opcionais) e gera a memória de cálculo em PDF (nova versão só se os dados mudaram);
   - concluir soma o medido na quantidade executada dos itens;
@@ -64,14 +64,25 @@ Cada item da medição traz:
 |---|---|
 | **Saldo** | Contínuo: a quantidade **prevista** da competência (com pró-rata). Sob demanda: o que resta do item na vigência (limite − executado nas outras competências). Diferença de reajuste: a quantidade já medida (fixa) |
 | **Glosas** | Soma das glosas do [diário de bordo](contratos-diario.md) com **data dentro do período** da competência (diferença de reajuste: nenhuma) |
-| **Saldo líquido** | Saldo − glosas (mínimo 0): o teto sem usar o acumulado |
+| **Saldo líquido** | Saldo − glosas (mínimo 0): a **base do mês**. A glosa continua contando: medir acima dela exige justificativa |
 | **Saldo acumulado anterior** (`saldo_acumulado_anterior`) | Soma do não medido (previsto − medido, mínimo 0) em competências regulares **concluídas** anteriores a esta, na mesma vigência (`sequencia_vigencia`). Só itens **contínuos**; zero nos demais e nas diferenças de reajuste |
 
-**Teto efetivo** = `saldo_liquido + saldo_acumulado_anterior`. A API recusa medições acima do teto com `400`.
+O saldo acumulado anterior é só informativo: não há mais teto.
 
-#### Justificativa para usar saldo acumulado
+#### Medição acima da base e acima do objeto
 
-Quando qualquer item for medido acima do seu `saldo_liquido` (mas dentro do teto), a gravação (`PUT …/medicao`) exige `justificativa_excedente` (texto, obrigatório, até 2.000 caracteres). A API retorna `400` se o campo não for preenchido nesses casos. Os campos `excedente_justificativa` e `excedente_por_nome` ficam gravados na competência e aparecem no detalhe.
+Decisão de 2026-12-07: pode-se medir qualquer quantidade.
+
+- **Impacto no objeto** (`itens[].impacto`, regular e adicional; ausente na diferença de reajuste), na vigência da linha:
+  - `total`: contínuo, o previsto da vigência mês a mês (mensal × meses, com pró-rata e alterações); sob demanda, o limite da vigência;
+  - `executado`: medições concluídas do item na vigência, fora esta competência;
+  - `medicao`: o que esta competência mede do item (como salvo);
+  - `previsto_restante`: previsto dos meses ainda não medidos (sob demanda: zero);
+  - `falta_estimada` = executado + medição + previsto restante − total (mínimo 0);
+  - `acima_da_base` e `acima_do_objeto`.
+- **Acima da base do mês** (medido > `saldo_liquido`; na medição adicional, o item contínuo não tem base): `PUT …/medicao` exige `justificativa_excedente` (por que mede a mais) **e** `impacto_excedente` (o que será feito com o impacto no objeto), até 2.000 caracteres cada; sem as duas, `400`. Ficam em `excedente_justificativa`, `excedente_impacto` e `excedente_por_nome`. A conclusão confere de novo: uma glosa registrada depois de salvar pode deixar um item acima da base sem a justificativa (`400`).
+- **Acima do total do objeto** (executado + medição > total): salvar e concluir seguem; na **ciência**, cada pessoa precisa assumir com `ciente_acima_do_objeto`, senão `409 medicao_acima_do_objeto` (com `contrato` e `itens[]`: `item`, `total`, `executado`, `medicao`, `excesso`). A ciência assumida vai para a auditoria (`contrato.execucao.medicao.acima_do_objeto.ciente`). Se também faltar saldo nas NEs, o alerta do saldo vem antes. "Corrigir antes" (`POST …/medicao/ciencias/cancelar`) vale para os dois alertas.
+- `avisos[]` lista os dois casos, sem bloquear.
 
 A memória de cálculo em PDF mostra as mesmas colunas e, havendo glosas, a seção "Glosas do período".
 - **Avaliação:**
@@ -259,7 +270,7 @@ O `DetalheCompetencia` traz o `ResumoCompetencia` e mais:
   - `glosas_periodo[]` (`ocorrencia_id`, `data_ocorrencia`, `descricao_ocorrencia`, `registrada_por_nome`, `item_id`, `descricao_item`, `quantidade`);
   - `email_medicao` (`enviado_em`, `ok`, `destinatarios[]`, `erro`), `email_medicao_pendente`, `prazo_contestacao_dias`, `contestacao` (prazo em dias úteis, ver acima) e `pode_reemitir_medicao`;
   - NEs: `notas_selecionadas`, `notas_disponiveis` (todas as NEs do contrato, inclusive as sem saldo livre), cada uma com `saldo` e `saldo_livre`;
-  - `avisos[]` (ex.: item medido acima do saldo líquido por causa de uma glosa registrada depois);
+  - `avisos[]` (ex.: item medido acima da base do mês ou acima do total do objeto);
   - ciências: `ciencias`, `ciencias_minimas` (hoje 1);
   - `memorias[]` e `medicao_concluida_em`.
 - **Avaliação e pagamento:**
@@ -308,7 +319,7 @@ Com `permite_medicao_adicional` ligado no contrato, a equipe pode incluir, no pe
 - Nasce na etapa `medicao`, **liberada** (sem esperar o fim do período), com **todos os itens do contrato zerados** e com o preço do início do período. `numero_adicional` (1, 2…) é sequencial por período; `rotulo` = `MM/AAAA · Medição adicional N`; `identificador` = `AAAA-MM-adicional-N`.
 - `adicional_justificativa`, `adicional_por_nome` e `adicional_anexo` (PDF opcional) aparecem no `DetalheCompetencia`; `pode_incluir_adicional` indica se o botão "Incluir nova medição" deve aparecer.
 - Segue **todo o rito**: ciências, avaliação (com formulário ativo e % de liberação), nota fiscal, retenção, CADIN, checklist, consolidado e OB, de forma independente da competência original.
-- Itens **contínuos** não têm teto de quantidade; quando a soma das medições do período passa da quantidade prevista, o detalhe traz um aviso (`avisos`) sem bloquear. Itens **sob demanda** continuam limitados pelo saldo da vigência; a quantidade concluída conta como executada.
+- Nenhum item tem teto de quantidade: contínuo acima do previsto gera aviso (`avisos`); sob demanda acima do saldo da vigência exige a justificativa e a ciência acima do objeto, como na regular. A quantidade concluída conta como executada.
 - **Zerar** uma adicional mantém os itens (só as quantidades voltam a zero): ela não recopia o cadastro como a regular. Para recomeçar do nada, a equipe usa **Excluir medição adicional** e inclui outra (a numeração recomeça).
 - Para concluir, ao menos um item precisa de quantidade maior que zero. Não gera alerta de atraso por período. A equipe é avisada pela notificações quando uma medição adicional é incluída.
 

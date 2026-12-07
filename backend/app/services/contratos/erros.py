@@ -63,6 +63,23 @@ class FaltaSaldoNotaEmpenho(ErroRegraContrato):
         )
 
 
+class MedicaoAcimaDoObjeto(ErroRegraContrato):
+    """A medição leva item(ns) acima do total do objeto na vigência e quem dá ciência ainda não assumiu (vira 409 `medicao_acima_do_objeto`).
+
+    Só na ciência da medição; a ciência repetida com `ciente_acima_do_objeto` segue (decisão de 2026-12-07).
+    """
+
+    def __init__(self, contrato: str, itens: list[dict]) -> None:
+        """Guarda os itens do alerta (item, total, executado, medicao, excesso); a mensagem sai pronta para quem chama a API sem a tela."""
+        self.dados = {"contrato": contrato, "itens": itens}
+        lista = "; ".join(f"{i['item']} (total {i['total']}, executado {i['executado']}, esta medição {i['medicao']}, excesso {i['excesso']})" for i in itens)
+        super().__init__(
+            f"A medição do contrato {contrato} passa do total do objeto na vigência: {lista}. "
+            "Para registrar a ciência, assuma a responsabilidade (ciente_acima_do_objeto), ou corrija antes.",
+            conflito=True,
+        )
+
+
 class SemPermissaoContrato(Exception):
     """Usuário com ACL suficiente, mas sem vínculo com o contrato (vira 403 `acesso_negado`).
 

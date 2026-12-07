@@ -250,6 +250,17 @@ class PainelExecucao(BaseModel):
     grupos: list[GrupoCompetencias]
 
 
+class LeituraImpactoItem(BaseModel):
+    """Impacto da medição da linha no objeto do contrato (item na vigência da linha). Decisão de 2026-12-07: medir qualquer quantidade."""
+    total: ValorQuantidade = Field(..., description="Total do objeto na vigência: contínuo, o previsto mês a mês (mensal × meses, com pró-rata e alterações); sob demanda, o limite da vigência.")
+    executado: ValorQuantidade = Field(..., description="Medições concluídas do item na vigência, fora esta competência.")
+    medicao: ValorQuantidade = Field(..., description="O que esta competência mede do item na vigência (todas as linhas dele).")
+    previsto_restante: ValorQuantidade = Field(..., description="Previsto dos meses da vigência ainda não medidos (sob demanda: zero).")
+    falta_estimada: ValorQuantidade = Field(..., description="Quanto o objeto não cobre se o restante for medido como previsto (executado + medição + restante − total, mínimo 0).")
+    acima_da_base: bool = Field(..., description="A linha passa da base do mês (saldo − glosas): a medição exige a justificativa em duas partes.")
+    acima_do_objeto: bool = Field(..., description="Executado + medição passa do total: cada ciência precisa assumir (`ciente_acima_do_objeto`).")
+
+
 class LeituraItemMedicao(BaseModel):
     """Item na medição: previsto (com pró-rata) e medido."""
     id: uuid.UUID
@@ -267,9 +278,10 @@ class LeituraItemMedicao(BaseModel):
     subtotal: ValorMonetario
     saldo: ValorQuantidade = Field(..., description="Contínuo: previsto da competência; sob demanda: saldo do item na vigência.")
     glosas: ValorQuantidade = Field(..., description="Glosas do diário de bordo com data no período da competência.")
-    saldo_liquido: ValorQuantidade = Field(..., description="Saldo − glosas (mínimo 0): teto sem uso do acumulado.")
+    saldo_liquido: ValorQuantidade = Field(..., description="Saldo − glosas (mínimo 0): a base do mês; acima dela a medição exige justificativa.")
     saldo_acumulado_anterior: ValorQuantidade = Field(Decimal(0), description="Soma do não-medido de meses anteriores concluídos (só itens contínuos em competências regulares). Pode ser usado como teto extra, com justificativa obrigatória.")
     despesa_variavel: bool = Field(False, description="Item marcado como despesa variável nesta medição (subtotal à parte; exige nota de débito, recibo ou outros na etapa da nota fiscal).")
+    impacto: LeituraImpactoItem | None = Field(None, description="Impacto no objeto (regular e adicional; ausente na diferença de reajuste).")
 
 
 class GlosaDoPeriodo(BaseModel):
@@ -574,8 +586,9 @@ class DetalheCompetencia(ResumoCompetencia):
     adicional_justificativa: str = Field("", description="Justificativa informada ao incluir a medição adicional (vazio nas demais).")
     adicional_por_nome: str = Field("", description="Quem incluiu a medição adicional.")
     adicional_anexo: LeituraArquivo | None = Field(None, description="Anexo opcional da justificativa da medição adicional.")
-    excedente_justificativa: str = Field("", description="Justificativa informada quando itens contínuos foram medidos acima do saldo líquido do mês usando saldo acumulado de meses anteriores.")
-    excedente_por_nome: str = Field("", description="Quem informou a justificativa do uso do saldo acumulado.")
+    excedente_justificativa: str = Field("", description="Por que algum item foi medido acima da base do mês (saldo − glosas).")
+    excedente_impacto: str = Field("", description="O que será feito com o impacto no objeto da medição acima da base do mês.")
+    excedente_por_nome: str = Field("", description="Quem informou a justificativa da medição acima da base do mês.")
     etapas: list[Etapa] = Field(..., description="Etapas desta competência, em ordem (sem `avaliacao` se não houver formulário).")
     pode_editar: bool
     pode_lancar_ob: bool = Field(False, description="O usuário pode anexar a Ordem Bancária e reenviar o e-mail de pagamento: quem pode editar o contrato ou tem a ação \"Lançar ordem bancária\" no perfil.")
@@ -667,7 +680,8 @@ class GravacaoMedicao(BaseModel):
     """Corpo do `PUT /medicao`."""
     itens: list[ItemMedidoGravacao]
     notas_empenho_ids: list[uuid.UUID] = Field(..., min_length=1, description="NEs em ordem de consumo.")
-    justificativa_excedente: str = Field("", max_length=2000, description="Obrigatória quando qualquer item contínuo for medido acima do saldo líquido do mês usando saldo acumulado de meses anteriores.")
+    justificativa_excedente: str = Field("", max_length=2000, description="Por que está medindo acima da base do mês (saldo − glosas). Obrigatória, com `impacto_excedente`, quando algum item passa da base.")
+    impacto_excedente: str = Field("", max_length=2000, description="O que será feito com o impacto no objeto (ver `itens[].impacto`). Obrigatório quando algum item passa da base do mês.")
 
 
 class PrepostoDoEmail(BaseModel):
@@ -695,6 +709,7 @@ class GrupoFinanceiro(BaseModel):
 class CienciaMedicaoEntrada(BaseModel):
     """Corpo (opcional) do `POST /medicao/ciencia`."""
     ciente_falta_saldo: bool = Field(False, description="Assume a falta de saldo livre nas NEs da medição (sem ela, com falta de saldo: `409 saldo_ne_insuficiente`). A ciência assumida vai para a auditoria.")
+    ciente_acima_do_objeto: bool = Field(False, description="Assume a responsabilidade por medir item acima do total do objeto na vigência (sem ela: `409 medicao_acima_do_objeto`, com `contrato` e `itens`). Vai para a auditoria.")
 
 
 class ConclusaoMedicao(BaseModel):

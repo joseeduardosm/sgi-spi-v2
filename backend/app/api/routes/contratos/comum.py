@@ -24,7 +24,7 @@ from app.models.acl import NivelAcl
 from app.models.contratos import Contrato
 from app.models.usuario import Usuario
 from app.schemas.comum import RespostaErro
-from app.services.contratos.erros import ErroRegraContrato, FaltaSaldoNotaEmpenho, RegistroNaoEncontrado, SemPermissaoContrato
+from app.services.contratos.erros import ErroRegraContrato, FaltaSaldoNotaEmpenho, MedicaoAcimaDoObjeto, RegistroNaoEncontrado, SemPermissaoContrato
 from app.services.servico_anexos import ErroAnexo
 
 # Slug do recurso na ACL; todas as rotas do módulo conferem o nível do usuário nele
@@ -99,6 +99,10 @@ def traduzir_erros(sessao: Session | None = None) -> Iterator[None]:
         if sessao:
             sessao.rollback()
         raise ErroApi(status.HTTP_409_CONFLICT, str(erro), "saldo_ne_insuficiente", **erro.dados) from erro
+    except MedicaoAcimaDoObjeto as erro:
+        if sessao:
+            sessao.rollback()
+        raise ErroApi(status.HTTP_409_CONFLICT, str(erro), "medicao_acima_do_objeto", **erro.dados) from erro
     # Regra de negócio violada → 400, ou 409 quando for conflito (ex.: duplicidade)
     except ErroRegraContrato as erro:
         if sessao:

@@ -69,6 +69,7 @@ from app.schemas.contratos.execucao import (
     LeituraRecusa,
     NotaRecusada,
     SugestaoOutroContrato,
+    LeituraImpactoItem,
     LeituraItemMedicao,
     LeituraMemoria,
     LeituraDespesaVariavel,
@@ -83,7 +84,7 @@ from app.schemas.contratos.execucao import (
 )
 from app.services import calendario_util, servico_acl, servico_anexos
 from app.services.contratos import avisos, calculos, despacho_documento, documentos_execucao, leitor_nota_xml, servico_autenticacao, servico_diario, servico_retencao, valores
-from app.services.contratos.erros import ErroRegraContrato, FaltaSaldoNotaEmpenho, RegistroNaoEncontrado, SemPermissaoContrato
+from app.services.contratos.erros import ErroRegraContrato, FaltaSaldoNotaEmpenho, MedicaoAcimaDoObjeto, RegistroNaoEncontrado, SemPermissaoContrato
 from app.services.contratos.servico_configuracao_execucao import (
     _nome_chave,
     checklist_ativo,
@@ -981,6 +982,7 @@ def detalhar(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID,
     percentual = percentual_liberado(competencia)
     medido = total_medido(competencia)
     saldos = saldos_da_medicao(contrato, competencia)
+    impactos = impactos_da_medicao(contrato, competencia)
     glosas_periodo = (
         [
             GlosaDoPeriodo(ocorrencia_id=o.id, data_ocorrencia=o.data_ocorrencia, descricao_ocorrencia=texto_da_descricao(o.descricao),
@@ -1007,6 +1009,7 @@ def detalhar(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID,
                 quantidade_medida=i.quantidade_medida, acerto=i.acerto or ZERO, subtotal=subtotal_item(i),
                 saldo=saldos[i.id].saldo, glosas=saldos[i.id].glosas, saldo_liquido=saldos[i.id].saldo_liquido,
                 saldo_acumulado_anterior=saldos[i.id].saldo_acumulado_anterior, despesa_variavel=i.despesa_variavel,
+                impacto=LeituraImpactoItem(**vars(impactos[i.id])) if i.id in impactos else None,
             )
             for i in competencia.itens
         ],
@@ -1042,7 +1045,7 @@ def detalhar(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID,
         pode_excluir_adicional=competencia.tipo == "adicional" and competencia.etapa_atual != "concluida" and pode_editar(sessao, contrato, usuario),
         adicional_justificativa=competencia.adicional_justificativa, adicional_por_nome=competencia.adicional_por_nome,
         adicional_anexo=_arquivo(competencia.adicional_anexo),
-        excedente_justificativa=competencia.excedente_justificativa, excedente_por_nome=competencia.excedente_por_nome,
+        excedente_justificativa=competencia.excedente_justificativa, excedente_impacto=competencia.excedente_impacto or "", excedente_por_nome=competencia.excedente_por_nome,
         reaberturas_permitidas=pode_reabrir(sessao, contrato, usuario),
         glosas_periodo=glosas_periodo,
         email_nf=EmailMedicao(enviado_em=competencia.email_nf_enviado_em, ok=competencia.email_nf_ok,
@@ -1228,26 +1231,100 @@ def saldos_da_medicao(contrato: Contrato, competencia: Competencia) -> dict[uuid
     return resultado
 
 
-def excedentes_da_medicao(contrato: Contrato, competencia: Competencia) -> list[str]:
-    """Linhas cuja medição passa do teto permitido, com a explicação de cada uma.
+@dataclass(frozen=True)
+class ImpactoItem:
+    """Impacto da medição de uma linha no objeto do contrato (item na vigência da linha).
 
-    O teto é ``saldo_liquido + saldo_acumulado_anterior``. Medições que apenas usam o acumulado
-    (entre saldo_liquido e o teto) são permitidas, mas exigem justificativa — validada em
-    ``salvar_medicao``, não aqui.
+    - ``total``: contínuo, o previsto da vigência mês a mês (mensal × meses, com pró-rata e alterações);
+      sob demanda, o limite da vigência;
+    - ``executado``: medições concluídas do item na vigência, fora esta competência;
+    - ``medicao``: o que esta competência mede do item na vigência (todas as linhas dele);
+    - ``previsto_restante``: previsto dos meses da vigência ainda não medidos (fora esta); sob demanda, zero;
+    - ``falta_estimada``: quanto o objeto não cobre se o restante for medido como previsto;
+    - ``acima_da_base``: a linha passa da base do mês (saldo − glosas): exige a justificativa;
+    - ``acima_do_objeto``: executado + medição passa do total: cada ciência precisa assumir.
+    """
+    total: Decimal
+    executado: Decimal
+    medicao: Decimal
+    previsto_restante: Decimal
+    falta_estimada: Decimal
+    acima_da_base: bool
+    acima_do_objeto: bool
+
+
+def impactos_da_medicao(contrato: Contrato, competencia: Competencia) -> dict[uuid.UUID, ImpactoItem]:
+    """Impacto de cada linha da medição no objeto (decisão de 2026-12-07: medir qualquer quantidade).
+
+    Diferença de reajuste fica de fora (quantidades fixas, já medidas)."""
+    if competencia.tipo not in ("regular", "adicional"):
+        return {}
+    saldos = saldos_da_medicao(contrato, competencia)
+    itens = {i.id: i for i in contrato.itens}
+    def sequencia(linha, comp) -> int:
+        """Vigência da linha (a do trecho; sem ela, a da competência)."""
+        return linha.sequencia_vigencia or comp.sequencia_vigencia
+
+    resultado = {}
+    for linha in competencia.itens:
+        item = itens.get(linha.item_id)
+        if item is None:
+            continue
+        seq = sequencia(linha, competencia)
+        if item.tipo == "sob_demanda":
+            total, restante = valores.limite_na_vigencia(contrato, item, seq), ZERO
+        else:
+            # Pelo plano mês a mês (as competências só ganham itens quando a medição começa)
+            vigencia = next((v for v in vigencias(contrato) if v.sequencia == seq), None)
+            por_mes = valores.quantidades_previstas_na_vigencia(contrato, item, vigencia) if vigencia else {}
+            total = sum(por_mes.values(), ZERO)
+            medidos = {c.competencia for c in contrato.competencias
+                       if c.tipo == "regular" and c.sequencia_vigencia == seq and (c.medicao_concluida_em is not None or c.id == competencia.id)}
+            restante = sum((q for mes, q in por_mes.items() if mes not in medidos), ZERO)
+        executado = valores.executado_na_vigencia(contrato, item, seq, exceto=competencia.id)
+        medicao = sum((l.quantidade_medida for l in competencia.itens if l.item_id == item.id and sequencia(l, competencia) == seq), ZERO)
+        # Adicional de itens contínuos não tem base mensal (saldo = medido); a base vale na regular e no sob demanda
+        acima_da_base = linha.quantidade_medida > saldos[linha.id].saldo_liquido
+        resultado[linha.id] = ImpactoItem(total, executado, medicao, restante, max(ZERO, executado + medicao + restante - total),
+                                          acima_da_base, executado + medicao > total)
+    return resultado
+
+
+def acima_do_objeto(contrato: Contrato, competencia: Competencia) -> list[dict]:
+    """Itens (um por item e vigência) cuja medição leva o executado acima do total do objeto, com os números do alerta."""
+    impactos = impactos_da_medicao(contrato, competencia)
+    vistos, resultado = set(), []
+    for linha in competencia.itens:
+        imp = impactos.get(linha.id)
+        chave = (linha.item_id, linha.sequencia_vigencia or competencia.sequencia_vigencia)
+        if imp is None or not imp.acima_do_objeto or chave in vistos:
+            continue
+        vistos.add(chave)
+        resultado.append({"item": linha.descricao, "total": f"{imp.total:.4f}", "executado": f"{imp.executado:.4f}", "medicao": f"{imp.medicao:.4f}",
+                          "excesso": f"{imp.executado + imp.medicao - imp.total:.4f}"})
+    return resultado
+
+
+def excedentes_da_medicao(contrato: Contrato, competencia: Competencia) -> list[str]:
+    """Avisos (não bloqueiam) das linhas medidas acima da base do mês e dos itens que passam do total do objeto.
+
+    Decisão de 2026-12-07: pode-se medir qualquer quantidade. Acima da base, a medição exige a justificativa
+    (validada em ``salvar_medicao``); acima do objeto, cada ciência precisa assumir (``registrar_ciencia``).
+    Também aparece na carga histórica, para mostrar o que foi pago acima do previsto.
     """
     saldos = saldos_da_medicao(contrato, competencia)
+    impactos = impactos_da_medicao(contrato, competencia)
     avisos = []
     for linha in competencia.itens:
+        imp = impactos.get(linha.id)
+        if imp is None or not imp.acima_da_base:
+            continue
         saldo = saldos[linha.id]
-        teto = saldo.saldo_liquido + saldo.saldo_acumulado_anterior
-        if linha.quantidade_medida > teto:
-            conta = f"saldo {saldo.saldo:.4f} − glosas {saldo.glosas:.4f}" if saldo.glosas else f"saldo {saldo.saldo:.4f}"
-            acum = f" + acumulado {saldo.saldo_acumulado_anterior:.4f}" if saldo.saldo_acumulado_anterior else ""
-            dica = " Registre um aditamento para ampliar o limite." if linha.tipo == "sob_demanda" and not saldo.glosas else ""
-            avisos.append(
-                f"\"{linha.descricao_completa}\": a medição ({linha.quantidade_medida:.4f}) passa do teto "
-                f"({teto:.4f} = {conta}{acum}).{dica}"
-            )
+        conta = f"saldo {saldo.saldo:.4f} − glosas {saldo.glosas:.4f}" if saldo.glosas else f"saldo {saldo.saldo:.4f}"
+        avisos.append(f"\"{linha.descricao_completa}\": a medição ({linha.quantidade_medida:.4f}) passa da base do mês ({saldo.saldo_liquido:.4f} = {conta}).")
+    for item in acima_do_objeto(contrato, competencia):
+        avisos.append(f"\"{item['item']}\": executado {item['executado']} + esta medição {item['medicao']} passa do total do objeto na vigência "
+                      f"({item['total']}) em {item['excesso']}.")
     return avisos
 
 
@@ -1280,26 +1357,22 @@ def salvar_medicao(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid
         if linha.despesa_variavel is not None:
             alterou |= item.despesa_variavel != linha.despesa_variavel
             item.despesa_variavel = linha.despesa_variavel
-    # Nenhum item pode ser medido acima do teto (saldo líquido + acumulado de meses anteriores)
-    excedentes = excedentes_da_medicao(contrato, competencia)
-    if excedentes:
-        raise ErroRegraContrato(" ".join(excedentes))
-    # Quando algum item usa saldo acumulado (medição > saldo_liquido), a justificativa é obrigatória
-    saldos = saldos_da_medicao(contrato, competencia)
-    usa_acumulado = any(
-        itens[linha.id].quantidade_medida > saldos[linha.id].saldo_liquido
-        for linha in dados.itens
-        if linha.id in itens and saldos[linha.id].saldo_acumulado_anterior > ZERO
-    )
+    # Pode-se medir qualquer quantidade (decisão de 2026-12-07). Acima da base do mês (saldo − glosas),
+    # a justificativa tem duas partes obrigatórias: por que mede a mais e o que será feito com o impacto no objeto
+    impactos = impactos_da_medicao(contrato, competencia)
+    acima_da_base = any(imp.acima_da_base for imp in impactos.values())
     justificativa_excedente = (dados.justificativa_excedente or "").strip()
-    if usa_acumulado and not justificativa_excedente:
-        raise ErroRegraContrato("Informe a justificativa para usar o saldo acumulado de meses anteriores.")
-    # Grava ou limpa a justificativa do excedente
-    if usa_acumulado:
+    impacto_excedente = (dados.impacto_excedente or "").strip()
+    if acima_da_base and not (justificativa_excedente and impacto_excedente):
+        raise ErroRegraContrato("Há item medido acima da base do mês: informe por que está medindo a mais e o que será feito com o impacto no objeto.")
+    alterou |= acima_da_base and (competencia.excedente_justificativa != justificativa_excedente or (competencia.excedente_impacto or "") != impacto_excedente)
+    if acima_da_base:
         competencia.excedente_justificativa = justificativa_excedente
+        competencia.excedente_impacto = impacto_excedente
         competencia.excedente_por_nome = _nome(autor)
-    elif competencia.excedente_justificativa:
+    elif competencia.excedente_justificativa or competencia.excedente_impacto:
         competencia.excedente_justificativa = ""
+        competencia.excedente_impacto = ""
         competencia.excedente_por_nome = ""
     # Se a seleção de NEs mudou, substitui a lista (a posição define a ordem de consumo)
     anteriores = [n.nota_id for n in competencia.notas]
@@ -1316,12 +1389,14 @@ def salvar_medicao(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid
     sessao.commit()
 
 
-def registrar_ciencia(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID, autor: Usuario, ciente_falta_saldo: bool = False) -> None:
+def registrar_ciencia(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID, autor: Usuario, ciente_falta_saldo: bool = False,
+                      ciente_acima_do_objeto: bool = False) -> None:
     """Etapa 1: registra a ciência do usuário logado na medição salva.
 
-    Falta de saldo nas NEs (decisão de 2026-12-07): é o único ponto do fluxo com o alerta. Cada pessoa que dá ciência precisa
-    assumir a falta (`ciente_falta_saldo`), senão `FaltaSaldoNotaEmpenho` (409); a ciência assumida vai para a auditoria.
-    Quem preferir corrigir antes usa `cancelar_ciencias_para_corrigir`.
+    Dois alertas (decisões de 2026-12-07), nesta ordem, para cada pessoa que dá ciência:
+    - falta de saldo nas NEs: assumir com `ciente_falta_saldo`, senão `FaltaSaldoNotaEmpenho` (409);
+    - item medido acima do total do objeto na vigência: assumir com `ciente_acima_do_objeto`, senão `MedicaoAcimaDoObjeto` (409).
+    O que for assumido vai para a auditoria. Quem preferir corrigir antes usa `cancelar_ciencias_para_corrigir`.
     """
     contrato = obter_contrato(sessao, contrato_id)
     competencia = _carregar_competencia(sessao, contrato, competencia_id)
@@ -1346,13 +1421,18 @@ def registrar_ciencia(sessao: Session, contrato_id: uuid.UUID, competencia_id: u
             raise FaltaSaldoNotaEmpenho(contrato.numero, [n.numero for n in notas], necessario, disponivel, "ciência da medição")
         _auditar(sessao, autor, "contrato.execucao.saldo_ne.ciente", contrato, competencia, etapa="ciência da medição", papel=papel,
                  notas=[n.numero for n in notas], necessario=str(necessario), disponivel=str(disponivel), falta=str(necessario - disponivel))
+    excedidos = acima_do_objeto(contrato, competencia)
+    if excedidos:
+        if not ciente_acima_do_objeto:
+            raise MedicaoAcimaDoObjeto(contrato.numero, excedidos)
+        _auditar(sessao, autor, "contrato.execucao.medicao.acima_do_objeto.ciente", contrato, competencia, papel=papel, itens=excedidos)
     competencia.ciencias.append(CienciaMedicao(usuario_id=autor.id, nome=_nome(autor), papel=papel, registrada_em=agora_utc()))
     _auditar(sessao, autor, "contrato.execucao.medicao.ciencia", contrato, competencia, papel=papel)
     sessao.commit()
 
 
 def cancelar_ciencias_para_corrigir(sessao: Session, contrato_id: uuid.UUID, competencia_id: uuid.UUID, autor: Usuario) -> None:
-    """Etapa 1: alguém da equipe ou com controle total prefere corrigir a falta de saldo antes; cancela todas as ciências da medição.
+    """Etapa 1: alguém da equipe ou com controle total prefere corrigir antes (falta de saldo ou item acima do objeto); cancela todas as ciências.
 
     Depois da correção (reforço cadastrado, outra NE escolhida), todos registram a ciência de novo.
     """
@@ -1446,10 +1526,11 @@ def concluir_medicao(
     notas = _resolver_notas(contrato, notas_ids)
     # Desconto de reajuste maior que a medição: a sobra segue para a próxima competência
     ajustar_abatimentos(sessao, contrato, competencia)
-    # De novo na conclusão: uma glosa pode ter sido registrada depois de a medição ser salva
-    excedentes = excedentes_da_medicao(contrato, competencia)
-    if excedentes:
-        raise ErroRegraContrato(" ".join(excedentes))
+    # De novo na conclusão: uma glosa registrada depois de salvar pode deixar um item acima da base sem a justificativa
+    if any(imp.acima_da_base for imp in impactos_da_medicao(contrato, competencia).values()) and not (
+            competencia.excedente_justificativa and competencia.excedente_impacto):
+        raise ErroRegraContrato("Há item medido acima da base do mês sem a justificativa (uma glosa pode ter sido registrada depois). "
+                                "Salve a medição de novo informando por que mede a mais e o que será feito com o impacto no objeto.")
     # Gera o PDF, marca a conclusão, avança a etapa e atualiza o executado dos itens do contrato
     gerar_memoria(sessao, contrato, competencia, autor)
     competencia.medicao_concluida_em = agora_utc()

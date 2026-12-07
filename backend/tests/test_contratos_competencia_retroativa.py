@@ -106,4 +106,4 @@ def test_competencia_de_carga_historica_mostra_a_origem_e_os_itens_acima_do_limi
         k.carga_historica_em, k.carga_historica_obs = datetime.now(timezone.utc), "Lançada depois de paga, do processo SEI 1/2024."
         s.commit()
     h = cliente.get(base, headers=gestora).json()["carga_historica"]
-    assert h["observacao"].startswith("Lançada depois de paga") and len(h["excedentes"]) == 1 and "passa do teto (2.0000 = saldo 2.0000)" in h["excedentes"][0]
+    assert h["observacao"].startswith("Lançada depois de paga") and len(h["excedentes"]) == 1 and "passa da base do mês (2.0000 = saldo 2.0000)" in h["excedentes"][0]

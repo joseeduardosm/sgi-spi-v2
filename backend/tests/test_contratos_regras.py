@@ -329,8 +329,9 @@ def test_ob_sem_saldo_segue_e_a_ultima_ne_fica_negativa_ate_o_reforco(cliente, a
 # --- Sob demanda acima do saldo da vigência ----------------------------------------------------------
 
 
-def test_medicao_acima_do_saldo_liquido_e_recusada_ao_salvar(cliente, admin, equipe):  # noqa: F811
-    """Medir acima do saldo líquido (aqui, o saldo do sob demanda na vigência) é recusado já ao salvar."""
+def test_medicao_acima_do_objeto_exige_justificativa_e_ciencia_de_cada_um(cliente, admin, equipe):  # noqa: F811
+    """Pode-se medir qualquer quantidade (decisão de 2026-12-07). Acima da base, justificativa em duas partes ao salvar;
+    acima do total do objeto (aqui, o limite do sob demanda na vigência), cada ciência precisa assumir."""
     contrato, gestora, fiscal = equipe
     _preparar_execucao(cliente, contrato, gestora)
     cliente.post(_url(contrato, "/execucao/gerar"), headers=gestora)
@@ -339,9 +340,30 @@ def test_medicao_acima_do_saldo_liquido_e_recusada_ao_salvar(cliente, admin, equ
     base = _url(contrato, f"/competencias/{competencia['id']}")
     itens = [{"id": i["id"], "quantidade_medida": "150" if i["descricao"] == "Material" else i["quantidade_prevista"]} for i in competencia["itens"]]
     r = cliente.put(f"{base}/medicao", json={"itens": itens, "notas_empenho_ids": notas}, headers=gestora)
-    assert r.status_code == 400 and "passa do teto (100.0000 = saldo 100.0000)" in r.json()["detalhe"] and "Material" in r.json()["detalhe"]
-    material = next(i for i in cliente.get(base, headers=gestora).json()["itens"] if i["descricao"] == "Material")
+    assert r.status_code == 400 and "acima da base do mês" in r.json()["detalhe"]
+    corpo = {"itens": itens, "notas_empenho_ids": notas, "justificativa_excedente": "Demanda extra da obra", "impacto_excedente": "Aditar 50 unidades"}
+    r = cliente.put(f"{base}/medicao", json=corpo, headers=gestora)
+    assert r.status_code == 200, r.text
+    material = next(i for i in r.json()["itens"] if i["descricao"] == "Material")
     assert (material["saldo"], material["glosas"], material["saldo_liquido"]) == ("100.0000", "0.0000", "100.0000")
+    assert material["impacto"] == {"total": "100.0000", "executado": "0.0000", "medicao": "150.0000", "previsto_restante": "0.0000",
+                                        "falta_estimada": "50.0000", "acima_da_base": True, "acima_do_objeto": True}
+    assert any("passa do total do objeto" in a for a in r.json()["avisos"])
+    # Cada pessoa que dá ciência assume (a falta de saldo nas NEs, se houver, é assumida antes)
+    for quem in (gestora, fiscal):
+        r = cliente.post(f"{base}/medicao/ciencia", json={"ciente_falta_saldo": True}, headers=quem)
+        assert r.status_code == 409 and r.json()["codigo"] == "medicao_acima_do_objeto", r.text
+        assert r.json()["itens"] == [{"item": "Material", "total": "100.0000", "executado": "0.0000", "medicao": "150.0000", "excesso": "50.0000"}]
+        r = cliente.post(f"{base}/medicao/ciencia", json={"ciente_falta_saldo": True, "ciente_acima_do_objeto": True}, headers=quem)
+        assert r.status_code == 200, r.text
+    assert len(cliente.get(base, headers=gestora).json()["ciencias"]) == 2
+    r = cliente.post(f"{base}/medicao/concluir", json=corpo_conclusao(base, notas), headers=gestora)
+    assert r.status_code == 200, r.text
+    from app.core.banco import FabricaSessao
+    from app.models.auditoria import RegistroAuditoria
+    with FabricaSessao() as s:
+        assert s.query(RegistroAuditoria).filter(RegistroAuditoria.acao == "contrato.execucao.medicao.acima_do_objeto.ciente",
+                                                 RegistroAuditoria.alvo_id == str(contrato["id"])).count() == 2
 
 
 # --- Reajuste retroativo ------------------------------------------------------------------------------

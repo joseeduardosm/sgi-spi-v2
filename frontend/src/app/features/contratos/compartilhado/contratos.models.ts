@@ -592,12 +592,30 @@ export interface ItemMedicao {
   saldo: Decimal;
   /** Glosas do diário de bordo com data no período. */
   glosas: Decimal;
-  /** Saldo − glosas: o máximo que pode ser medido. */
+  /** Saldo − glosas: a base do mês; acima dela a medição exige justificativa. */
   saldo_liquido: Decimal;
   /** Soma do não medido em meses anteriores concluídos da mesma vigência (só para itens contínuos). */
   saldo_acumulado_anterior: Decimal;
   /** Item marcado como despesa variável na medição. */
   despesa_variavel?: boolean;
+  /** Impacto no objeto do contrato (regular e adicional; ausente na diferença de reajuste). */
+  impacto?: ImpactoItem | null;
+}
+
+/** Impacto da medição de um item no objeto, na vigência (decisão de 2026-12-07: medir qualquer quantidade). */
+export interface ImpactoItem {
+  /** Contínuo: previsto da vigência mês a mês; sob demanda: limite da vigência. */
+  total: Decimal;
+  /** Medições concluídas do item na vigência, fora esta competência. */
+  executado: Decimal;
+  /** O que esta competência mede do item (todas as linhas dele), como salvo. */
+  medicao: Decimal;
+  /** Previsto dos meses ainda não medidos. */
+  previsto_restante: Decimal;
+  /** Quanto o objeto não cobre se o restante for medido como previsto. */
+  falta_estimada: Decimal;
+  acima_da_base: boolean;
+  acima_do_objeto: boolean;
 }
 
 export interface GlosaDoPeriodo {
@@ -881,9 +899,11 @@ export interface DetalheCompetencia extends ResumoCompetencia {
   /** Etapas que aceitam gravação agora (depois da NF: retenção, CADIN e checklist em paralelo). */
   etapas_abertas: Etapa[];
   etapas_concluidas: Etapa[];
-  /** Justificativa para usar saldo acumulado de meses anteriores; vazia quando não usou. */
+  /** Por que algum item foi medido acima da base do mês; vazia quando nenhum passou. */
   excedente_justificativa: string;
-  /** Nome de quem gravou a justificativa do saldo acumulado; vazio quando não usou. */
+  /** O que será feito com o impacto no objeto da medição acima da base do mês. */
+  excedente_impacto: string;
+  /** Nome de quem gravou a justificativa da medição acima da base; vazio quando nenhum passou. */
   excedente_por_nome: string;
   /** Lançada depois de paga (carga histórica): origem dos dados e itens medidos acima do limite mensal. */
   carga_historica: { em: string; observacao: string; excedentes: string[] } | null;

@@ -46,8 +46,8 @@
             </td>
             <td class="num" style="width: 140px">
               @if (editavel() && medivel()) {
-                <input class="campo-tabela" inputmode="decimal" [class.invalido]="acimaDoSaldo(i.id, i.saldo_liquido)" [class.usa-acumulado]="usandoAcumulado(i.id)" [attr.aria-label]="'Medição de ' + i.descricao"
-                       [attr.aria-invalid]="acimaDoSaldo(i.id, i.saldo_liquido)" [(ngModel)]="medidas[i.id]" (ngModelChange)="alterado.set(true)" />
+                <input class="campo-tabela" inputmode="decimal" [class.invalido]="impactoAoVivo(i.id)?.acimaDoObjeto" [class.usa-acumulado]="acimaDaBase(i.id)" [attr.aria-label]="'Medição de ' + i.descricao"
+                       [attr.aria-invalid]="!!impactoAoVivo(i.id)?.acimaDoObjeto" [(ngModel)]="medidas[i.id]" (ngModelChange)="alterado.set(true)" />
               } @else { {{ i.quantidade_medida | quantidade }} }
             </td>
             <td class="num" style="width: 110px">
@@ -90,24 +90,55 @@
       </tfoot>
     </table>
   </div>
-  @if (excedentes().length) {
-    <p class="aviso-bloco erro" style="margin: 12px 22px 0">Medição acima do teto em: {{ excedentes().join(', ') }}. Nenhum item pode ser medido acima do saldo líquido + saldo acumulado de meses anteriores.</p>
+  @if (acimaDoObjeto().length) {
+    <p class="aviso-bloco erro" style="margin: 12px 22px 0">
+      Medição acima do total do objeto em: {{ acimaDoObjeto().join(', ') }}. Pode salvar, mas cada pessoa que registrar ciência vai precisar assumir
+      a responsabilidade por medir acima do objeto.
+    </p>
   }
-  @if (editavel() && temItemComAcumulado()) {
+  @if (editavel() && itensAcimaDaBase().length) {
     <div class="corpo" style="margin-top: 0">
-      <p class="aviso-bloco informativo">Um ou mais itens estão sendo medidos acima do saldo mensal, usando saldo acumulado de meses anteriores não medidos. É necessário justificar.</p>
+      <p class="aviso-bloco informativo">Um ou mais itens estão sendo medidos acima da base do mês (previsto − glosas). Justifique e diga o que será feito com o impacto no objeto.</p>
+      <table class="tabela-gestao" style="margin-bottom: 8px">
+        <caption>Impacto no objeto (vigência atual)</caption>
+        <thead>
+          <tr><th>Item</th><th>Total do objeto</th><th>Já executado</th><th>Esta medição</th><th>Previsto nos meses restantes</th><th>Falta estimada</th></tr>
+        </thead>
+        <tbody>
+          @for (i of itensAcimaDaBase(); track i.id) {
+            @if (impactoAoVivo(i.id); as imp) {
+              <tr [class.texto-erro]="imp.acimaDoObjeto" [title]="imp.acimaDoObjeto ? 'Passa do total do objeto: cada ciência vai pedir para assumir' : ''">
+                <td>{{ i.descricao }}</td>
+                <td>{{ imp.total | quantidade }}</td>
+                <td>{{ imp.executado | quantidade }}</td>
+                <td>{{ imp.medicao | quantidade }}</td>
+                <td>{{ imp.restante | quantidade }}</td>
+                <td>{{ imp.falta | quantidade }}</td>
+              </tr>
+            }
+          }
+        </tbody>
+      </table>
+      <p class="dica-formulario">Falta estimada = já executado + esta medição + previsto nos meses restantes − total do objeto.</p>
       <div class="grade-formulario">
         <div>
-          <label for="justificativa-excedente">Justificativa para usar o saldo acumulado *</label>
-          <textarea id="justificativa-excedente" rows="3" maxlength="2000" [ngModel]="justificativa_excedente()" (ngModelChange)="justificativa_excedente.set($event); alterado.set(true)" placeholder="Descreva o motivo pelo qual a medição deste mês está acima da previsão mensal, utilizando saldo de meses anteriores."></textarea>
+          <label for="justificativa-excedente">Por que está medindo acima da base mensal? *</label>
+          <textarea id="justificativa-excedente" rows="3" maxlength="2000" [ngModel]="justificativa_excedente()" (ngModelChange)="justificativa_excedente.set($event); alterado.set(true)" placeholder="Motivo da medição acima do previsto para o mês."></textarea>
+        </div>
+        <div>
+          <label for="impacto-excedente">O que será feito com o impacto no objeto? *</label>
+          <textarea id="impacto-excedente" rows="3" maxlength="2000" [ngModel]="impacto_excedente()" (ngModelChange)="impacto_excedente.set($event); alterado.set(true)" placeholder="Ex.: aditamento de quantidade, redução nos próximos meses, supressão de outro item."></textarea>
         </div>
       </div>
     </div>
   }
   @if (!editavel() && d.excedente_justificativa) {
     <div class="corpo" style="margin-top: 0">
-      <p class="secao-formulario" style="margin-top: 0">Justificativa — uso de saldo acumulado</p>
-      <p>{{ d.excedente_justificativa }}</p>
+      <p class="secao-formulario" style="margin-top: 0">Justificativa — medição acima da base do mês</p>
+      <p><strong>Por quê:</strong> {{ d.excedente_justificativa }}</p>
+      @if (d.excedente_impacto) {
+        <p><strong>Impacto no objeto:</strong> {{ d.excedente_impacto }}</p>
+      }
       <p class="dica-formulario">Registrado por {{ d.excedente_por_nome }}</p>
     </div>
   }

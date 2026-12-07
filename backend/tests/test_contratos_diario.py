@@ -236,8 +236,10 @@ def _competencia(cliente, contrato, h, identificador="2026-01"):
     return cliente.get(_url(contrato, f"/competencias/identificador/{identificador}"), headers=h).json()
 
 
-def test_glosas_do_periodo_limitam_a_medicao(cliente, admin, cenario):
-    """Glosa com data no período reduz o saldo líquido; medir acima dele é recusado (ao salvar e ao concluir)."""
+def test_glosas_do_periodo_baixam_a_base_e_medir_acima_exige_justificativa(cliente, admin, cenario):
+    """Glosa com data no período reduz a base do mês; medir acima dela exige a justificativa em duas partes (ao salvar e ao concluir).
+
+    Decisão de 2026-12-07: pode-se medir qualquer quantidade; a glosa continua contando na base."""
     contrato, gestora, fiscal = cenario
     _preparar_execucao(cliente, contrato, gestora)
     cliente.post(_url(contrato, "/execucao/gerar"), headers=gestora)
@@ -254,16 +256,29 @@ def test_glosas_do_periodo_limitam_a_medicao(cliente, admin, cenario):
     base = _url(contrato, f"/competencias/{competencia['id']}")
     medir = lambda q: [{"id": i["id"], "quantidade_medida": q if i["descricao"] == "Limpeza" else i["quantidade_prevista"]} for i in competencia["itens"]]  # noqa: E731
     r = cliente.put(f"{base}/medicao", json={"itens": medir("2"), "notas_empenho_ids": notas}, headers=gestora)
-    assert r.status_code == 400 and "passa do teto (1.5000 = saldo 2.0000 − glosas 0.5000)" in r.json()["detalhe"]  # teto = saldo líquido (sem acumulado)
-    assert cliente.put(f"{base}/medicao", json={"itens": medir("1.5"), "notas_empenho_ids": notas}, headers=gestora).status_code == 200
+    assert r.status_code == 400 and "acima da base do mês" in r.json()["detalhe"]
+    # Só uma das duas partes não basta
+    r = cliente.put(f"{base}/medicao", json={"itens": medir("2"), "notas_empenho_ids": notas, "justificativa_excedente": "Serviço refeito"}, headers=gestora)
+    assert r.status_code == 400
+    r = cliente.put(f"{base}/medicao", json={"itens": medir("2"), "notas_empenho_ids": notas, "justificativa_excedente": "Serviço refeito",
+                                              "impacto_excedente": "Aditar 0,5 h"}, headers=gestora)
+    assert r.status_code == 200, r.text
+    detalhe = r.json()
+    assert (detalhe["excedente_justificativa"], detalhe["excedente_impacto"]) == ("Serviço refeito", "Aditar 0,5 h")
+    imp = next(i for i in detalhe["itens"] if i["descricao"] == "Limpeza")["impacto"]
+    assert imp["acima_da_base"] is True and imp["acima_do_objeto"] is False
+    assert (imp["total"], imp["executado"], imp["medicao"], imp["previsto_restante"], imp["falta_estimada"]) == ("24.0000", "0.0000", "2.0000", "22.0000", "0.0000")
+    # Na base, sem justificativa (e a anterior é limpa)
+    r = cliente.put(f"{base}/medicao", json={"itens": medir("1.5"), "notas_empenho_ids": notas}, headers=gestora)
+    assert r.status_code == 200 and r.json()["excedente_justificativa"] == "" and r.json()["excedente_impacto"] == ""
 
     # Uma glosa registrada depois de salvar a medição impede a conclusão
     cliente.post(f"{base}/medicao/ciencia", headers=gestora)
     cliente.post(f"{base}/medicao/ciencia", headers=fiscal)
     _ocorrencia(cliente, contrato, gestora, data_ocorrencia="2026-01-20", possui_glosa=True, glosas=[{"item_id": limpeza, "quantidade": "0.25"}])
     r = cliente.post(f"{base}/medicao/concluir", json=corpo_conclusao(f"{base}", notas), headers=gestora)
-    # A glosa registrada depois de salvar baixa o teto de novo: a conclusão é recusada
-    assert r.status_code == 400 and "passa do teto (1.2500 = saldo 2.0000 − glosas 0.7500)" in r.json()["detalhe"]
+    # A glosa registrada depois de salvar baixa a base: sem a justificativa, a conclusão é recusada
+    assert r.status_code == 400 and "sem a justificativa" in r.json()["detalhe"]
 
 
 def test_competencia_afetada_pode_ser_diferente_da_data_da_ocorrencia(cliente, admin, cenario):

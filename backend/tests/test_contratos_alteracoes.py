@@ -133,7 +133,8 @@ def test_reajuste_de_5_por_cento_mantem_competencias_medidas(cliente, admin, equ
     xlsx = cliente.get(f"{url}/arquivos/{memorias[0]['xlsx']['anexo_id']}", headers=gestora)
     assert xlsx.content[:2] == b"PK"
     painel = cliente.post(f"{url}/concluir", files={"arquivo": ("ap.pdf", PDF)}, headers=gestora).json()
-    assert painel["em_andamento"] is None and painel["vigencias_disponiveis"] == []
+    # A vigência continua disponível: aceita outro reajuste, com data de efeito posterior (dfd39f7, 2026-11-27)
+    assert painel["em_andamento"] is None and [v["sequencia"] for v in painel["vigencias_disponiveis"]] == [1]
 
     detalhe = cliente.get(_url(contrato), headers=gestora).json()
     assert detalhe["itens"][0]["valor_unitario"] == "1050.000000000" and detalhe["valor_global"] == "26302.50"

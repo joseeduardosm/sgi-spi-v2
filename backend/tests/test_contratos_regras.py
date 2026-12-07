@@ -302,7 +302,7 @@ def test_medicao_acima_do_saldo_liquido_e_recusada_ao_salvar(cliente, admin, equ
     base = _url(contrato, f"/competencias/{competencia['id']}")
     itens = [{"id": i["id"], "quantidade_medida": "150" if i["descricao"] == "Material" else i["quantidade_prevista"]} for i in competencia["itens"]]
     r = cliente.put(f"{base}/medicao", json={"itens": itens, "notas_empenho_ids": notas}, headers=gestora)
-    assert r.status_code == 400 and "saldo líquido" in r.json()["detalhe"] and "Material" in r.json()["detalhe"]
+    assert r.status_code == 400 and "passa do teto (100.0000 = saldo 100.0000)" in r.json()["detalhe"] and "Material" in r.json()["detalhe"]
     material = next(i for i in cliente.get(base, headers=gestora).json()["itens"] if i["descricao"] == "Material")
     assert (material["saldo"], material["glosas"], material["saldo_liquido"]) == ("100.0000", "0.0000", "100.0000")
 

@@ -398,7 +398,7 @@ O detalhe da competência traz `ob_sigeo_sugestoes`: lista de `{codigo, numero, 
 
 ## Competência lançada por carga histórica (`carga_historica`)
 
-Competências pagas antes de entrarem no sistema podem ser lançadas depois, a partir dos documentos do processo de pagamento (medição, notas fiscais e OBs). Elas ficam marcadas (`carga_historica_em`, `carga_historica_obs` em `contratos_competencias`) e o detalhe da competência traz `carga_historica`: `em` (quando), `observacao` (de onde vieram os dados e o que não foi aplicado) e `excedentes[]` (itens medidos **e pagos** acima do saldo mensal previsto, com a conta de cada um: "a medição (152,0000) passa do saldo líquido (140,0000 = …)"). A tela da competência mostra o aviso **Lançamento histórico** com essa lista, para ficar claro que o limite mensal de quantidades **não foi aplicado** àquele lançamento. `carga_historica` é `null` nas competências normais.
+Competências pagas antes de entrarem no sistema podem ser lançadas depois, a partir dos documentos do processo de pagamento (medição, notas fiscais e OBs). Elas ficam marcadas (`carga_historica_em`, `carga_historica_obs` em `contratos_competencias`) e o detalhe da competência traz `carga_historica`: `em` (quando), `observacao` (de onde vieram os dados e o que não foi aplicado) e `excedentes[]` (itens medidos **e pagos** acima do saldo mensal previsto, com a conta de cada um: "a medição (152,0000) passa do teto (140,0000 = …)"). A tela da competência mostra o aviso **Lançamento histórico** com essa lista, para ficar claro que o limite mensal de quantidades **não foi aplicado** àquele lançamento. `carga_historica` é `null` nas competências normais.
 
 ## OB concluída pelo SIGEO
 

@@ -15,7 +15,7 @@ export class MoedaPipe implements PipeTransform {
   }
 }
 
-/** Preço unitário (2 a 4 casas): {{ item.valor_unitario | moedaUnitaria }} */
+/** Preço unitário (2 a 9 casas): {{ item.valor_unitario | moedaUnitaria }} */
 @Pipe({ name: 'moedaUnitaria' })
 export class MoedaUnitariaPipe implements PipeTransform {
   transform(valor: string | number | null | undefined, vazio = 'R$ -'): string {

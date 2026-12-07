@@ -15,6 +15,8 @@ from enum import StrEnum
 
 # Precisão do dinheiro (2 casas)
 CENTAVO = Decimal("0.01")
+# Preço unitário de item: 9 casas (cadastro, reajuste, repactuação, competências). Totais continuam em centavos.
+PRECO_UNITARIO = Decimal("0.000000001")
 
 
 class TipoItem(StrEnum):

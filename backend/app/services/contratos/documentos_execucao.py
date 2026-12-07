@@ -49,10 +49,10 @@ def moeda(valor: Decimal | None) -> str:
 
 
 def moeda_unitaria(valor: Decimal | None) -> str:
-    """Preço unitário em reais com 2 a 4 casas (R$ 0,075; R$ 171,22); vazio vira "R$ -"."""
+    """Preço unitário em reais com 2 a 9 casas, sem zeros à direita (R$ 0,075; R$ 0,000075; R$ 171,22); vazio vira "R$ -"."""
     if valor is None:
         return "R$ -"
-    texto = f"{Decimal(valor).quantize(Decimal('0.0001')):,.4f}"
+    texto = f"{Decimal(valor).quantize(Decimal('0.000000001')):,.9f}"
     inteiro, casas = texto.split(".")
     casas = casas.rstrip("0").ljust(2, "0")
     return f"R$ {inteiro.replace(',', '.')},{casas}"

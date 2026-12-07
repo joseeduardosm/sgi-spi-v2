@@ -401,7 +401,7 @@
             <label for="item-valor">Valor unitário (R$) *</label>
             <input id="item-valor" name="valor_unitario" inputmode="decimal" [(ngModel)]="item.valor_unitario" placeholder="0,00"
                    [class.invalido]="item.valor_unitario !== '' && !casasValidas(item.valor_unitario)" />
-            <small class="dica-formulario">Até 4 casas decimais (ex.: 0,075).</small>
+            <small class="dica-formulario">Até 9 casas decimais (ex.: 0,075 ou 0,000075).</small>
           </div>
         </div>
         <footer>

@@ -9,7 +9,7 @@
 
 // Formatadores do navegador (Intl) configurados uma vez e reutilizados
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-// Preço unitário: de 2 a 4 casas (ex.: R$ 0,075)
+// Preço unitário: de 2 a 9 casas (ex.: R$ 0,075; R$ 0,000075)
 const moedaUnitaria = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 9 });
 const quantidade = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 4 });
 const percentual = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -30,7 +30,7 @@ export function formatarMoeda(valor: Numerico, vazio = 'R$ -'): string {
   return n === null ? vazio : moeda.format(n);
 }
 
-/** Preço unitário em reais com 2 a 4 casas (ex.: "0.0750" → "R$ 0,075"; "171.2200" → "R$ 171,22"). */
+/** Preço unitário em reais com 2 a 9 casas (ex.: "0.075000000" → "R$ 0,075"; "171.220000000" → "R$ 171,22"). */
 export function formatarMoedaUnitaria(valor: Numerico, vazio = 'R$ -'): string {
   const n = numero(valor);
   return n === null ? vazio : moedaUnitaria.format(n);

@@ -390,7 +390,7 @@ def gerar_competencia_diferenca(contrato: Contrato, reajuste: Reajuste, novos: d
     # Preço unitário da diferença = valor total da diferença ÷ quantidade total (média ponderada)
     for item_id, total_medido in quantidades.items():
         item = itens[item_id]
-        unitario = (valores_diferenca[item_id] / total_medido).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        unitario = (valores_diferenca[item_id] / total_medido).quantize(calculos.PRECO_UNITARIO, rounding=ROUND_HALF_UP)
         competencia.itens.append(
             ItemMedicao(
                 item_id=item_id, ordem=item.ordem, descricao=f"{item.descricao} (diferença de reajuste)", tipo=item.tipo,
@@ -571,16 +571,16 @@ def anexar_evidencia(sessao: Session, contrato_id: uuid.UUID, reajuste_id: uuid.
 
 
 def reajustar_preco(atual: Decimal, indice: Decimal, referencial: Decimal | None) -> Decimal:
-    """Preço × (1 + índice/100), com 4 casas (como o preço unitário); o valor referencial, quando informado, é o teto."""
-    novo = (atual * (1 + indice / CEM)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    """Preço × (1 + índice/100), com as 9 casas do preço unitário; o valor referencial, quando informado, é o teto."""
+    novo = (atual * (1 + indice / CEM)).quantize(calculos.PRECO_UNITARIO, rounding=ROUND_HALF_UP)
     return min(novo, referencial) if referencial is not None else novo
 
 
 def deflacionar_preco(atual: Decimal, indice: Decimal, referencial: Decimal | None) -> Decimal:
-    """Reajuste retroativo: preço ÷ (1 + índice/100), com 4 casas; o valor referencial, quando informado, é o piso."""
+    """Reajuste retroativo: preço ÷ (1 + índice/100), com as 9 casas do preço unitário; o valor referencial, quando informado, é o piso."""
     if indice <= -CEM:
         raise ErroRegraContrato("O índice precisa ser maior que -100%.")
-    anterior = (atual / (1 + indice / CEM)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    anterior = (atual / (1 + indice / CEM)).quantize(calculos.PRECO_UNITARIO, rounding=ROUND_HALF_UP)
     return max(anterior, referencial) if referencial is not None else anterior
 
 
@@ -689,7 +689,7 @@ def _percentual(valor: Decimal) -> str:
 
 
 def _moeda_com_sinal(valor: Decimal, unitario: bool = False) -> str:
-    """+R$ 0,53 / -R$ 100,00 / R$ 0,00 (`unitario`: de 2 a 4 casas, como o preço unitário)."""
+    """+R$ 0,53 / -R$ 100,00 / R$ 0,00 (`unitario`: de 2 a 9 casas, como o preço unitário)."""
     return ("+" if valor > 0 else "-" if valor < 0 else "") + (moeda_unitaria if unitario else moeda)(abs(valor))
 
 

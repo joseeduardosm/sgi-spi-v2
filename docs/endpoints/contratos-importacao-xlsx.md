@@ -53,7 +53,7 @@ Modelo: `backend/app/recursos/modelo-importacao-contrato.xlsx`, disponível em `
 | QTD NA VIGÊNCIA | Sob demanda: teto da vigência inicial, maior que zero. Contínuo: ignorada (calculada) |
 | VALOR UNITÁRIO | Número do Excel ou formato brasileiro (`1.234,56`, `R$ 10,50`) |
 
-**Casas decimais.** Célula numérica do Excel (ponto flutuante, inclusive resultado de fórmula) é arredondada para 4 casas nas quantidades e 2 no valor unitário: `=1/3` vira `0,3333`. Número digitado como **texto** não é arredondado, e casas a mais geram erro.
+**Casas decimais.** Célula numérica do Excel (ponto flutuante, inclusive resultado de fórmula) é arredondada para 4 casas nas quantidades e 9 no valor unitário: `=1/3` vira `0,3333` na quantidade e `0,333333333` no preço. Número digitado como **texto** não é arredondado, e casas a mais geram erro.
 | UF | Opcional (coluna K do modelo): Unidade de Fornecimento do item. Planilhas sem essa coluna continuam aceitas |
 
 **Empresa e preposto existentes.**
@@ -76,7 +76,7 @@ Lê e valida a planilha **sem gravar nada**.
 | `contrato` | `ContratoPrevia` | Campos lidos (`numero`, `apelido`, `objeto`, `data_inicio`, `data_fim` calculada, `vigencia_inicial_meses`, `vigencia_maxima_meses`, `periodicidade_meses`, `mes_reajuste`, `sei_*`); nulos quando vazios ou inválidos |
 | `empresa` | `EmpresaPrevia` \| null | `existente`, `id` (se existente), `cnpj`, `razao_social`, `nome_fantasia`, `endereco`. Na existente, os dados são os **cadastrados** |
 | `preposto` | `PrepostoPrevia` \| null | `existente`, `cpf`, `nome`, `email`, `telefone`; nulo se o bloco estiver vazio |
-| `itens` | `ItemPrevia[]` | `linha`, `descricao`, `tipo`, `calcula_pro_rata`, códigos, `quantidade_mensal`, `quantidade_total` (só sob demanda), `valor_unitario` (até 4 casas) |
+| `itens` | `ItemPrevia[]` | `linha`, `descricao`, `tipo`, `calcula_pro_rata`, códigos, `quantidade_mensal`, `quantidade_total` (só sob demanda), `valor_unitario` (até 9 casas) |
 | `valor_global_estimado` | string decimal \| null | Contínuos: mensal × preço × vigência inicial; sob demanda: teto × preço |
 | `erros` | `ErroImportacao[]` | `linha` (nula para erros do arquivo), `campo` (rótulo da planilha, ex.: `Item 2 · Classe`) e `mensagem`, em ordem de linha |
 | `avisos` | string[] | Informações que não impedem a importação |

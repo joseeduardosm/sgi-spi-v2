@@ -14,7 +14,7 @@ class ItemCorrecao(BaseModel):
     """Valores novos de um item (só os campos enviados mudam)."""
     id: uuid.UUID
     tipo: str | None = Field(None, pattern="^(continuo|sob_demanda)$", description="Muda o tipo do item. Requer quantidade_mensal (contínuo) ou quantidade_total (sob demanda) se esses campos ficarem zerados.")
-    valor_unitario: Decimal | None = Field(None, ge=0, max_digits=22, decimal_places=4, description="Preço unitário, até 4 casas.")
+    valor_unitario: Decimal | None = Field(None, ge=0, max_digits=18, decimal_places=9, description="Preço unitário, até 9 casas.")
     quantidade_mensal: Decimal | None = Field(None, ge=0, max_digits=22, decimal_places=4)
     quantidade_total: Decimal | None = Field(None, ge=0, max_digits=22, decimal_places=4, description="Só sob demanda (teto da vigência).")
     unidade_fornecimento: str | None = Field(None, max_length=50)

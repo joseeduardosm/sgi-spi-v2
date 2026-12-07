@@ -25,8 +25,8 @@ import {
 import { paraDecimalApi, paraDecimalTela } from '../compartilhado/rotulos';
 import { TornarSemEfeitoComponent } from '../compartilhado/tornar-sem-efeito.component';
 
-/** Valor digitado aceito (R$ com vírgula ou ponto, até 4 casas). */
-const VALOR = /^\d{1,14}([.,]\d{1,4})?$/;
+/** Valor digitado aceito (R$ com vírgula ou ponto, até 9 casas, como o preço unitário). */
+const VALOR = /^\d{1,9}([.,]\d{1,9})?$/;
 
 /** Linha em edição na tela: valores como texto (como se digita) e os itens vinculados. */
 interface LinhaEdicao { descricao: string; vigente: string; repactuado: string; itens: Set<string> }

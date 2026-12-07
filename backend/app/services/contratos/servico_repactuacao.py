@@ -675,7 +675,7 @@ def _competencia_diferenca(contrato: Contrato, repactuacao: Repactuacao, r: Retr
         if calculos.arredondar(r.valores[item_id]) == 0:
             continue
         item = itens[item_id]
-        unitario = (r.valores[item_id] / total_medido).quantize(Decimal("0.0001"))
+        unitario = (r.valores[item_id] / total_medido).quantize(calculos.PRECO_UNITARIO)
         competencia.itens.append(ItemMedicao(
             item_id=item_id, ordem=item.ordem, descricao=f"{item.descricao} (diferença de repactuação)", tipo=item.tipo, calcula_pro_rata=item.calcula_pro_rata,
             valor_unitario=unitario, fator_meses=Decimal(len(r.medidas)), quantidade_prevista=total_medido, quantidade_medida=total_medido))

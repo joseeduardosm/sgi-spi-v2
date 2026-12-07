@@ -32,8 +32,8 @@ Papel = Literal[
 # Números decimais de entrada: não negativos, com limite de dígitos e de casas decimais
 Quantidade = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=4)]
 Dinheiro = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=2)]
-# Preço unitário: até 4 casas decimais (ex.: 0,075)
-PrecoUnitario = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=4)]
+# Preço unitário: até 9 casas decimais (ex.: 0,075 ou 0,000075), como contratos_itens.valor_unitario (NUMERIC 18,9)
+PrecoUnitario = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=9)]
 
 
 def _link(valor: str) -> str:
@@ -59,7 +59,7 @@ class GravacaoItem(BaseModel):
     codigo_catmat_catser: TextoObrigatorio = Field(..., max_length=80)
     quantidade_mensal: Quantidade = Field(..., description="Contínuo: > 0. Sob demanda: estimativa mensal (pode ser 0).")
     quantidade_total: Quantidade = Field(Decimal(0), description="Só sob demanda: teto da vigência (> 0).")
-    valor_unitario: PrecoUnitario = Field(..., description="Preço unitário, até 4 casas decimais (ex.: 0.075).")
+    valor_unitario: PrecoUnitario = Field(..., description="Preço unitário, até 9 casas decimais (ex.: 0.075 ou 0.000075).")
 
     @model_validator(mode="after")
     def _quantidades(self) -> "GravacaoItem":

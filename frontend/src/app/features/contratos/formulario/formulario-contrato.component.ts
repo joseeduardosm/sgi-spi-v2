@@ -443,9 +443,9 @@ export class FormularioContratoComponent implements OnInit {
     this.arrastando = null;
   }
 
-  /** Valor com no máximo 4 casas decimais (preço unitário; a API recusa mais que isso). */
+  /** Preço unitário: até 9 dígitos inteiros e 9 casas decimais (como a API e o banco). */
   protected casasValidas(valor: string | number): boolean {
-    return /^\d+(\.\d{1,4})?$/.test(paraDecimalApi(valor).trim());
+    return /^\d{1,9}(\.\d{1,9})?$/.test(paraDecimalApi(valor).trim());
   }
 
   /** Texto do tipo de item. */

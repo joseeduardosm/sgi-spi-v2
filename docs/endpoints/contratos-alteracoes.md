@@ -152,7 +152,7 @@ Depois do registro, a tela da prorrogação acompanha o que falta para o aditivo
   - Aceita de −100 (exclusive, o preço não pode zerar) a 1000, com até 8 casas. Fora disso: `422`.
   - A tela tem "Aplicar a todos", que preenche o mesmo percentual em todos os itens antes de salvar. Na API, basta enviar o mesmo valor em cada item.
   - `valor_referencial` é opcional e funciona como teto do novo preço (útil no reajuste positivo);
-  - novo preço = preço × (1 + índice/100), com **4 casas** (como o preço unitário); o valor referencial (teto) também aceita até 4 casas;
+  - novo preço = preço × (1 + índice/100), com **9 casas** (como o preço unitário); o valor referencial (teto) também aceita até 9 casas;
   - totais: base atual × nova base; valor global atual × novo valor global, ambos somados mês a mês (ver [contratos-cadastro.md](contratos-cadastro.md)), com os preços reajustados a partir do mês de referência — inclusive nos meses já medidos, que serão pagos pela competência de diferença.
 - **Evidência:** um único PDF para o reajuste, mesmo com percentuais diferentes por item.
 - **Arquivos da memória:** PDF + XLSX versionados; nova versão só se os dados mudaram.
@@ -222,7 +222,7 @@ nulo = ainda não escolhido). Decisão do usuário (13/11/2026):
 Volta no tempo: define os preços de uma **vigência retroativa** a partir dos da vigência seguinte. Abre-se com `"retroativo": true` e a vigência retroativa em `sequencia_vigencia` (`data_efeito` não é informada: é o **início da vigência seguinte**).
 
 - **Ordem:** da vigência retroativa mais recente para a mais antiga, uma por vez (`vigencias_retroativas_disponiveis` traz a próxima). Cada vigência tem um reajuste retroativo.
-- **Cálculo:** `valor_unitario_atual` é o preço vigente no início da vigência seguinte; o preço da retroativa é **deflacionado**: `atual ÷ (1 + índice/100)`, com 4 casas. O `valor_referencial`, quando informado, é o **piso** (no reajuste comum é o teto). O índice precisa ser maior que −100%.
+- **Cálculo:** `valor_unitario_atual` é o preço vigente no início da vigência seguinte; o preço da retroativa é **deflacionado**: `atual ÷ (1 + índice/100)`, com 9 casas. O `valor_referencial`, quando informado, é o **piso** (no reajuste comum é o teto). O índice precisa ser maior que −100%.
 - **Efeito:** valores só mudam na vigência retroativa (até a véspera da data de efeito); o preço do cadastro e o valor global do contrato não mudam. O mesmo cálculo mês a mês dos totais simula os preços novos na vigência retroativa.
 - **Sem diferença retroativa:** só é permitido enquanto a vigência retroativa **não tem competência com medição concluída** (`400` ao abrir ou concluir). Competências abertas dela são refeitas com os preços novos na conclusão.
 - A evidência do índice, a memória de cálculo e o apostilamento seguem as mesmas exigências do reajuste comum.

@@ -63,7 +63,7 @@ Carteira de contratos, cadastro e edição (dados, processos SEI, equipe e itens
 | `itens` | `GravacaoItem[]` | não | Lista completa, na ordem de exibição |
 | `versao` | integer | no `PUT` | Versão lida no detalhe |
 
-`GravacaoItem`: `id` (nulo = novo), `descricao` (1 a 1000), `tipo` (`continuo`/`sob_demanda`), `calcula_pro_rata` (`true` = com pró-rata, `false` = sempre integral), `unidade_fornecimento` (Unidade de Fornecimento - UF, opcional, até 50), `codigo_classe`, `codigo_natureza_despesa`, `codigo_siafisico`, `codigo_catmat_catser` (obrigatórios, até 80), `quantidade_mensal`, `quantidade_total` (até 4 casas), `valor_unitario` (até **4 casas**, ex.: `0.075`; 5 ou mais → `422`). Os totais (subtotal, base mensal, valor global, medição) continuam arredondados em centavos.
+`GravacaoItem`: `id` (nulo = novo), `descricao` (1 a 1000), `tipo` (`continuo`/`sob_demanda`), `calcula_pro_rata` (`true` = com pró-rata, `false` = sempre integral), `unidade_fornecimento` (Unidade de Fornecimento - UF, opcional, até 50), `codigo_classe`, `codigo_natureza_despesa`, `codigo_siafisico`, `codigo_catmat_catser` (obrigatórios, até 80), `quantidade_mensal`, `quantidade_total` (até 4 casas), `valor_unitario` (até **9 casas** e 9 dígitos inteiros, ex.: `0.075` ou `0.000075`; 10 casas ou mais → `422`). O preço é devolvido com as 9 casas (`"0.075000000"`) e usado sem arredondar no reajuste, na repactuação e nas competências; os totais (subtotal, base mensal, valor global, medição, valor a pagar) continuam arredondados em centavos.
 
 ### Respostas
 

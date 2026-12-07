@@ -232,16 +232,16 @@ export class ReajusteComponent implements OnInit {
   }
 
   /**
-   * Novo preço: o salvo, ou a prévia com o que foi digitado, com 4 casas.
+   * Novo preço: o salvo, ou a prévia com o que foi digitado, com 9 casas.
    * Comum: preço × (1 + %/100), limitado ao teto. Retroativo: preço ÷ (1 + %/100), com o referencial como piso.
    */
   protected precoNovo(i: ItemReajuste, retroativo = false): number {
     if (!this.alteradoItem(i) || !this.indiceValido(this.indices[i.item_id])) return Number(i.valor_unitario_reajustado);
     const indice = Number(paraDecimalApi(this.indices[i.item_id] || '0'));
-    // 4 casas, como o preço unitário (a API arredonda igual)
+    // 9 casas, como o preço unitário (a API arredonda igual)
     const fator = 1 + indice / 100;
     const bruto = retroativo ? Number(i.valor_unitario_atual) / fator : Number(i.valor_unitario_atual) * fator;
-    const novo = Math.round((bruto + Number.EPSILON) * 10000) / 10000;
+    const novo = Math.round((bruto + Number.EPSILON) * 1e9) / 1e9;
     const limite = this.referenciais[i.item_id] ? Number(paraDecimalApi(this.referenciais[i.item_id])) : null;
     if (limite === null || !Number.isFinite(limite)) return novo;
     return retroativo ? Math.max(novo, limite) : Math.min(novo, limite);

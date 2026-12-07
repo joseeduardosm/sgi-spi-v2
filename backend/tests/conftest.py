@@ -9,8 +9,8 @@ automaticamente e prepara banco temporário, LDAP (AD) simulado e usuários.
 
 RESUMO TÉCNICO:
 Define as variáveis de ambiente de teste ANTES de importar a aplicação, para
-ela usar um SQLite temporário e chaves falsas, sem tocar no PostgreSQL nem no
-.env reais. Fixtures (@pytest.fixture) são recursos que os testes pedem pelo
+ela usar um PostgreSQL temporário (tests/postgres_temporario.py, mesmo motor da
+produção) e chaves falsas, sem tocar nos bancos nem no .env reais. Fixtures (@pytest.fixture) são recursos que os testes pedem pelo
 nome do parâmetro: _esquema (cria tabelas uma vez), _banco (limpa as linhas a
 cada teste), ad (Active Directory simulado com ldap3 MOCK_SYNC), cliente
 (TestClient), token e admin (root). Funções: entrar, cabecalho,
@@ -28,6 +28,7 @@ parâmetros de contratos. Base de todos os test_*.py de backend/tests.
 
 ===============================================================================
 """
+import atexit
 import os
 import tempfile
 import uuid
@@ -36,10 +37,27 @@ import bcrypt
 import pytest
 from cryptography.fernet import Fernet
 
-# Configuração isolada: os testes não dependem do backend/.env real nem do PostgreSQL.
-# Pasta temporária exclusiva desta execução (banco SQLite e anexos)
+from app.core.configuracao import Configuracao  # noqa: E402
+from tests import postgres_temporario  # noqa: E402
+
+# Os testes não leem o backend/.env do servidor: só valem os padrões do código e as variáveis abaixo.
+# Sem isso o resultado dependia da máquina (ex.: MODO_HOMOLOGACAO=true na dev e na homologação
+# simulava todos os e-mails) e as credenciais reais do .env ficavam ao alcance dos testes.
+Configuracao.model_config["env_file"] = None
+
+# Configuração isolada: os testes não dependem do backend/.env real nem dos bancos do SGI.
+# Pasta temporária exclusiva desta execução (anexos)
 _diretorio_temporario = tempfile.mkdtemp(prefix="sgi-spi-testes-")
-os.environ["URL_BANCO_DADOS"] = f"sqlite:///{_diretorio_temporario}/teste.db"
+
+# Banco: PostgreSQL temporário, o mesmo motor da produção. O processo principal sobe o servidor
+# (socket Unix numa pasta temporária, sem porta de rede); os processos do pytest-xdist herdam o
+# socket e cada um usa o seu próprio banco.
+if postgres_temporario.VARIAVEL_SOCKET not in os.environ:
+    os.environ[postgres_temporario.VARIAVEL_SOCKET] = postgres_temporario.iniciar()
+    atexit.register(postgres_temporario.parar)
+os.environ["URL_BANCO_DADOS"] = postgres_temporario.criar_banco(
+    os.environ[postgres_temporario.VARIAVEL_SOCKET], f"teste_{os.environ.get('PYTEST_XDIST_WORKER', 'principal')}"
+)
 os.environ["CHAVE_SECRETA_JWT"] = "chave-de-teste-com-pelo-menos-32-caracteres"
 os.environ["LOGIN_ADMIN"] = "root"
 # Hash com rounds=4: bcrypt mais rápido, suficiente para testes
@@ -139,13 +157,10 @@ def _esquema():
 def _banco(_esquema):
     """Banco limpo em todo teste (`autouse=True`): apaga as linhas de todas as tabelas, sem recriar o esquema."""
     with motor.connect() as conexao:
-        # Desliga as chaves estrangeiras do SQLite para apagar as tabelas sem se preocupar com a ordem
-        # e apaga em ordem reversa de dependência (filhas antes das mães).
-        conexao.exec_driver_sql("PRAGMA foreign_keys=OFF")
-        for tabela in reversed(Base.metadata.sorted_tables):
-            conexao.execute(tabela.delete())
-        conexao.commit()  # o PRAGMA só vale fora de transação: sem o commit, a conexão voltaria ao pool com as chaves desligadas
-        conexao.exec_driver_sql("PRAGMA foreign_keys=ON")
+        # Um único TRUNCATE de todas as tabelas: o PostgreSQL resolve a ordem das chaves estrangeiras
+        tabelas = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
+        conexao.exec_driver_sql(f"TRUNCATE {tabelas} RESTART IDENTITY CASCADE")
+        conexao.commit()
     # Os parâmetros de Contratos ficam em cache de memória: cada teste começa do zero. O corte de alertas nasce em 2000 (as competências dos testes
     # são de 2026-01 e seguem o fluxo completo); os testes do corte e das competências retroativas o definem de novo com `definir_parametros`
     from datetime import date
@@ -154,6 +169,11 @@ def _banco(_esquema):
     from app.services.contratos import servico_parametros
 
     servico_parametros.limpar_cache()
+    # O desligamento da API (fim do `with TestClient`) avisa os fluxos SSE para encerrarem; em produção o processo
+    # termina junto, aqui o próximo teste continua no mesmo processo e precisa do aviso desligado
+    from app.services.chamados import tempo_real
+
+    tempo_real._encerramento.clear()
     with FabricaSessao() as sessao:
         servico_parametros.parametros(sessao).corte_alertas_a_partir_de = date(2000, 1, 1)
         sessao.commit()

@@ -135,10 +135,24 @@ def test_holog_grava_resultado_pelo_codigo_de_saida(logs, monkeypatch, codigo, e
     assert comandos[0].startswith("--ramo feat/x ") and "--descartar-alteracoes-locais" in comandos[0]
 
 
+def _simular_github(monkeypatch, erro: Exception | None = None) -> list[str]:
+    """Troca o avanço da branch base no GitHub por um registro (ou pelo `erro`)."""
+    avancos: list[str] = []
+
+    async def falso(sha: str) -> None:
+        if erro:
+            raise erro
+        avancos.append(sha)
+
+    monkeypatch.setattr(executor.github, "avancar_ramo_base", falso)
+    return avancos
+
+
 def test_prod_usa_backup_e_rollback_sem_testes_e_o_commit_testado(logs, monkeypatch):
     rid = _criar_release(ESTADO_APROVADA, TESTES_APROVADOS)
     comandos: list[str] = []
     _simular_ssh(monkeypatch, [], 0, comandos)
+    avancos = _simular_github(monkeypatch)
 
     async def cenario():
         executor.iniciar_operacao(rid, "prod", "feat/x", "abc1234")
@@ -151,6 +165,36 @@ def test_prod_usa_backup_e_rollback_sem_testes_e_o_commit_testado(logs, monkeypa
     # Fica igual ao git; as alterações locais vão para o backup (e voltam no rollback)
     assert "--descartar-alteracoes-locais" in comandos[0]
     assert _estado(rid) == ESTADO_CONCLUIDA
+    # A branch base das releases avança até o commit instalado: a próxima release nasce do código da produção
+    assert avancos == ["abc1234"]
+
+
+def test_prod_que_falha_nao_avanca_a_branch_base(logs, monkeypatch):
+    rid = _criar_release(ESTADO_APROVADA, TESTES_APROVADOS)
+    _simular_ssh(monkeypatch, [], 1, [])
+    avancos = _simular_github(monkeypatch)
+
+    async def cenario():
+        executor.iniciar_operacao(rid, "prod", "feat/x", "abc1234")
+        await asyncio.gather(*executor._tarefas)
+
+    asyncio.run(cenario())
+    assert _estado(rid) == ESTADO_FALHA_PRODUCAO and avancos == []
+
+
+def test_erro_ao_avancar_a_branch_base_so_vira_aviso(logs, monkeypatch):
+    rid = _criar_release(ESTADO_APROVADA, TESTES_APROVADOS)
+    _simular_ssh(monkeypatch, [], 0, [])
+    _simular_github(monkeypatch, RuntimeError("422 não é avanço"))
+
+    async def cenario():
+        executor.iniciar_operacao(rid, "prod", "feat/x", "abc1234")
+        await asyncio.gather(*executor._tarefas)
+
+    asyncio.run(cenario())
+    log = executor.ler_log(rid, "prod")
+    assert _estado(rid) == ESTADO_CONCLUIDA and log["codigo_saida"] == 0
+    assert any("[AVISO] Não consegui avançar a branch base" in linha for linha in log["linhas"])
 
 
 def test_erro_de_ssh_vira_falha(logs, monkeypatch, tmp_path):

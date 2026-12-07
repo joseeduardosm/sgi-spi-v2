@@ -51,6 +51,19 @@ async def obter_sha_base() -> str:
         return resposta.json()["object"]["sha"]
 
 
+async def avancar_ramo_base(sha: str) -> None:
+    """Avança a branch base (`github_ramo_base`) até `sha`, o commit que acabou de ir para a produção.
+
+    Assim as releases novas nascem do código que a produção roda. `force: false`: o GitHub recusa (422)
+    se não for um avanço puro, então nada que esteja na base se perde.
+    """
+    cfg = obter_configuracao()
+    url = f"{_BASE}/repos/{cfg.github_repo}/git/refs/heads/{cfg.github_ramo_base}"
+    async with httpx.AsyncClient(timeout=15) as client:
+        resposta = await client.patch(url, json={"sha": sha, "force": False}, headers=_headers())
+        resposta.raise_for_status()
+
+
 async def criar_branch(ramo: str) -> None:
     """Cria uma nova branch no GitHub a partir do HEAD da branch principal."""
     cfg = obter_configuracao()

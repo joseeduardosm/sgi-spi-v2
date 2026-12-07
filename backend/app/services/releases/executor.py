@@ -47,7 +47,7 @@ import paramiko
 from app.core.banco import FabricaSessao
 from app.core.configuracao import obter_configuracao
 from app.models.release import TESTES_APROVADOS, TESTES_FALHARAM, TESTES_NAO_EXECUTADOS
-from app.services.releases import servico_releases
+from app.services.releases import github, servico_releases
 
 registro_log = logging.getLogger(__name__)
 
@@ -165,8 +165,24 @@ def _executar_ssh(host: str, usuario: str, comando: str, arquivo) -> int:
         cliente.close()
 
 
-async def _rodar(release_id: uuid.UUID, operacao: str, host: str, usuario: str, comando: str, trava: bool) -> None:
-    """Tarefa de fundo: executa, grava o log, registra o resultado e libera a trava."""
+async def _avancar_base(commit: str, arquivo) -> None:
+    """Depois de um deploy em produção, leva a branch base das releases até o commit instalado.
+
+    Falha aqui não desfaz nada: a produção já está atualizada; só fica o aviso no log.
+    """
+    base = obter_configuracao().github_ramo_base
+    try:
+        await github.avancar_ramo_base(commit)
+        arquivo.write(f"✓ Branch base {base} avançada até {commit[:7]} (releases novas partem da produção)\n")
+    except Exception as exc:  # noqa: BLE001
+        registro_log.exception("Falha ao avançar a branch base até %s", commit)
+        arquivo.write(f"[AVISO] Não consegui avançar a branch base {base} até {commit[:7]}: {exc}. Avance à mão.\n")
+
+
+async def _rodar(release_id: uuid.UUID, operacao: str, host: str, usuario: str, comando: str, trava: bool, commit: str | None = None) -> None:
+    """Tarefa de fundo: executa, grava o log, registra o resultado e libera a trava.
+
+    Produção instalada (`commit` é o instalado): a branch base das releases avança até ele."""
     codigo = 1
     try:
         with caminho_log(release_id, operacao).open("a", encoding="utf-8") as arquivo:
@@ -183,6 +199,8 @@ async def _rodar(release_id: uuid.UUID, operacao: str, host: str, usuario: str, 
                     if operacao == "holog":
                         arquivo.flush()
                         _registrar_testes(release_id, codigo, caminho_log(release_id, operacao))
+                    if operacao == "prod" and codigo == 0 and commit:
+                        await _avancar_base(commit, arquivo)
                 except Exception as exc:  # noqa: BLE001
                     registro_log.exception("Falha ao gravar o resultado da release %s", release_id)
                     arquivo.write(f"[ERRO] Não consegui gravar o resultado: {exc}\n")
@@ -260,7 +278,7 @@ def iniciar_operacao(release_id: uuid.UUID, operacao: str, ramo: str, commit: st
         _adquirir_trava(release_id, operacao)
     try:
         _novo_log(release_id, operacao)
-        tarefa = asyncio.create_task(_rodar(release_id, operacao, host, usuario, comando, trava))
+        tarefa = asyncio.create_task(_rodar(release_id, operacao, host, usuario, comando, trava, commit if operacao == "prod" else None))
     except BaseException:
         if trava:
             _liberar_trava()

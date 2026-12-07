@@ -240,3 +240,18 @@
 .aviso-release {
   margin: var(--spi-espaco-16) 0 0;
 }
+
+// Resultado dos testes automáticos da homologação (bloco "Homologação" do detalhe da release)
+.testes-release {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spi-espaco-4, 4px);
+  margin-top: var(--spi-espaco-8, 8px);
+  padding: var(--spi-espaco-8, 8px) var(--spi-espaco-12, 12px);
+  border-radius: 6px;
+  border-left: 3px solid currentColor;
+
+  &.testes-ok { color: var(--spi-sucesso, #1e7a3c); background: var(--spi-sucesso-suave, #eaf6ee); }
+  &.testes-falha { color: var(--spi-perigo, #c82331); background: var(--spi-perigo-suave, #fcecee); }
+  span { color: var(--spi-texto, inherit); }
+}

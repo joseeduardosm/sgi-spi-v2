@@ -193,8 +193,10 @@ def _iniciar(sessao, release_id: uuid.UUID, operacao: str, marcar) -> StreamingR
     with _traduzir():
         release = marcar(sessao, release_id)
         ramo = release.ramo
+        # Produção instala exatamente o commit aprovado nos testes da homologação
+        commit = release.testes_commit if operacao == "prod" else None
         try:
-            executor.iniciar_operacao(release_id, operacao, ramo)
+            executor.iniciar_operacao(release_id, operacao, ramo, commit)
         except executor.OperacaoEmAndamento as erro:
             sessao.rollback()
             raise ErroRelease(str(erro), "operacao_em_andamento", 409) from erro
@@ -205,8 +207,9 @@ def _iniciar(sessao, release_id: uuid.UUID, operacao: str, marcar) -> StreamingR
 @roteador.post(
     "/{release_id}/provisionar-holog",
     summary="Atualiza a homologação com o código desta release",
-    description="No servidor 10.23.0.253: manutenção, git pull do branch, cópia do banco de produção, "
-                "build e restart. Roda em segundo plano; a resposta é SSE com o log em tempo real.",
+    description="No servidor 10.23.0.253: manutenção, código do branch, cópia do banco de produção, build e "
+                "restart; depois, com o sistema no ar, os testes automáticos (o resultado fica na release e não "
+                "impede a validação). Roda em segundo plano; a resposta é SSE com o log em tempo real.",
 )
 async def provisionar_holog(
     release_id: uuid.UUID,
@@ -219,8 +222,9 @@ async def provisionar_holog(
 @roteador.post(
     "/{release_id}/deploy-prod",
     summary="Faz deploy em produção",
-    description="No servidor 10.23.0.254: manutenção, backup, git pull do branch, build e restart, com "
-                "rollback automático se a API não subir. Só para releases aprovadas. "
+    description="No servidor 10.23.0.254: manutenção, backup, o commit aprovado nos testes da homologação, "
+                "build e restart, com rollback automático se a API não subir. Só para releases aprovadas e com os "
+                "testes aprovados (`409 testes_pendentes` caso contrário). "
                 "Roda em segundo plano; a resposta é SSE com o log em tempo real.",
 )
 async def deploy_producao(

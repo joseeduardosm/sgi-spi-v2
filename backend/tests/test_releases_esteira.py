@@ -8,6 +8,9 @@ import pytest
 
 from app.core.banco import FabricaSessao
 from app.models.release import (
+    TESTES_APROVADOS,
+    TESTES_FALHARAM,
+    TESTES_NAO_EXECUTADOS,
     ESTADO_APROVADA,
     ESTADO_CONCLUIDA,
     ESTADO_EM_HOLOG,
@@ -19,9 +22,10 @@ from app.services.releases import executor, servico_releases
 from app.services.releases.servico_releases import ErroRelease
 
 
-def _criar_release(estado: str = "desenvolvimento") -> uuid.UUID:
+def _criar_release(estado: str = "desenvolvimento", testes: str | None = None) -> uuid.UUID:
     with FabricaSessao() as sessao:
-        release = Release(nome="Teste", ramo=f"feat/teste-{uuid.uuid4().hex[:6]}", estado=estado)
+        release = Release(nome="Teste", ramo=f"feat/teste-{uuid.uuid4().hex[:6]}", estado=estado,
+                          testes_situacao=testes, testes_commit="abc1234" if testes else None)
         sessao.add(release)
         sessao.commit()
         return release.id
@@ -60,7 +64,7 @@ def test_falha_holog_nao_permite_aprovar():
 
 
 def test_falha_producao_permite_novo_deploy():
-    rid = _criar_release(ESTADO_APROVADA)
+    rid = _criar_release(ESTADO_APROVADA, TESTES_APROVADOS)
     with FabricaSessao() as sessao:
         servico_releases.marcar_em_producao(sessao, rid)
         servico_releases.registrar_resultado(sessao, rid, "prod", sucesso=False)
@@ -127,19 +131,23 @@ def test_holog_grava_resultado_pelo_codigo_de_saida(logs, monkeypatch, codigo, e
     assert executor.operacao_em_andamento() is None  # trava liberada
     assert executor.ler_log(rid, "holog")["codigo_saida"] == codigo
     assert "--copiar-banco-producao" in comandos[0] and "--backup-rollback" not in comandos[0]
+    # Roda a versão do script que está no branch (lida do git), não a que ficou no disco do servidor
+    assert "git show origin/feat/x:scripts/atualizar-servidor.sh" in comandos[0]
 
 
-def test_prod_usa_backup_e_rollback_sem_testes(logs, monkeypatch):
-    rid = _criar_release(ESTADO_APROVADA)
+def test_prod_usa_backup_e_rollback_sem_testes_e_o_commit_testado(logs, monkeypatch):
+    rid = _criar_release(ESTADO_APROVADA, TESTES_APROVADOS)
     comandos: list[str] = []
     _simular_ssh(monkeypatch, [], 0, comandos)
 
     async def cenario():
-        executor.iniciar_operacao(rid, "prod", "feat/x")
+        executor.iniciar_operacao(rid, "prod", "feat/x", "abc1234")
         await asyncio.gather(*executor._tarefas)
 
     asyncio.run(cenario())
     assert "--backup-rollback" in comandos[0] and "--sem-testes" in comandos[0]
+    # Instala exatamente o commit testado na homologação, com o script dessa mesma versão
+    assert "--commit abc1234" in comandos[0] and "git show abc1234:scripts/atualizar-servidor.sh" in comandos[0]
     assert _estado(rid) == ESTADO_CONCLUIDA
 
 
@@ -216,3 +224,49 @@ def test_commit_push_sem_token_falha_com_mensagem(monkeypatch):
         executor._commit_push_local("/nao/existe", "feat/x", "m", log)
     except RuntimeError as exc:
         assert "GITHUB_TOKEN" in str(exc)
+
+
+# ------------------------------------------------------------------ testes automáticos da homologação
+@pytest.mark.parametrize(("linhas", "situacao", "resumo"), [
+    (["__commit__:abc1234", "__testes__:aprovados:backend: 951 passed; frontend: 40 passed"], TESTES_APROVADOS,
+     "backend: 951 passed; frontend: 40 passed"),
+    (["__commit__:abc1234", "__testes__:falharam:backend: 3 failed, 948 passed; frontend: 40 passed"], TESTES_FALHARAM,
+     "backend: 3 failed, 948 passed; frontend: 40 passed"),
+    (["__commit__:abc1234"], TESTES_NAO_EXECUTADOS, "O provisionamento terminou sem o resultado dos testes."),
+])
+def test_holog_grava_o_resultado_dos_testes_sem_bloquear_a_homologacao(logs, monkeypatch, linhas, situacao, resumo):
+    rid = _criar_release(ESTADO_EM_HOLOG)
+    _simular_ssh(monkeypatch, linhas, 0, [])
+
+    async def cenario():
+        executor.iniciar_operacao(rid, "holog", "feat/x")
+        await asyncio.gather(*executor._tarefas)
+
+    asyncio.run(cenario())
+    with FabricaSessao() as sessao:
+        r = sessao.get(Release, rid)
+        # A holog sobe mesmo com testes falhando: a release continua pronta para validar pelo frontend
+        assert (r.estado, r.testes_situacao, r.testes_resumo, r.testes_commit) == (ESTADO_EM_HOLOG, situacao, resumo, "abc1234")
+
+
+@pytest.mark.parametrize("testes", [None, TESTES_FALHARAM, TESTES_NAO_EXECUTADOS])
+def test_producao_bloqueada_sem_os_testes_aprovados(testes):
+    rid = _criar_release(ESTADO_APROVADA, testes)
+    with FabricaSessao() as sessao, pytest.raises(ErroRelease) as erro:
+        servico_releases.marcar_em_producao(sessao, rid)
+    assert erro.value.codigo == "testes_pendentes" and erro.value.status_http == 409
+
+
+def test_nova_homologacao_descarta_o_resultado_anterior():
+    rid = _criar_release(ESTADO_FALHA_HOLOG, TESTES_APROVADOS)
+    with FabricaSessao() as sessao:
+        servico_releases.marcar_em_holog(sessao, rid)
+        sessao.commit()
+    with FabricaSessao() as sessao:
+        r = sessao.get(Release, rid)
+        assert (r.testes_situacao, r.testes_commit) == (None, None)
+
+
+def test_prod_sem_commit_testado_nao_inicia(logs):
+    with pytest.raises(ValueError):
+        executor.iniciar_operacao(uuid.uuid4(), "prod", "feat/x")

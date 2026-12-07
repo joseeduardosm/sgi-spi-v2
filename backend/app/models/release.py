@@ -44,6 +44,12 @@ ESTADO_CONCLUIDA = "concluida"
 ESTADO_FALHA_HOLOG = "falha_holog"
 ESTADO_FALHA_PRODUCAO = "falha_producao"
 
+# Resultado dos testes da homologação
+TESTES_EM_EXECUCAO = "em_execucao"
+TESTES_APROVADOS = "aprovados"
+TESTES_FALHARAM = "falharam"
+TESTES_NAO_EXECUTADOS = "nao_executados"
+
 ESTADOS_VALIDOS = (
     ESTADO_DESENVOLVIMENTO,
     ESTADO_EM_HOLOG,
@@ -88,6 +94,12 @@ class Release(Base):
 
     # Carimbos de quando passou por cada ambiente
     holog_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Testes automáticos da última homologação: rodam depois que a holog sobe e não impedem a validação pelo
+    # frontend, mas o deploy em produção só sai com `aprovados` e instala exatamente `testes_commit`
+    testes_situacao: Mapped[str | None] = mapped_column(String(20))
+    testes_resumo: Mapped[str | None] = mapped_column(Text)
+    testes_commit: Mapped[str | None] = mapped_column(String(40))
+    testes_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     prod_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Relacionamentos para leitura fácil nos schemas

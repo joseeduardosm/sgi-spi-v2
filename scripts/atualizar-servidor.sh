@@ -11,12 +11,18 @@
 #  1. Ativa a manutenção (dados/setup/manutencao.lock → nginx mostra manutencao.html)
 #     e para os timers sgi-spi-*.timer.
 #  2. --backup-rollback: guarda o commit atual e faz pg_dump do banco.
-#  3. git fetch + checkout + pull --ff-only do branch (como o dono do projeto).
+#  3. git fetch + checkout do branch (ou de --commit, que precisa estar nele), como
+#     o dono do projeto. Alterações locais: --descartar-alteracoes-locais as
+#     descarta; sem ele, só segue se cada uma for idêntica ao que será instalado.
+#     Linha __commit__:<sha> = o commit instalado.
 #  4. --copiar-banco-producao: substitui o banco pela cópia da produção
 #     (provisionar_homologacao.py --somente-banco).
-#  5. scripts/deploy.sh (pip, alembic, npm ci, ng build) como o dono do projeto;
-#     o restart e a verificação de saúde são feitos aqui, como root.
+#  5. scripts/deploy.sh --sem-testes (pip, alembic, npm ci, ng build) como o dono
+#     do projeto; o restart e a verificação de saúde são feitos aqui, como root.
 #  6. Sucesso: remove o lock e religa os timers (a página de manutenção sai sozinha).
+#     Com testes (homologação): só então roda scripts/rodar-testes.sh, com o sistema
+#     no ar. O resultado vai na linha __testes__ e não muda o código de saída: a
+#     falha fica registrada na release e bloqueia a produção, não a homologação.
 #  7. Falha com --backup-rollback: volta commit e banco, recompila e reinicia.
 #     Se nem o rollback funcionar, a manutenção continua no ar.
 #
@@ -25,12 +31,14 @@
 #
 # CONTEXTO NO SISTEMA:
 # Disparado por SSH pela tela de Releases (backend/app/services/releases/executor.py).
-# Executar como root:  sudo bash scripts/atualizar-servidor.sh --ramo feat/x [opções]
+# Executar como root:  sudo bash scripts/atualizar-servidor.sh --ramo feat/x [--commit <sha>] [opções]
 # =============================================================================
 set -uo pipefail
 export PYTHONUNBUFFERED=1  # log do provisionador em tempo real (sem TTY o Python bufferiza)
 
-PROJ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# SGI_PROJETO: pasta do projeto quando o script roda fora dela (a esteira executa a versão do
+# commit a instalar, lida do git, a partir de um arquivo temporário)
+PROJ="${SGI_PROJETO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 DIR_SETUP="$PROJ/dados/setup"
 LOCK="$DIR_SETUP/manutencao.lock"
 PROGRESSO="$DIR_SETUP/progresso.txt"
@@ -42,6 +50,7 @@ COPIAR_BANCO=0
 BACKUP=0
 TESTES=1
 DESCARTAR=0
+COMMIT=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --ramo) RAMO="${2:-}"; shift 2 ;;
@@ -49,6 +58,7 @@ while [[ $# -gt 0 ]]; do
     --backup-rollback) BACKUP=1; shift ;;
     --sem-testes) TESTES=0; shift ;;
     --descartar-alteracoes-locais) DESCARTAR=1; shift ;;
+    --commit) COMMIT="${2:-}"; shift 2 ;;
     *) echo "✗ Opção desconhecida: $1" >&2; exit 1 ;;
   esac
 done
@@ -57,6 +67,7 @@ done
 [[ -n "$RAMO" ]] || { echo "✗ Informe --ramo <branch>." >&2; exit 1; }
 # Mesma regra do formulário de nova release: só minúsculas, números, hífens e barras
 [[ "$RAMO" =~ ^[a-z0-9][a-z0-9/_.-]*$ ]] || { echo "✗ Nome de branch inválido: $RAMO" >&2; exit 1; }
+[[ -z "$COMMIT" || "$COMMIT" =~ ^[0-9a-f]{7,40}$ ]] || { echo "✗ Commit inválido: $COMMIT" >&2; exit 1; }
 
 # Dono do projeto: git, pip e npm rodam como ele (não como root)
 DONO="$(stat -c %U "$PROJ")"
@@ -137,12 +148,36 @@ etapa "Baixando o código do branch $RAMO"
 como_dono git -C "$PROJ" fetch origin "+refs/heads/$RAMO:refs/remotes/origin/$RAMO" \
   || { erro "git fetch falhou (o branch existe no GitHub? a deploy key deste servidor está cadastrada?)"; exit 1; }
 
+# O que será instalado: o commit pedido (precisa pertencer ao branch) ou a ponta do branch
+ALVO="origin/$RAMO"
+if [[ -n "$COMMIT" ]]; then
+  como_dono git -C "$PROJ" merge-base --is-ancestor "$COMMIT" "origin/$RAMO" 2>/dev/null \
+    || { erro "O commit $COMMIT não pertence ao branch $RAMO no GitHub. Nada foi alterado."; exit 1; }
+  ALVO="$COMMIT"
+fi
+ALVO_SHA="$(como_dono git -C "$PROJ" rev-parse "$ALVO^{commit}")"
+
 # Alterações locais (arquivos versionados modificados ou novos não ignorados)
-PENDENTES="$(como_dono git -C "$PROJ" status --porcelain --untracked-files=normal -- . ':!uploads')"
+PENDENTES="$(como_dono git -C "$PROJ" status --porcelain --untracked-files=all -- . ':!uploads')"
 if [[ -n "$PENDENTES" && $DESCARTAR -eq 0 ]]; then
-  erro "O servidor tem $(echo "$PENDENTES" | wc -l) arquivo(s) alterado(s) fora do git. Nada foi alterado:"
-  echo "$PENDENTES" | head -50
-  exit 1
+  # Sem descartar: só segue se cada alteração local já for igual ao que será instalado
+  # (ex.: código feito direto no servidor que já foi levado para o git). Arquivo que não
+  # existe no alvo continua no servidor; arquivo apagado aqui e presente no alvo volta.
+  DIVERGENTES=()
+  while IFS= read -r linha; do
+    caminho="${linha:3}"; caminho="${caminho#\"}"; caminho="${caminho%\"}"
+    if como_dono git -C "$PROJ" cat-file -e "$ALVO_SHA:$caminho" 2>/dev/null; then
+      [[ -f "$PROJ/$caminho" ]] || continue
+      [[ "$(como_dono git -C "$PROJ" hash-object -- "$caminho")" == "$(como_dono git -C "$PROJ" rev-parse "$ALVO_SHA:$caminho")" ]] \
+        || DIVERGENTES+=("$caminho")
+    fi
+  done <<< "$PENDENTES"
+  if [[ ${#DIVERGENTES[@]} -gt 0 ]]; then
+    erro "${#DIVERGENTES[@]} arquivo(s) alterado(s) no servidor são diferentes do que seria instalado. Nada foi alterado:"
+    printf '    %s\n' "${DIVERGENTES[@]}" | head -50
+    exit 1
+  fi
+  ok "As $(echo "$PENDENTES" | wc -l) alteração(ões) locais já estão no commit a instalar"
 fi
 
 # A partir daqui o servidor foi alterado
@@ -153,12 +188,14 @@ FALHOU=0
 if [[ -n "$PENDENTES" ]]; then
   echo "  Descartando $(echo "$PENDENTES" | wc -l) alteração(ões) local(is) do servidor"
 fi
-if ! como_dono git -C "$PROJ" checkout -f -B "$RAMO" "origin/$RAMO" \
-   || ! como_dono git -C "$PROJ" clean -fd -e uploads/; then
+LIMPAR=(true)
+[[ $DESCARTAR -eq 1 ]] && LIMPAR=(como_dono git -C "$PROJ" clean -fd -e uploads/)
+if ! como_dono git -C "$PROJ" checkout -f -B "$RAMO" "$ALVO_SHA" || ! "${LIMPAR[@]}"; then
   erro "git checkout falhou"
   FALHOU=1
 else
   ok "Código em $(como_dono git -C "$PROJ" log -1 --format='%h %s')"
+  echo "__commit__:$ALVO_SHA"
 fi
 
 if [[ $FALHOU -eq 0 && $COPIAR_BANCO -eq 1 ]]; then
@@ -168,10 +205,15 @@ fi
 
 if [[ $FALHOU -eq 0 ]]; then
   etapa "Instalando dependências, migrando o banco e compilando"
-  if compilar_e_subir $TESTES; then
+  if compilar_e_subir 0; then
     etapa "Concluído"
     desativar_manutencao
     echo; echo "✓ Servidor atualizado para $RAMO"
+    if [[ $TESTES -eq 1 ]]; then
+      # Sistema já no ar: a validação pelo frontend não espera os testes
+      echo; echo "==> Testes automáticos (o sistema já está no ar)"
+      como_dono bash "$PROJ/scripts/rodar-testes.sh" || true
+    fi
     exit 0
   fi
   erro "A atualização falhou ou a API não respondeu em 60 s (veja journalctl -u sgi-spi-api)"

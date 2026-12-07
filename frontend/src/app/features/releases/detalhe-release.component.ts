@@ -12,7 +12,7 @@ import { ActivatedRoute } from '@angular/router';
 import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto.component';
 import { TrilhaComponent } from '../../shared/componentes/trilha/trilha.component';
 import { DialogosService } from '../../shared/servicos/dialogos.service';
-import { COR_ESTADO, EstadoRelease, OperacaoEmAndamento, OperacaoRelease, Release, ROTULOS_ESTADO } from './releases.models';
+import { COR_ESTADO, EstadoRelease, OperacaoEmAndamento, OperacaoRelease, Release, ROTULOS_ESTADO, ROTULOS_TESTES } from './releases.models';
 import { ReleasesApiService } from './releases-api.service';
 
 type Operacao = OperacaoRelease | null;
@@ -136,6 +136,19 @@ const ESTADOS_DEPLOY: EstadoRelease[] = ['aprovada', 'falha_producao'];
               } @else if (!podeHolog(r.estado)) {
                 <p class="aviso-inline">Esta release já passou da etapa de homologação.</p>
               }
+              @if (r.testes_situacao) {
+                <p class="testes-release" [class.testes-ok]="r.testes_situacao === 'aprovados'"
+                   [class.testes-falha]="r.testes_situacao !== 'aprovados'" role="status">
+                  <strong>Testes automáticos: {{ rotuloTestes(r) }}</strong>
+                  @if (r.testes_resumo) { <span>{{ r.testes_resumo }}</span> }
+                  @if (r.testes_commit) { <span>Commit testado: <code class="codigo-inline">{{ r.testes_commit.slice(0, 7) }}</code></span> }
+                  @if (r.testes_situacao !== 'aprovados') {
+                    <span>A homologação continua disponível para validação, mas o deploy em produção fica bloqueado até os testes passarem.</span>
+                  }
+                </p>
+              } @else if (r.estado === 'em_holog' && operacaoAtiva() === 'holog') {
+                <p class="dica-formulario">Os testes automáticos rodam depois que a homologação sobe; o resultado aparece aqui.</p>
+              }
             </div>
             <button
               type="button"
@@ -154,6 +167,9 @@ const ESTADOS_DEPLOY: EstadoRelease[] = ['aprovada', 'falha_producao'];
               <div>
                 <strong>Aprovação</strong>
                 <p>Aprovar permite o deploy em produção. Reprovar volta a release para desenvolvimento.</p>
+                @if (r.testes_situacao !== 'aprovados') {
+                  <p class="aviso-inline">Os testes automáticos não foram aprovados: mesmo aprovada, a release só vai para produção depois que eles passarem.</p>
+                }
               </div>
               <div class="grupo-botoes-decisao">
                 <button type="button" class="acao-perigo" [disabled]="bloqueado()" (click)="reprovar()">Reprovar</button>
@@ -171,12 +187,17 @@ const ESTADOS_DEPLOY: EstadoRelease[] = ['aprovada', 'falha_producao'];
                 @if (r.estado === 'falha_producao') {
                   <p class="aviso-inline">O último deploy falhou. Veja o log abaixo antes de tentar de novo.</p>
                 }
+                @if (r.testes_situacao === 'aprovados' && r.testes_commit) {
+                  <p class="dica-formulario">Instala o commit <code class="codigo-inline">{{ r.testes_commit.slice(0, 7) }}</code>, o mesmo aprovado nos testes da homologação.</p>
+                } @else {
+                  <p class="aviso-inline">Bloqueado: os testes automáticos da homologação precisam estar aprovados.</p>
+                }
               </div>
               <button
                 type="button"
                 class="acao-primaria"
                 [class.carregando]="operacaoAtiva() === 'prod'"
-                [disabled]="bloqueado()"
+                [disabled]="bloqueado() || r.testes_situacao !== 'aprovados'"
                 (click)="deployProducao()"
               >
                 {{ r.estado === 'falha_producao' ? 'Tentar deploy novamente' : 'Deploy em produção' }}
@@ -378,6 +399,10 @@ export class DetalheReleaseComponent implements OnInit, OnDestroy {
 
   protected podeHolog(estado: EstadoRelease): boolean {
     return ESTADOS_HOLOG.includes(estado);
+  }
+
+  protected rotuloTestes(r: Release): string {
+    return r.testes_situacao ? ROTULOS_TESTES[r.testes_situacao] : '';
   }
 
   protected podeDeploy(estado: EstadoRelease): boolean {

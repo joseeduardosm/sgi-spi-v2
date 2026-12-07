@@ -39,6 +39,10 @@ from app.models.release import (
     ESTADO_FALHA_HOLOG,
     ESTADO_FALHA_PRODUCAO,
     ESTADO_REPROVADA,
+    TESTES_APROVADOS,
+    TESTES_EM_EXECUCAO,
+    TESTES_FALHARAM,
+    TESTES_NAO_EXECUTADOS,
 )
 from app.models.usuario import Usuario
 
@@ -110,6 +114,8 @@ def marcar_em_holog(sessao: Session, release_id: uuid.UUID) -> Release:
         )
     release.estado = ESTADO_EM_HOLOG
     release.holog_em = agora_utc()
+    # Nova homologação: o resultado dos testes anteriores deixa de valer
+    release.testes_situacao = release.testes_resumo = release.testes_commit = release.testes_em = None
     return release
 
 
@@ -162,8 +168,28 @@ def marcar_em_producao(sessao: Session, release_id: uuid.UUID) -> Release:
             f"Só é possível fazer deploy de releases aprovadas (estado atual: '{release.estado}').",
             "estado_invalido",
         )
+    # Promoção só com todos os testes obrigatórios aprovados, e do mesmo commit que foi testado
+    if release.testes_situacao != TESTES_APROVADOS or not release.testes_commit:
+        situacao = {None: "não executados", TESTES_FALHARAM: "falharam", TESTES_EM_EXECUCAO: "ainda em execução",
+                    TESTES_NAO_EXECUTADOS: "não executados"}.get(release.testes_situacao, release.testes_situacao)
+        raise ErroRelease(
+            f"O deploy em produção exige os testes automáticos aprovados na homologação (situação atual: {situacao}). "
+            "Corrija e provisione a homologação de novo.",
+            "testes_pendentes",
+            409,
+        )
     release.estado = ESTADO_EM_PRODUCAO
     release.prod_em = agora_utc()
+    return release
+
+
+def registrar_testes(sessao: Session, release_id: uuid.UUID, situacao: str, resumo: str | None, commit: str | None) -> Release:
+    """Grava o resultado dos testes automáticos da homologação (o commit testado é o que irá para a produção)."""
+    release = _carregar(sessao, release_id)
+    release.testes_situacao = situacao
+    release.testes_resumo = resumo
+    release.testes_commit = commit
+    release.testes_em = agora_utc()
     return release
 
 

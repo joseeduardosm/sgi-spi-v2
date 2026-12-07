@@ -32,6 +32,15 @@ export interface UsuarioSimples {
   login: string;
 }
 
+export type SituacaoTestes = 'em_execucao' | 'aprovados' | 'falharam' | 'nao_executados';
+
+export const ROTULOS_TESTES: Record<SituacaoTestes, string> = {
+  em_execucao:    'Em execução',
+  aprovados:      'Aprovados',
+  falharam:       'Falharam',
+  nao_executados: 'Não executados',
+};
+
 export interface Release {
   id: string;
   nome: string;
@@ -45,6 +54,11 @@ export interface Release {
   comentario: string | null;
   holog_em: string | null;
   prod_em: string | null;
+  /** Testes automáticos da última homologação; o deploy em produção exige 'aprovados' e instala `testes_commit`. */
+  testes_situacao: SituacaoTestes | null;
+  testes_resumo: string | null;
+  testes_commit: string | null;
+  testes_em: string | null;
   criador: UsuarioSimples | null;
   aprovador: UsuarioSimples | null;
 }

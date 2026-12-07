@@ -43,6 +43,7 @@ import paramiko
 
 from app.core.banco import FabricaSessao
 from app.core.configuracao import obter_configuracao
+from app.models.release import TESTES_APROVADOS, TESTES_FALHARAM, TESTES_NAO_EXECUTADOS
 from app.services.releases import servico_releases
 
 registro_log = logging.getLogger(__name__)
@@ -177,6 +178,9 @@ async def _rodar(release_id: uuid.UUID, operacao: str, host: str, usuario: str, 
                     with FabricaSessao() as sessao:
                         servico_releases.registrar_resultado(sessao, release_id, operacao, codigo == 0)
                         sessao.commit()
+                    if operacao == "holog":
+                        arquivo.flush()
+                        _registrar_testes(release_id, codigo, caminho_log(release_id, operacao))
                 except Exception as exc:  # noqa: BLE001
                     registro_log.exception("Falha ao gravar o resultado da release %s", release_id)
                     arquivo.write(f"[ERRO] Não consegui gravar o resultado: {exc}\n")
@@ -186,27 +190,64 @@ async def _rodar(release_id: uuid.UUID, operacao: str, host: str, usuario: str, 
             _liberar_trava()
 
 
-def iniciar_operacao(release_id: uuid.UUID, operacao: str, ramo: str) -> None:
+def _comando_atualizar(projeto: str, ramo: str, commit: str | None, opcoes: str) -> str:
+    """Comando SSH que roda o atualizar-servidor.sh da versão a instalar (lida do git), não a que está no disco.
+
+    Sem isso o servidor executaria o script da instalação anterior e uma mudança no próprio script só valeria
+    na vez seguinte. O fetch roda como o usuário do SSH (dono do projeto); só o script roda como root.
+    """
+    proj_q, ramo_q = shlex.quote(projeto), shlex.quote(ramo)
+    origem = f"origin/{ramo}"
+    alvo = shlex.quote(commit or origem)
+    extra = f" --commit {shlex.quote(commit)}" if commit else ""
+    return (
+        f"cd {proj_q} && git fetch -q origin {shlex.quote(f'+refs/heads/{ramo}:refs/remotes/{origem}')} "
+        f"&& T=$(mktemp) && git show {alvo}:scripts/atualizar-servidor.sh > \"$T\" "
+        f"&& {{ sudo -S -p '' env SGI_PROJETO={proj_q} bash \"$T\" --ramo {ramo_q}{extra} {opcoes}; c=$?; rm -f \"$T\"; exit $c; }}"
+    )
+
+
+MARCADOR_TESTES = "__testes__:"
+MARCADOR_COMMIT = "__commit__:"
+
+
+def _registrar_testes(release_id: uuid.UUID, codigo: int, log: Path) -> None:
+    """Holog: lê do log o commit instalado e o resultado dos testes (a linha __testes__ do rodar-testes.sh)."""
+    commit = situacao = resumo = None
+    for linha in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        if linha.startswith(MARCADOR_COMMIT):
+            commit = linha[len(MARCADOR_COMMIT):].strip() or None
+        elif linha.startswith(MARCADOR_TESTES):
+            situacao, _, resumo = linha[len(MARCADOR_TESTES):].partition(":")
+    if codigo != 0:
+        return  # holog não subiu: falha_holog já diz tudo
+    if situacao not in (TESTES_APROVADOS, TESTES_FALHARAM):
+        situacao, resumo = TESTES_NAO_EXECUTADOS, "O provisionamento terminou sem o resultado dos testes."
+    with FabricaSessao() as sessao:
+        servico_releases.registrar_testes(sessao, release_id, situacao, resumo, commit)
+        sessao.commit()
+
+
+def iniciar_operacao(release_id: uuid.UUID, operacao: str, ramo: str, commit: str | None = None) -> None:
     """
     Inicia holog, prod ou commit em segundo plano. Levanta OperacaoEmAndamento se
     já houver holog/prod rodando. O estado inicial da release é gravado pela rota.
     """
     cfg = obter_configuracao()
-    ramo_q = shlex.quote(ramo)
     trava = operacao in ("holog", "prod")
     senha_sudo = trava
 
     if operacao == "holog":
-        host, usuario, senha = cfg.holog_host, cfg.holog_user, cfg.holog_pass.get_secret_value()
-        script = shlex.quote(f"{cfg.holog_proj}/scripts/atualizar-servidor.sh")
-        # Holog: banco copiado da produção e testes automáticos
-        # Holog fica idêntica ao branch: alterações locais são descartadas
-        comando = f"sudo -S -p '' bash {script} --ramo {ramo_q} --copiar-banco-producao --descartar-alteracoes-locais"
+        host, usuario, senha, projeto = cfg.holog_host, cfg.holog_user, cfg.holog_pass.get_secret_value(), cfg.holog_proj
+        # Holog: banco copiado da produção, alterações locais descartadas (fica idêntica ao branch) e testes
+        # automáticos depois que o sistema sobe (o resultado é lido do log em _registrar_testes)
+        comando = _comando_atualizar(projeto, ramo, None, "--copiar-banco-producao --descartar-alteracoes-locais")
     elif operacao == "prod":
-        host, usuario, senha = cfg.prod_host, cfg.prod_user, cfg.prod_pass.get_secret_value()
-        script = shlex.quote(f"{cfg.prod_proj}/scripts/atualizar-servidor.sh")
-        # Produção: backup + rollback automático; sem testes (já validados na holog)
-        comando = f"sudo -S -p '' bash {script} --ramo {ramo_q} --backup-rollback --sem-testes"
+        host, usuario, senha, projeto = cfg.prod_host, cfg.prod_user, cfg.prod_pass.get_secret_value(), cfg.prod_proj
+        if not commit:
+            raise ValueError("O deploy em produção precisa do commit aprovado nos testes da homologação.")
+        # Produção: exatamente o commit testado na holog, com backup + rollback; sem testes (já rodaram na holog)
+        comando = _comando_atualizar(projeto, ramo, commit, "--backup-rollback --sem-testes")
     elif operacao == "commit":
         raise ValueError("Use iniciar_commit_push para commit.")
     else:

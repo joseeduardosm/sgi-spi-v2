@@ -76,6 +76,11 @@ class SaidaRelease(BaseModel):
     comentario: str | None
     holog_em: datetime | None
     prod_em: datetime | None
+    # Testes automáticos da última homologação (em_execucao | aprovados | falharam | nao_executados)
+    testes_situacao: str | None = None
+    testes_resumo: str | None = None
+    testes_commit: str | None = None
+    testes_em: datetime | None = None
 
     model_config = {"from_attributes": True, "populate_by_name": True}
 

@@ -123,7 +123,7 @@ def test_reajuste_de_5_por_cento_mantem_competencias_medidas(cliente, admin, equ
     escolher_calculo(cliente, url, gestora)
     itens = [{"item_id": i["item_id"], "indice_percentual": "5"} for i in reajuste["itens"]]
     reajuste = cliente.put(f"{url}/memoria", json={"itens": itens}, headers=gestora).json()["em_andamento"]
-    assert [i["valor_unitario_reajustado"] for i in reajuste["itens"]] == ["1050.0000", "11.0250"]  # 10,50 × 1,05 com 4 casas (antes arredondava para 11,03)
+    assert [i["valor_unitario_reajustado"] for i in reajuste["itens"]] == ["1050.000000000", "11.025000000"]  # 10,50 × 1,05 com as 9 casas do preço (antes arredondava para 11,03)
     # Os novos preços valem desde a referência, inclusive nos meses já medidos (a diferença vira competência complementar)
     assert reajuste["base_reajustada"] == "2100.00" and reajuste["valor_global_reajustado"] == "26302.50"  # sob demanda a 11,025 (4 casas)
     assert cliente.post(f"{url}/concluir", files={"arquivo": ("ap.pdf", PDF)}, headers=gestora).status_code == 400
@@ -136,11 +136,11 @@ def test_reajuste_de_5_por_cento_mantem_competencias_medidas(cliente, admin, equ
     assert painel["em_andamento"] is None and painel["vigencias_disponiveis"] == []
 
     detalhe = cliente.get(_url(contrato), headers=gestora).json()
-    assert detalhe["itens"][0]["valor_unitario"] == "1050.0000" and detalhe["valor_global"] == "26302.50"
-    assert cliente.get(_url(contrato, "/competencias/identificador/2026-01"), headers=gestora).json()["itens"][0]["valor_unitario"] == "1000.0000"
-    assert cliente.get(_url(contrato, "/competencias/identificador/2026-02"), headers=gestora).json()["itens"][0]["valor_unitario"] == "1050.0000"
+    assert detalhe["itens"][0]["valor_unitario"] == "1050.000000000" and detalhe["valor_global"] == "26302.50"
+    assert cliente.get(_url(contrato, "/competencias/identificador/2026-01"), headers=gestora).json()["itens"][0]["valor_unitario"] == "1000.000000000"
+    assert cliente.get(_url(contrato, "/competencias/identificador/2026-02"), headers=gestora).json()["itens"][0]["valor_unitario"] == "1050.000000000"
     previsao = cliente.get(_url(contrato, "/previsao"), headers=gestora).json()
-    assert previsao["meses"][1]["itens"][0]["valor_unitario"] == "1050.0000"
+    assert previsao["meses"][1]["itens"][0]["valor_unitario"] == "1050.000000000"
 
 
 # --- MVP 7: aditamento e supressão ------------------------------------------------------------------
@@ -402,7 +402,7 @@ def test_reajuste_a_partir_de_20_do_mes_gera_uma_competencia_com_dois_trechos(cl
     janeiro = cliente.get(_url(contrato, "/competencias/identificador/2027-01"), headers=h).json()
     continuos = [i for i in janeiro["itens"] if i["tipo"] == "continuo"]
     assert [(i["segmento"], i["valor_unitario"], i["periodo_rotulo"]) for i in continuos] == [
-        (1, "1000.0000", "01/01 a 19/01/2027 · preço anterior"), (2, "1100.0000", "20/01 a 31/01/2027 · preço reajustado"),
+        (1, "1000.000000000", "01/01 a 19/01/2027 · preço anterior"), (2, "1100.000000000", "20/01 a 31/01/2027 · preço reajustado"),
     ]
     # Pelos dias (19/30 e 11/30 do mês): 2 postos × fator
     assert [i["quantidade_prevista"] for i in continuos] == ["1.2667", "0.7333"]
@@ -459,7 +459,7 @@ def test_trimestral_prorrogado_tem_uma_competencia_so_atravessando_as_vigencias(
     competencia = cliente.get(_url(contrato, "/competencias/identificador/2027-01"), headers=h).json()
     continuos = [i for i in competencia["itens"] if i["tipo"] == "continuo"]
     assert [(i["segmento"], i["valor_unitario"], i["periodo_rotulo"]) for i in continuos] == [
-        (1, "1000.0000", "01/01 a 19/01/2027 · preço anterior"), (2, "1100.0000", "20/01 a 31/03/2027 · preço reajustado"),
+        (1, "1000.000000000", "01/01 a 19/01/2027 · preço anterior"), (2, "1100.000000000", "20/01 a 31/03/2027 · preço reajustado"),
     ]
     # 2 postos: 19/30 do mês de janeiro no 1º trecho; 11/30 de janeiro + fevereiro e março inteiros no 2º
     assert [i["quantidade_prevista"] for i in continuos] == ["1.2667", "4.7333"]
@@ -624,11 +624,11 @@ def test_reajuste_retroativo_deflaciona_com_piso_e_exige_ordem(cliente, admin, e
     assert reajuste["retroativo"] and reajuste["data_efeito"] == "2026-01-01"
     url = _url(contrato, f"/reajustes/{reajuste['id']}")
     primeiro, segundo = reajuste["itens"]
-    assert primeiro["valor_unitario_atual"] == "1000.0000"
+    assert primeiro["valor_unitario_atual"] == "1000.000000000"
     itens = [{"item_id": primeiro["item_id"], "indice_percentual": "5", "valor_referencial": "980"}, {"item_id": segundo["item_id"], "indice_percentual": "5"}]
     reajuste = cliente.put(f"{url}/memoria", json={"itens": itens}, headers=gestora).json()["em_andamento"]
     # 1000 ÷ 1,05 = 952,3810, mas o referencial de 980 é o piso; o outro item não tem piso
-    assert reajuste["itens"][0]["valor_unitario_reajustado"] == "980.0000"
+    assert reajuste["itens"][0]["valor_unitario_reajustado"] == "980.000000000"
     assert reajuste["itens"][1]["valor_unitario_reajustado"] == str((Decimal(segundo["valor_unitario_atual"]) / Decimal("1.05")).quantize(Decimal("0.0001")))
     assert reajuste["competencias_com_diferenca"] == 0 and Decimal(reajuste["valor_global_reajustado"]) < Decimal(reajuste["valor_global_atual"])
     cliente.post(f"{url}/evidencia", files={"arquivo": ("ev.pdf", PDF)}, headers=gestora)
@@ -639,7 +639,7 @@ def test_reajuste_retroativo_deflaciona_com_piso_e_exige_ordem(cliente, admin, e
 
     # O cadastro (preço atual) não muda; a vigência retroativa passa a ter o preço deflacionado
     detalhe = cliente.get(_url(contrato), headers=gestora).json()
-    assert detalhe["itens"][0]["valor_unitario"] == "1000.0000"
+    assert detalhe["itens"][0]["valor_unitario"] == "1000.000000000"
     cliente.post(_url(contrato, "/execucao/gerar"), headers=gestora)
-    assert cliente.get(_url(contrato, "/competencias/identificador/2025-06"), headers=gestora).json()["itens"][0]["valor_unitario"] == "980.0000"
-    assert cliente.get(_url(contrato, "/competencias/identificador/2026-01"), headers=gestora).json()["itens"][0]["valor_unitario"] == "1000.0000"
+    assert cliente.get(_url(contrato, "/competencias/identificador/2025-06"), headers=gestora).json()["itens"][0]["valor_unitario"] == "980.000000000"
+    assert cliente.get(_url(contrato, "/competencias/identificador/2026-01"), headers=gestora).json()["itens"][0]["valor_unitario"] == "1000.000000000"

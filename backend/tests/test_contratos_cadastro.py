@@ -303,15 +303,17 @@ def test_relatorio_dos_itens_em_pdf(cliente, admin):
     assert cliente.get("/api/contratos/00000000-0000-0000-0000-000000000000/itens/pdf", headers=admin).status_code == 404
 
 
-def test_valor_unitario_com_4_casas(cliente, admin):
-    """Preço unitário aceita até 4 casas e volta sem arredondar; 5 casas → 422."""
+def test_valor_unitario_com_9_casas(cliente, admin):
+    """Preço unitário aceita até 9 casas e volta sem arredondar; 10 casas → 422 (decisão de 2026-12-07)."""
     empresa = criar_empresa(cliente, admin)
     r = cliente.post("/api/contratos", json=dados_contrato(empresa["id"], itens=[item("Impressão", quantidade_mensal="10000", valor_unitario="0.075")]),
                      headers=admin)
     assert r.status_code == 201, r.text
     i = r.json()["itens"][0]
-    assert Decimal(i["valor_unitario"]) == Decimal("0.075") and i["valor_unitario"] == "0.0750"
-    assert cliente.post("/api/contratos", json=dados_contrato(empresa["id"], "002/2026", itens=[item(valor_unitario="0.07501")]),
+    assert Decimal(i["valor_unitario"]) == Decimal("0.075") and i["valor_unitario"] == "0.075000000"
+    r = cliente.post("/api/contratos", json=dados_contrato(empresa["id"], "002/2026", itens=[item(valor_unitario="0.000075001")]), headers=admin)
+    assert r.status_code == 201 and r.json()["itens"][0]["valor_unitario"] == "0.000075001", r.text
+    assert cliente.post("/api/contratos", json=dados_contrato(empresa["id"], "003/2026", itens=[item(valor_unitario="0.0000750001")]),
                         headers=admin).status_code == 422
     # A planilha de itens mostra o preço com as casas do valor (R$ 0,075)
     from app.services.contratos.documentos_execucao import moeda_unitaria

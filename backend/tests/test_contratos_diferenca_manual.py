@@ -163,19 +163,19 @@ def test_manual_positivo_gera_complementar_por_mes_sem_diferenca_automatica(clie
 
     # Meses informados travados no preço de antes; abril com o preço novo
     for identificador in ("2026-02", "2026-03"):
-        assert _competencia(cliente, contrato, h, identificador)["itens"][0]["valor_unitario"] == "1000.0000"
+        assert _competencia(cliente, contrato, h, identificador)["itens"][0]["valor_unitario"] == "1000.000000000"
     cliente.post(_url(contrato, "/execucao/gerar"), headers=h)
-    assert _competencia(cliente, contrato, h, "2026-03")["itens"][0]["valor_unitario"] == "1000.0000"
+    assert _competencia(cliente, contrato, h, "2026-03")["itens"][0]["valor_unitario"] == "1000.000000000"
     # Abril (não informado) recebe o preço novo quando a medição dele começa (em maio, depois de abril terminar)
     for modulo in ("servico_contratos", "servico_competencias"):
         monkeypatch.setattr(f"app.services.contratos.{modulo}.hoje", lambda: date(2026, 5, 15))
-    assert _medir(cliente, contrato, h, notas, "2026-04")["itens"][0]["valor_unitario"] == "1100.0000"
+    assert _medir(cliente, contrato, h, notas, "2026-04")["itens"][0]["valor_unitario"] == "1100.000000000"
 
     complementar = _competencia(cliente, contrato, h, "2026-01-dif-manual")
     assert [(i["descricao"], i["valor_unitario"]) for i in complementar["itens"]] == [
-        ("Diferença retroativa de reajuste de 01/2026 informada manualmente", "200.0000"),
-        ("Diferença retroativa de reajuste de 02/2026 informada manualmente", "200.0000"),
-        ("Diferença retroativa de reajuste de 03/2026 informada manualmente", "100.0000")]
+        ("Diferença retroativa de reajuste de 01/2026 informada manualmente", "200.000000000"),
+        ("Diferença retroativa de reajuste de 02/2026 informada manualmente", "200.000000000"),
+        ("Diferença retroativa de reajuste de 03/2026 informada manualmente", "100.000000000")]
     medida = _medir(cliente, contrato, h, notas, "2026-01-dif-manual")
     assert medida["total_medido"] == "500.00"
 
@@ -188,7 +188,7 @@ def test_mes_em_andamento_informado_e_medido_depois_fica_no_preco_antigo(cliente
     _concluir(cliente, h, url)
     _avancar_para_abril(monkeypatch)
     medida = _medir(cliente, contrato, h, notas, "2026-03")
-    assert medida["itens"][0]["valor_unitario"] == "1000.0000"
+    assert medida["itens"][0]["valor_unitario"] == "1000.000000000"
 
 
 def test_manual_negativo_vira_credito_manual_no_fundo(cliente, cenario):

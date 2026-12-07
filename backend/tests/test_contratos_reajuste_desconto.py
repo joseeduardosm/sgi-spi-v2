@@ -81,7 +81,7 @@ def test_percentuais_por_item_positivo_negativo_e_limite(cliente, cenario):
     url, r = _abrir(cliente, contrato, h, "2026-02-01", ["5", "-3"])
     reajuste = r.json()["em_andamento"]
     assert [(i["indice_percentual"], i["valor_unitario_reajustado"]) for i in reajuste["itens"]] == [
-        ("5.00000000", "1050.0000"), ("-3.00000000", "10.1850")]  # preço unitário com 4 casas
+        ("5.00000000", "1050.000000000"), ("-3.00000000", "10.185000000")]  # preço unitário com 9 casas
     assert reajuste["diferenca_retroativa"] == "0.00" and reajuste["competencia_credito"] is None
     # Desconto geral de 10% ("aplicar a todos"): o mesmo percentual em todos os itens reduz a base
     itens = [{"item_id": i["item_id"], "indice_percentual": "-10"} for i in reajuste["itens"]]
@@ -116,7 +116,7 @@ def test_desconto_retroativo_vira_credito_no_fundo_e_o_gestor_aplica(cliente, ce
 
     # Nada é abatido sozinho: fevereiro mostra o crédito disponível, sem desconto
     fevereiro = _competencia(cliente, contrato, h, "2026-02")
-    assert fevereiro["itens"][0]["valor_unitario"] == "900.0000" and fevereiro["desconto_reajuste"] == "0.00"
+    assert fevereiro["itens"][0]["valor_unitario"] == "900.000000000" and fevereiro["desconto_reajuste"] == "0.00"
     assert [(c["rotulo"], c["valor"], c["manual"]) for c in fevereiro["creditos_disponiveis"]] == [("Crédito de Reajuste (ref. 01/2026)", "200.00", False)]
     fevereiro = _aplicar(cliente, contrato, h, "2026-02")
     assert fevereiro["desconto_reajuste"] == "200.00" and fevereiro["descontos_reajuste"][0]["mes_referencia"] == "2026-01-01"
@@ -183,4 +183,4 @@ def test_reajuste_misto_com_diferenca_liquida_positiva_gera_competencia_de_difer
     _concluir(cliente, h, url)
     diferenca = _competencia(cliente, contrato, h, "2026-01-dif")
     assert diferenca["total_medido"] == "189.50"
-    assert [i["valor_unitario"] for i in diferenca["itens"]] == ["100.0000", "-1.0500"]
+    assert [i["valor_unitario"] for i in diferenca["itens"]] == ["100.000000000", "-1.050000000"]

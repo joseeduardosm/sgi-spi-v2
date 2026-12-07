@@ -147,7 +147,7 @@ def test_calculadora_ao_vivo_nao_grava_nada(cliente, cenario):  # noqa: F811
     previa = cliente.post(f"{url}/memoria/previa", json={"itens": itens}, headers=gestora)
     assert previa.status_code == 200, previa.text
     dados = previa.json()
-    assert Decimal(dados["base_reajustada"]) == (Decimal(dados["base_atual"]) * Decimal("1.1")).quantize(Decimal("0.01")) and dados["itens"][0]["valor_unitario_reajustado"] == "1100.0000"
+    assert Decimal(dados["base_reajustada"]) == (Decimal(dados["base_atual"]) * Decimal("1.1")).quantize(Decimal("0.01")) and dados["itens"][0]["valor_unitario_reajustado"] == "1100.000000000"
     assert Decimal(dados["valor_global_reajustado"]) > Decimal(dados["valor_global_atual"])
     # Nada foi gravado: o reajuste salvo segue com índice 0 e totais iguais aos atuais
     salvo = cliente.get(_url(contrato, "/reajustes"), headers=gestora).json()["em_andamento"]

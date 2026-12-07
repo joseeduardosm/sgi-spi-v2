@@ -1016,3 +1016,34 @@ def test_orcamento_executivo_remanescente_cobertura_reforco_e_sobra(cliente, adm
     # O painel soma o mesmo (o contrato é ativo e visível para o SuperRoot)
     painel = cliente.get("/api/contratos/painel", params={"exercicio": 2026}, headers=admin).json()["orcamento"]
     assert Decimal(painel["remanescente"]) == Decimal("100.00") and painel["com_sobra"][0]["contrato_id"] == contrato["id"]
+
+
+def test_competencia_guarda_o_preco_do_item_com_as_9_casas(cliente, admin, equipe):
+    """A fotografia do item na competência não arredonda o preço (antes guardava 4 casas: 0,000075 virava 0,0001)."""
+    import uuid
+
+    from app.core.banco import FabricaSessao
+    from app.models.contratos import ItemContrato
+    contrato, gestora, _ = equipe
+    with FabricaSessao() as sessao:
+        sessao.get(ItemContrato, uuid.UUID(contrato["itens"][0]["id"])).valor_unitario = Decimal("0.000075123")
+        sessao.commit()
+    _preparar_execucao(cliente, contrato, gestora)
+    cliente.post(_url(contrato, "/execucao/gerar"), headers=gestora)
+    # Abrir a competência cria a fotografia dos itens
+    assert cliente.get(_url(contrato, "/competencias/identificador/2026-01"), headers=gestora).status_code == 200
+    # O valor GRAVADO (é dele que sai o valor a pagar da medição); a leitura da API recalcula em memória
+    from sqlalchemy import select
+    from app.models.contratos import ItemMedicao
+    with FabricaSessao() as sessao:
+        gravados = sessao.scalars(select(ItemMedicao.valor_unitario).where(ItemMedicao.item_id == uuid.UUID(contrato["itens"][0]["id"]))).all()
+    assert gravados and set(gravados) == {Decimal("0.000075123")}
+
+
+@pytest.mark.parametrize(("funcao", "indice", "esperado"), [
+    ("reajustar_preco", "10", "0.000082500"),    # 0,000075 × 1,10 (com 4 casas virava 0,0001: +33%)
+    ("deflacionar_preco", "10", "0.000068182"),  # 0,000075 ÷ 1,10
+])
+def test_reajuste_de_preco_pequeno_mantem_as_9_casas(funcao, indice, esperado):
+    from app.services.contratos import servico_reajuste
+    assert str(getattr(servico_reajuste, funcao)(Decimal("0.000075"), Decimal(indice), None)) == esperado

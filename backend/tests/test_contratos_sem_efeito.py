@@ -53,7 +53,7 @@ def test_reajuste_sem_efeito_volta_o_preco_e_tira_a_diferenca(cliente, cenario):
     """+10%: o preço volta a R$ 1.000,00, a competência de diferença sai e o histórico mostra o selo com quem e o motivo."""
     contrato, h, notas = cenario
     url, rid = _reajuste_concluido(cliente, contrato, h, notas)
-    assert _competencia(cliente, contrato, h, "2026-03")["itens"][0]["valor_unitario"] == "1100.0000"
+    assert _competencia(cliente, contrato, h, "2026-03")["itens"][0]["valor_unitario"] == "1100.000000000"
     assert _competencia(cliente, contrato, h, "2026-01-dif")["id"]
     historico = cliente.get(_url(contrato, "/reajustes"), headers=h).json()["historico"][0]
     assert historico["pode_tornar_sem_efeito"] is True and historico["motivo_bloqueio"] == ""
@@ -63,8 +63,8 @@ def test_reajuste_sem_efeito_volta_o_preco_e_tira_a_diferenca(cliente, cenario):
     assert _sem_efeito(cliente, contrato, h, "reajustes", rid, {"motivo": "erro"}).status_code == 422
     assert _sem_efeito(cliente, contrato, h, "reajustes", rid).status_code == 204
 
-    assert cliente.get(_url(contrato), headers=h).json()["itens"][0]["valor_unitario"] == "1000.0000"
-    assert _competencia(cliente, contrato, h, "2026-03")["itens"][0]["valor_unitario"] == "1000.0000"
+    assert cliente.get(_url(contrato), headers=h).json()["itens"][0]["valor_unitario"] == "1000.000000000"
+    assert _competencia(cliente, contrato, h, "2026-03")["itens"][0]["valor_unitario"] == "1000.000000000"
     assert cliente.get(_url(contrato, "/competencias/identificador/2026-01-dif"), headers=h).status_code == 404
     historico = cliente.get(_url(contrato, "/reajustes"), headers=h).json()["historico"][0]
     assert historico["situacao"] == "sem_efeito" and historico["sem_efeito_motivo"] == MOTIVO["motivo"] and historico["sem_efeito_por"]

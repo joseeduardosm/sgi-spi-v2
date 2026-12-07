@@ -428,7 +428,7 @@ def verificar_e_revogar_rdm_expirada(sessao: Session, sistema: Usuario, tarefa: 
     if responsaveis:
         tarefas._avisar(sessao, responsaveis, f"RDM expirada: {tarefas._rotulo(tarefa)}", texto,
                         tarefa, f"tarefa-rdm-expirada:{tarefa.id}:{tarefa.versao}", autor=sistema,
-                        categoria="aviso", prioridade="alta", evento="tarefas.rdm_expirada")
+                        categoria="prazo", prioridade="alta", evento="tarefas.rdm_expirada")
     sessao.commit()
     return True
 

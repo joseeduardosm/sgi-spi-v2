@@ -205,3 +205,27 @@ def test_numero_da_rdm_nao_e_reservado_a_mao_no_protocolo(cliente, cenario, admi
     assert (primeiro["numero_formatado"][:5], primeiro["rdm_situacao"], primeiro["tarefa_numero"]) == ("00001", "pendente", cen["numero"])
     assert not (primeiro["pode_liberar"] or primeiro["pode_anexar"] or primeiro["pode_concluir_sem_documento"])
     assert cliente.post(f"/api/protocolo/numeros/{reservado_id}/liberar", json={"motivo": "x"}, headers=admin).status_code == 403
+
+
+def test_rdm_expirada_volta_a_tarefa_e_avisa_os_responsaveis(cliente, cenario):
+    """RDM pendente com etapa no passado é revogada: a tarefa volta para "a_fazer" e os responsáveis recebem o aviso
+    `tarefas.rdm_expirada` (o evento precisa existir no catálogo; antes a revogação quebrava a rotina diária)."""
+    from app.models.notificacao import Notificacao
+    from app.models.tarefas import RdmTarefa
+    from app.models.usuario import Usuario
+    from app.services.tarefas import servico_rdm
+
+    cen = cenario
+    assert cliente.post(f"{URL}/{cen['numero']}/rdm/enviar", json=_formulario(), headers=cen["h"]["ana"]).status_code == 200
+    ontem = (hoje_sao_paulo() - timedelta(days=1)).isoformat()
+    with FabricaSessao() as s:
+        tarefa = s.scalar(select(Tarefa).where(Tarefa.numero == cen["numero"]))
+        rdm = s.scalar(select(RdmTarefa).where(RdmTarefa.tarefa_id == tarefa.id))
+        dados = dict(rdm.dados)
+        dados["plano_execucao"] = [{**dados["plano_execucao"][0], "data_inicio": ontem}]
+        rdm.dados = dados
+        s.commit()
+        assert servico_rdm.verificar_e_revogar_rdm_expirada(s, s.get(Usuario, cen["ids"]["lia"]), tarefa) is True
+    with FabricaSessao() as s:
+        assert s.scalar(select(Tarefa.status).where(Tarefa.numero == cen["numero"])) == "a_fazer"
+        assert s.scalar(select(Notificacao.evento).where(Notificacao.evento == "tarefas.rdm_expirada")) == "tarefas.rdm_expirada"

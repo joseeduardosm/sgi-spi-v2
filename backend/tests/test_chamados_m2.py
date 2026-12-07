@@ -193,3 +193,26 @@ def test_relacionado_so_entre_os_proprios_e_local_sugerido_pelo_patrimonio(clien
     r = _abrir(cliente, c["cab"]["solicitante"], c["ids"]["categoria"], relacionado_id=meu["id"], localizacao_id=sala_id)
     assert r.status_code == 201 and r.json()["relacionado"]["numero"] == meu["numero"] and "05A03" in r.json()["local"]["rotulo"]
     assert [x["rotulo"] for x in cliente.get(f"{BASE}/locais", params={"busca": "05A"}, headers=c["cab"]["solicitante"]).json()] == [contexto["local_sugerido"]["rotulo"]]
+
+
+def test_retorno_agendado_vencido_volta_para_atendimento_e_avisa_o_responsavel(cliente, admin):
+    """A rotina diária retoma o chamado com retorno agendado vencido e avisa o responsável pelo evento
+    `chamados.retorno_agendado` (antes a chamada sem `evento=` quebrava a rotina com TypeError)."""
+    from app.models.notificacao import Notificacao
+    from app.tarefas.notificacoes import gerar_lembretes
+
+    c = _preparar(cliente, admin)
+    numero = _abrir(cliente, c["cab"]["solicitante"], c["ids"]["categoria"]).json()["numero"]
+    with FabricaSessao() as s:
+        chamado = s.scalar(select(Chamado).where(Chamado.numero == numero))
+        chamado.responsavel_id = c["ids"]["tecnico"]
+        chamado.status_base = "pendente"
+        chamado.tipo_pendencia = "retorno_agendado"
+        chamado.retorno_agendado_em = datetime.now(UTC) - timedelta(hours=1)
+        s.commit()
+        assert gerar_lembretes(s)["chamados_retorno_agendado"] == 1
+    with FabricaSessao() as s:
+        chamado = s.scalar(select(Chamado).where(Chamado.numero == numero))
+        assert (chamado.status_base, chamado.tipo_pendencia, chamado.retorno_agendado_em) == ("em_atendimento", None, None)
+        avisados = s.scalars(select(Notificacao.evento).where(Notificacao.evento == "chamados.retorno_agendado")).all()
+        assert avisados == ["chamados.retorno_agendado"]

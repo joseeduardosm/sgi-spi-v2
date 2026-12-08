@@ -108,7 +108,8 @@ def indicadores(sessao: Session, setores: set[int] | None) -> dict[str, int]:
 # Configuração de exibição (Parâmetros > Painel)
 # ---------------------------------------------------------------------------------------------
 
-COLUNAS = ("abertura", "titulo", "usuario", "local", "espera", "situacao", "responsavel", "prazo")
+# Ordem em que as colunas aparecem (a gravação segue esta ordem). "situacao" saiu em 2026-12-08: o Prazo final ocupa o lugar dela
+COLUNAS = ("abertura", "titulo", "usuario", "responsavel", "local", "espera", "prazo")
 TAMANHOS = ("compacto", "normal", "grande")
 parametros.PADROES.update({
     # 0 = automático: quantas linhas couberem na tela
@@ -116,14 +117,14 @@ parametros.PADROES.update({
     "painel_tamanho": "normal",
     "painel_segundos_pagina": "15",
     "painel_voz": "sim",
-    # Cor do prazo na linha inteira (sim) ou só no selo da coluna Situação (não)
+    # Cor do prazo na linha inteira (sim) ou só na coluna Prazo final (não)
     "painel_cor_linha": "sim",
     "painel_colunas": "abertura,titulo,usuario,responsavel,espera,prazo",
 })
 
 
 def config(sessao: Session) -> dict:
-    colunas = [c for c in parametros.obter(sessao, "painel_colunas").split(",") if c in COLUNAS] or ["titulo", "situacao"]
+    colunas = [c for c in parametros.obter(sessao, "painel_colunas").split(",") if c in COLUNAS] or ["titulo", "prazo"]
     tamanho = parametros.obter(sessao, "painel_tamanho")
     return {
         "linhas_por_pagina": parametros.obter_inteiro(sessao, "painel_linhas"),

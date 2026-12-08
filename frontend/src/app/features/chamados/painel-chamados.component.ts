@@ -20,7 +20,7 @@ const DESTAQUE_MS = 8000;
 const LINHA_ESTIMADA_PX = 56;
 
 const ROTULOS_COLUNA: Record<ColunaPainel, string> = {
-  abertura: 'Abertura', titulo: 'Título', usuario: 'Usuário', local: 'Local', espera: 'Espera', situacao: 'Situação', responsavel: 'Técnico', prazo: 'Prazo final',
+  abertura: 'Abertura', titulo: 'Título', usuario: 'Usuário', responsavel: 'Técnico responsável', local: 'Local', espera: 'Espera', prazo: 'Prazo final',
 };
 
 @Component({
@@ -85,22 +85,12 @@ const ROTULOS_COLUNA: Record<ColunaPainel, string> = {
                         @case ('espera') {
                           <td class="texto-codigo painel-td-espera" [attr.data-nivel]="item.nivel">{{ espera(item.aberto_em) }}</td>
                         }
-                        @case ('situacao') {
-                          <td class="painel-td-situacao">
-                            <span class="selo-situacao" [attr.data-painel]="item.nivel">{{ situacao(item) }}</span>
-                            @if (item.percentual !== null) {
-                              <div class="painel-sla-barra" [title]="item.percentual + '% do prazo consumido'">
-                                <div class="painel-sla-barra-fill" [attr.data-nivel]="item.nivel"
-                                     [style.width.%]="item.percentual > 100 ? 100 : item.percentual"></div>
-                              </div>
-                              <span class="painel-sla-pct" [attr.data-nivel]="item.nivel">{{ item.percentual }}%</span>
-                            }
-                          </td>
-                        }
                         @case ('responsavel') { <td>{{ item.responsavel || '—' }}</td> }
                         @case ('prazo') {
-                          <td class="texto-codigo painel-td-prazo" [attr.data-nivel]="item.prazo_final && isPrazoVencido(item.prazo_final) ? 'perigo' : null">
+                          <!-- Prazo de solução vigente (SLA ou alterado), na cor do prazo; embaixo, a situação dele (ocupa o lugar da antiga coluna Situação) -->
+                          <td class="texto-codigo painel-td-prazo" [attr.data-nivel]="item.nivel">
                             {{ item.prazo_final ? formatarPrazo(item.prazo_final) : '—' }}
+                            <small class="painel-prazo-situacao">{{ situacao(item) }}</small>
                           </td>
                         }
                       }
@@ -159,7 +149,7 @@ export class PainelChamadosComponent implements OnInit {
   /** Linhas que cabem na área da tabela (modo automático), recalculadas ao mudar o tamanho da tela. */
   private readonly linhasQueCabem = signal(8);
 
-  protected readonly colunas = computed<ColunaPainel[]>(() => this.estado()?.config.colunas ?? ['abertura', 'titulo', 'usuario', 'local', 'espera', 'situacao']);
+  protected readonly colunas = computed<ColunaPainel[]>(() => this.estado()?.config.colunas ?? ['abertura', 'titulo', 'usuario', 'responsavel', 'espera', 'prazo']);
   protected readonly linhasPorPagina = computed(() => this.estado()?.config.linhas_por_pagina || this.linhasQueCabem());
   protected readonly paginas = computed(() => Math.max(1, Math.ceil((this.estado()?.itens.length ?? 0) / this.linhasPorPagina())));
   protected readonly pagina = computed(() => {
@@ -385,10 +375,6 @@ export class PainelChamadosComponent implements OnInit {
 
   protected formatarPrazo(iso: string): string {
     return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  }
-
-  protected isPrazoVencido(iso: string): boolean {
-    return new Date(iso) < new Date();
   }
 
   protected espera(abertoEm: string): string {

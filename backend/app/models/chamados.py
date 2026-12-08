@@ -334,6 +334,8 @@ class Chamado(Base):
     espera_desde: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     espera_minutos_uteis: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     tipo_pendencia: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Status de quando foi posto em pendente: é para onde o chamado volta ao retomar (decisão de 2026-12-08)
+    status_antes_pendente: Mapped[str | None] = mapped_column(String(20), nullable=True)
     retorno_agendado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     tto_estourado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ttr_estourado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

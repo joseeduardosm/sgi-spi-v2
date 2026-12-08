@@ -565,7 +565,8 @@ export interface EstadoPainel {
 }
 
 /** Colunas que o painel pode mostrar (Parâmetros > Painel). */
-export type ColunaPainel = 'abertura' | 'titulo' | 'usuario' | 'local' | 'espera' | 'situacao' | 'responsavel' | 'prazo';
+/** Colunas do painel ("situacao" saiu em 2026-12-08: o Prazo final ocupa o lugar dela). */
+export type ColunaPainel = 'abertura' | 'titulo' | 'usuario' | 'responsavel' | 'local' | 'espera' | 'prazo';
 export interface ConfigPainel {
   linhas_por_pagina: number; tamanho: 'compacto' | 'normal' | 'grande'; segundos_pagina: number; voz: boolean; cor_linha: boolean;
   colunas: ColunaPainel[];

@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.banco import FUSO_SAO_PAULO, agora_utc, em_sao_paulo
 from app.models.chamados import (
-    PRIORIDADES, STATUS_ABERTOS, STATUS_EM_ATENDIMENTO, STATUS_NOVO, STATUS_PENDENTE, STATUS_SOLUCIONADO, TIPOS, AcompanhamentoChamado, AnexoChamado,
+    PRIORIDADES, STATUS_ABERTOS, STATUS_EM_APROVACAO, STATUS_EM_ATENDIMENTO, STATUS_NOVO, STATUS_PENDENTE, STATUS_SOLUCIONADO, TIPOS, AcompanhamentoChamado, AnexoChamado,
     AtorChamado, Chamado, MarcadorChamados, RecorrenteChamados, ServicoChamados, SlaChamados, SolucaoChamado, ValorCampoChamado, VinculoMarcadorChamado,
 )
 from app.models.patrimonio import Localizacao
@@ -584,7 +584,6 @@ def responder(sessao: Session, usuario: Usuario, p: Papeis, numero: int, texto: 
     if (chamado.status_base == STATUS_PENDENTE and not privado and not atendente
             and chamado.tipo_pendencia == "aguardar_resposta"):
         retomar_relogio(sessao, chamado, agora)
-        chamado.status_base = STATUS_EM_ATENDIMENTO
         chamado.tipo_pendencia = None
         chamado.retorno_agendado_em = None
         chamado.acompanhamentos.append(AcompanhamentoChamado(autor_id=usuario.id, texto="Atendimento retomado pela resposta do solicitante.", automatico=True,
@@ -734,8 +733,10 @@ def faixas_do_sla(sessao: Session, sla_id: uuid.UUID | None):
 
 
 def retomar_relogio(sessao: Session, chamado: Chamado, agora) -> None:
-    """Fim da pausa: soma o tempo útil parado e empurra o prazo de solução pelo mesmo tanto. O status volta a "Em atendimento"
-    (ou "Novo", se ninguém assumiu)."""
+    """Fim da pausa: soma o tempo útil parado e empurra o prazo de solução pelo mesmo tanto. O status volta ao de antes do
+    pendente (decisão de 2026-12-08), com dois ajustes: "Novo" com alguém assumido vira "Em atendimento", e "Em aprovação" sem
+    aprovação aguardando não volta. Sem o status anterior (pendentes antigos): "Em atendimento", ou "Novo" se ninguém assumiu.
+    Todo retorno do pendente (botão Retomar, resposta do solicitante, retorno agendado) passa por aqui."""
     if chamado.espera_desde is not None:
         faixas = faixas_do_sla(sessao, chamado.sla_ttr_id)
         if faixas and chamado.prazo_ttr is not None:
@@ -750,4 +751,18 @@ def retomar_relogio(sessao: Session, chamado: Chamado, agora) -> None:
                 chamado.prazo_ttr = motor_sla.somar_minutos_uteis(chamado.prazo_ttr, parado, faixas, feriados)
         chamado.espera_desde = None
     if chamado.status_base == STATUS_PENDENTE:
-        chamado.status_base = STATUS_EM_ATENDIMENTO if chamado.responsavel_id else STATUS_NOVO
+        chamado.status_base = status_de_volta(chamado)
+    chamado.status_antes_pendente = None
+
+
+def status_de_volta(chamado: Chamado) -> str:
+    """Para onde o chamado pendente volta (ver `retomar_relogio`)."""
+    antes = chamado.status_antes_pendente
+    padrao = STATUS_EM_ATENDIMENTO if chamado.responsavel_id else STATUS_NOVO
+    if antes == STATUS_EM_APROVACAO and any(v.status == "aguardando" for v in chamado.validacoes):
+        return STATUS_EM_APROVACAO
+    if antes == STATUS_NOVO:
+        return padrao  # alguém pode ter assumido durante a pausa
+    if antes == STATUS_EM_ATENDIMENTO:
+        return STATUS_EM_ATENDIMENTO
+    return padrao

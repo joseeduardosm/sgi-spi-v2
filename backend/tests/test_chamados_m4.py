@@ -40,11 +40,15 @@ def test_painel_com_login_mostra_o_setor_responsavel_e_a_configuracao(cliente, a
     assert cliente.get(f"{BASE}/painel").status_code == 401
     # Exibição nos Parâmetros: só quem administra; o título não sai
     corpo = {"linhas_por_pagina": 12, "tamanho": "compacto", "segundos_pagina": 20, "voz": False, "cor_linha": False,
-             "colunas": ["titulo", "situacao", "responsavel"]}
+             "colunas": ["titulo", "responsavel", "prazo"]}
     assert cliente.put(f"{BASE}/parametros/painel", json=corpo, headers=c["cab"]["tecnico"]).status_code == 403
     r = cliente.put(f"{BASE}/parametros/painel", json=corpo, headers=admin)
     assert r.status_code == 200 and r.json() == corpo
-    assert cliente.put(f"{BASE}/parametros/painel", json={**corpo, "colunas": ["situacao"]}, headers=admin).status_code == 400
+    assert cliente.put(f"{BASE}/parametros/painel", json={**corpo, "colunas": ["prazo"]}, headers=admin).status_code == 400
+    # "Situação" saiu do painel (decisão de 2026-12-08); a ordem gravada é a da tela, com o técnico antes da espera
+    assert cliente.put(f"{BASE}/parametros/painel", json={**corpo, "colunas": ["titulo", "situacao"]}, headers=admin).status_code == 422
+    r = cliente.put(f"{BASE}/parametros/painel", json={**corpo, "colunas": ["prazo", "espera", "responsavel", "titulo", "usuario", "abertura"]}, headers=admin)
+    assert r.json()["colunas"] == ["abertura", "titulo", "usuario", "responsavel", "espera", "prazo"]
     assert cliente.get(f"{BASE}/painel", headers=c["cab"]["tecnico"]).json()["config"]["tamanho"] == "compacto"
 
 

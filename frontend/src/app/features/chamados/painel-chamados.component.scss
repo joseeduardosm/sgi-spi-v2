@@ -203,6 +203,18 @@
   &[data-nivel='resolvido'] { color: var(--spi-sucesso); }
 }
 
+/* ---- Coluna prazo final: data colorida conforme o nível do prazo, com a situação embaixo (substituiu a coluna Situação) ---- */
+.painel-td-prazo {
+  font-weight: 700;
+  white-space: nowrap;
+
+  &[data-nivel='alerta']  { color: var(--spi-alerta); }
+  &[data-nivel='atencao'] { color: var(--spi-atencao); }
+  &[data-nivel='perigo']  { color: var(--spi-perigo); }
+
+  .painel-prazo-situacao { display: block; font-size: 0.7em; font-weight: 600; opacity: 0.85; }
+}
+
 /* ---- Coluna situação + barra de SLA ---- */
 .painel-td-situacao { min-width: 120px; }
 

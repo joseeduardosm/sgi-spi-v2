@@ -223,8 +223,7 @@ def gerar_lembretes(sessao: Session, dia: date | None = None) -> dict[str, int]:
     from app.services.chamados.servico import retomar_relogio
 
     for c in chamados_agendados:
-        # Mesma retomada do botão "Retomar": soma o tempo útil parado, empurra o prazo e volta a
-        # "Em atendimento" (ou "Novo", se ninguém assumiu)
+        # Mesma retomada do botão "Retomar": soma o tempo útil parado, empurra o prazo e volta ao status de antes do pendente
         retomar_relogio(sessao, c, agora)
         c.tipo_pendencia = None
         c.retorno_agendado_em = None
@@ -234,7 +233,8 @@ def gerar_lembretes(sessao: Session, dia: date | None = None) -> dict[str, int]:
         if c.responsavel_id:
             from app.services import notificacoes as _notif
             _notif.notificar(sessao, [c.responsavel_id], f"Chamado #{c.numero} voltou para atendimento",
-                             f"O retorno agendado foi atingido. O chamado \"{c.titulo}\" voltou para Em atendimento.",
+                             f"O retorno agendado foi atingido. O chamado \"{c.titulo}\" voltou para "
+                             f"{ {'novo': 'Novo', 'em_aprovacao': 'Em aprovação'}.get(c.status_base, 'Em atendimento')}.",
                              chave=f"retorno_agendado:{c.id}:{c.versao}", categoria="prazo", link=f"/chamados/{c.numero}",
                              evento="chamados.retorno_agendado")
     resultado["chamados_retorno_agendado"] = len(chamados_agendados)

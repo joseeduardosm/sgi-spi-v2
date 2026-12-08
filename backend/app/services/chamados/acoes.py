@@ -79,6 +79,7 @@ def pendente(sessao: Session, usuario: Usuario, p: Papeis, numero: int, motivo: 
         raise ErroChamado("Informe a data/hora do retorno agendado.", 422, "dados_invalidos")
     if chamado.status_base == STATUS_PENDENTE:
         return chamado
+    chamado.status_antes_pendente = chamado.status_base
     chamado.status_base = STATUS_PENDENTE
     chamado.espera_desde = agora_utc()
     chamado.tipo_pendencia = tipo

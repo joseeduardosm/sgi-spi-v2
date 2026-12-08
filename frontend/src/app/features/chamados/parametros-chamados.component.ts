@@ -461,7 +461,7 @@ function servicoVazio(): GravacaoServico {
                     </div>
                   </fieldset>
                   <div class="ocupa-duas">
-                    <label class="linha-caixa"><input type="checkbox" name="cor-linha" [(ngModel)]="pc.cor_linha" /> Cor do prazo na linha inteira (desmarcado: só no selo da coluna Situação)</label>
+                    <label class="linha-caixa"><input type="checkbox" name="cor-linha" [(ngModel)]="pc.cor_linha" /> Cor do prazo na linha inteira (desmarcado: só na coluna Prazo final)</label>
                     <label class="linha-caixa"><input type="checkbox" name="voz" [(ngModel)]="pc.voz" /> Anunciar por voz os chamados novos ("Novo chamado de …")</label>
                   </div>
                   <div class="ocupa-duas acoes-formulario">
@@ -705,8 +705,8 @@ export class ParametrosChamadosComponent implements OnInit {
     ['setores', 'Setores de atendimento'], ['recorrentes', 'Recorrentes'], ['respostas', 'Respostas prontas'], ['motivos', 'Motivos de pendência'], ['painel', 'Painel'], ['rh', 'RH'], ['glpi', 'Migração do GLPI'], ['saude', 'Saúde']];
   // Marco 4: TVs pareadas e chamados do RH
   protected readonly painel = signal<ConfigPainel | null>(null);
-  protected readonly colunasPainel: [ColunaPainel, string][] = [['abertura', 'Abertura'], ['titulo', 'Título (sempre)'], ['usuario', 'Quem pediu'],
-    ['local', 'Local'], ['espera', 'Tempo de espera'], ['situacao', 'Situação (prazo)'], ['responsavel', 'Responsável pelo atendimento']];
+  protected readonly colunasPainel: [ColunaPainel, string][] = [['abertura', 'Abertura'], ['titulo', 'Título (sempre)'], ['usuario', 'Usuário (quem pediu)'],
+    ['responsavel', 'Técnico responsável'], ['local', 'Local'], ['espera', 'Tempo de espera'], ['prazo', 'Prazo final (prazo de solução e situação)']];
   protected readonly rh = signal<ParametrosRh | null>(null);
   // Marco 6: respostas prontas e motivos de pendência
   protected readonly respostas = signal<RespostaPronta[]>([]);

@@ -57,7 +57,7 @@ import { ColunaPainel, ConfigPainel } from '../chamados.models';
             <div class="ocupa-duas">
               <label class="linha-caixa">
                 <input type="checkbox" name="cor-linha" [(ngModel)]="dados()!.cor_linha" />
-                Cor do prazo na linha inteira (desmarcado: só no selo da coluna Situação)
+                Cor do prazo na linha inteira (desmarcado: só na coluna Prazo final)
               </label>
               <label class="linha-caixa">
                 <input type="checkbox" name="voz" [(ngModel)]="dados()!.voz" />
@@ -81,8 +81,8 @@ export class PainelComponent implements OnInit {
   protected readonly salvando = signal(false);
 
   protected readonly colunas: [ColunaPainel, string][] = [
-    ['abertura', 'Abertura'], ['titulo', 'Título (sempre)'], ['usuario', 'Quem pediu'],
-    ['local', 'Local'], ['espera', 'Tempo de espera'], ['situacao', 'Situação (prazo)'], ['responsavel', 'Responsável pelo atendimento'],
+    ['abertura', 'Abertura'], ['titulo', 'Título (sempre)'], ['usuario', 'Usuário (quem pediu)'], ['responsavel', 'Técnico responsável'],
+    ['local', 'Local'], ['espera', 'Tempo de espera'], ['prazo', 'Prazo final (prazo de solução e situação)'],
   ];
 
   protected readonly opTamanhos: OpcaoEscolha[] = [

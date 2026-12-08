@@ -260,6 +260,11 @@ Erros no formato `{"detalhe", "codigo"}`. Telas: `/chamados` (abrir), `/chamados
 - **Pendente** (`POST /{numero}/pendente`, `motivo` opcional): pausa o prazo de solução. Ao retomar (`POST /{numero}/retomar`), ou quando o
   **solicitante responde**, o tempo útil parado (`espera_minutos_uteis`) é somado e empurra o prazo de solução pelo mesmo tanto. Enquanto pendente,
   o percentual do prazo fica congelado (`PrazoSla.pausado = true`). Resolver um chamado pendente fecha a pausa.
+  - **Tipos de retorno** (`tipo`): `aguardar_resposta` (a 1ª resposta pública do solicitante retoma; o solicitante recebe e-mail ao pôr em pendente),
+    `retorno_agendado` (`retorno_em`: a rotina retoma na data e hora e avisa o responsável) e `retorno_manual` (só pelo botão Retomar).
+  - **Volta ao status de antes** (decisão de 2026-12-08; `status_antes_pendente`, migração `c2e6a8f4b0d3`): em qualquer forma de retorno, o chamado volta
+    ao status que tinha ao ser posto em pendente. "Novo" com alguém assumido durante a pausa vai para "Em atendimento"; "Em aprovação" só volta se
+    ainda houver aprovação aguardando (senão, "Em atendimento" ou "Novo"). Pendentes de antes desta versão seguem a regra antiga.
 - **"Não resolveu"** (`POST /{numero}/nao-resolveu`, `motivo` com 5+ caracteres): o solicitante (ou alguém do setor solicitante) reabre o mesmo chamado
   até `reabrir_ate` (fim do dia, `dias_reabrir` dias úteis depois da solução; padrão 5). A solução anterior fica `substituida`, `reaberturas` soma 1 e o
   prazo de solução recomeça da reabertura. Depois do prazo: `409 prazo_reabertura` (abra um chamado novo, relacionado a este).
@@ -391,11 +396,11 @@ na tela: vem da categoria.
 - Indicadores: `abertos`, `sem_responsavel`, `estourados` e `resolvidos_hoje` (desde 0h de São Paulo).
 - Título de categoria sigilosa sempre oculto; solicitante e responsável só com os **dois primeiros nomes**.
 - **Exibição** (`config`, Parâmetros > Painel): `linhas_por_pagina` (0 = automático, quantas couberem), `tamanho` (`compacto`, `normal`,
-  `grande`), `segundos_pagina` (5–300), `voz`, `cor_linha` (cor na linha inteira ou só no selo) e `colunas` (abaixo).
+  `grande`), `segundos_pagina` (5–300), `voz`, `cor_linha` (cor na linha inteira ou só na coluna Prazo final) e `colunas` (abaixo).
 - **Voz** (com `voz` ligada): "Novo chamado de Maria Aparecida", "Chamado 123 assumido por João Silva", "Chamado 123 resolvido",
   "Chamado 123 reaberto" e "Chamado 123 transferido para este painel"; a linha que mudou ganha destaque por 8 s. Ao abrir ou recarregar o
   painel nada é falado; o chamado transferido para outro setor só sai da lista.
-- Colunas possíveis: (`abertura`, `titulo`, `usuario`, `local`, `espera`, `situacao`, `responsavel`; o título é obrigatório).
+- Colunas possíveis, nesta ordem: `abertura`, `titulo`, `usuario`, `responsavel` (Técnico responsável), `local`, `espera`, `prazo` (Prazo final: prazo de solução vigente, do SLA ou alterado, com a situação embaixo); o título é obrigatório. Padrão e layout gravado em 2026-12-08 (migração `c2e6a8f4b0d3`): Abertura | Título | Usuário | Técnico responsável | Espera | Prazo final. A coluna `situacao` saiu (`422` se enviada).
 
 ### Chamados do RH (Nomeação e Exoneração)
 - `rh_destino`: `glpi` (padrão, como hoje), `chamados` ou `na_data`. Com `na_data`, o RH segue a data "Atendimento no SGI a partir de"

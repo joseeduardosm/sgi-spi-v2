@@ -305,8 +305,17 @@
                 <button type="button" class="acao-primaria" (click)="solicitarAprovacao()">Preencher RDM</button>
               }
               @if (pode('cancelar_aprovacao')) { <button type="button" class="acao-secundaria" (click)="executar('cancelar_aprovacao')">Cancelar pedido</button> }
-              @if (pode('entregar')) { <button type="button" class="acao-positiva" (click)="executar('entregar')">{{ t.equipe ? 'Entregar para validação' : 'Concluir' }}</button> }
-              @if (pode('entregar_atrasado')) { <button type="button" class="acao-positiva" (click)="executar('entregar_atrasado')">Entregar para validação</button> }
+              @if (pode('entregar')) {
+                <button type="button" class="acao-positiva" [disabled]="subtarefasPendentes().length > 0" [title]="subtarefasPendentes().length ? 'Conclua as subtarefas antes de entregar' : ''"
+                        (click)="executar('entregar')">{{ t.equipe ? 'Entregar para validação' : 'Concluir' }}</button>
+              }
+              @if (pode('entregar_atrasado')) {
+                <button type="button" class="acao-positiva" [disabled]="subtarefasPendentes().length > 0" [title]="subtarefasPendentes().length ? 'Conclua as subtarefas antes de entregar' : ''"
+                        (click)="executar('entregar_atrasado')">Entregar para validação</button>
+              }
+              @if ((pode('entregar') || pode('entregar_atrasado')) && subtarefasPendentes().length) {
+                <p class="dica-formulario">Conclua as subtarefas antes de entregar: @for (s of subtarefasPendentes(); track s.numero) {<a [routerLink]="['/tarefas', s.numero]">#{{ s.numero }}</a>{{ $last ? '.' : ', ' }}}</p>
+              }
               @if (pode('pausar_atrasado')) { <button type="button" class="acao-secundaria" (click)="executar('pausar_atrasado')">Voltar para A fazer</button> }
               @if (pode('validar')) { <button type="button" class="acao-positiva" (click)="executar('validar')">Validar</button> }
               @if (pode('devolver')) { <button type="button" class="acao-recusar" (click)="executar('devolver')">Devolver</button> }

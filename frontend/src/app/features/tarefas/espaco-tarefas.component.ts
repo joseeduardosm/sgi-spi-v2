@@ -21,7 +21,7 @@ import { MovimentoQuadro, QuadroTarefasComponent } from './quadro-tarefas.compon
 import { Escopo, TarefasApiService } from './tarefas-api.service';
 import { EsqueletoComponent } from '../../shared/componentes/esqueleto/esqueleto.component';
 import {
-  acaoEntre, corAvatar, Estagio, iniciais, ListaTarefas, Marcador, Pessoa, PessoaCarga, prazoPadrao, PrioridadeTarefa, ROTULOS_PRIORIDADE, ROTULOS_STATUS, StatusTarefa,
+  acaoEntre, bloqueioEntrega, corAvatar, Estagio, iniciais, ListaTarefas, Marcador, Pessoa, PessoaCarga, prazoPadrao, PrioridadeTarefa, ROTULOS_PRIORIDADE, ROTULOS_STATUS, StatusTarefa,
   TarefaResumo,
   Marco,
 } from './tarefas.models';
@@ -412,6 +412,11 @@ export class EspacoTarefasComponent implements OnInit {
     if (!acao) {
       this.dialogos.avisar('Movimento não permitido', `Não é possível ir de "${ROTULOS_STATUS[t.status]}" para "${ROTULOS_STATUS[para]}". `
         + (t.tarefa_pai_numero ? 'Subtarefa: A fazer → Em andamento → Concluída.' : 'Siga o caminho A fazer → Em andamento → Em validação → Concluída.'));
+      return;
+    }
+    // Principal com subtarefa aberta não é entregue (a API também recusa com 409)
+    if ((acao === 'entregar' || acao === 'entregar_atrasado') && bloqueioEntrega(t)) {
+      this.dialogos.avisar('Movimento não permitido', bloqueioEntrega(t));
       return;
     }
     if (acao === 'devolver' || acao === 'reabrir') {

@@ -101,6 +101,8 @@ export class JanelaDetalheTarefaComponent {
   protected readonly naoEncontrada = signal(false);
   protected readonly superRoot = computed(() => this.autenticacao.possuiPapel('SuperRoot'));
   protected readonly pode = (acao: string) => this.tarefa()?.acoes.includes(acao) ?? false;
+  /** Subtarefas abertas da principal: enquanto houver, "Entregar" fica desabilitado (a API também recusa). */
+  protected readonly subtarefasPendentes = computed(() => (this.tarefa()?.subtarefas ?? []).filter((s) => s.status !== 'concluida'));
 
   // Linha do tempo
   protected readonly filtro = signal('');

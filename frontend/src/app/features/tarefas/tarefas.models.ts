@@ -333,6 +333,20 @@ export function acaoEntre(de: StatusTarefa, para: StatusTarefa, semEquipe: boole
   return mapa[`${de}>${para}`] ?? null;
 }
 
+/**
+ * Subtarefas ainda não concluídas da tarefa principal. Com alguma aberta, a principal não pode ser
+ * entregue (para validação ou, na pessoal, para conclusão): a tela desabilita e a API recusa com 409.
+ */
+export function subtarefasAbertas(t: Pick<TarefaResumo, 'subtarefas_total' | 'subtarefas_concluidas'>): number {
+  return Math.max(0, (t.subtarefas_total ?? 0) - (t.subtarefas_concluidas ?? 0));
+}
+
+/** Texto do bloqueio de entrega da principal com subtarefas abertas (vazio se pode entregar). */
+export function bloqueioEntrega(t: Pick<TarefaResumo, 'subtarefas_total' | 'subtarefas_concluidas'>): string {
+  const abertas = subtarefasAbertas(t);
+  return abertas ? `Conclua as subtarefas antes de entregar (${abertas} aberta${abertas > 1 ? 's' : ''}).` : '';
+}
+
 /** Iniciais do avatar: primeira letra do primeiro e do último nome ("Ana Maria Souza" → "AS"). */
 export function iniciais(nome: string): string {
   const partes = nome.trim().split(/\s+/).filter(Boolean);

@@ -939,7 +939,8 @@ a.botao-link { display: inline-flex; align-items: center; text-decoration: none;
     box-shadow: var(--spi-sombra-flutuante);
 
     button { padding: 8px 10px; border: 0; border-radius: var(--spi-raio-p); color: var(--cor-32383f); background: transparent; font-size: 13px; text-align: left; cursor: pointer; }
-    button:hover { background: var(--cor-f4f5f7); }
+    button:hover:not(:disabled) { background: var(--cor-f4f5f7); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
   }
 }
 

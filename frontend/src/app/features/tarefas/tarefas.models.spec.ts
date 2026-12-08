@@ -26,7 +26,7 @@
  */
 
 import {
-  acaoEntre, agruparRaias, barraGantt, corAvatar, duracao, iniciais, porDiaDoPrazo, prazoPadrao, prazoRelativo, semanasDoMes, situacaoPrazo,
+  acaoEntre, agruparRaias, barraGantt, bloqueioEntrega, subtarefasAbertas, corAvatar, duracao, iniciais, porDiaDoPrazo, prazoPadrao, prazoRelativo, semanasDoMes, situacaoPrazo,
   tamanhoLegivel, TarefaResumo,
 } from './tarefas.models';
 
@@ -113,6 +113,13 @@ describe('funções das visões do quadro', () => {
     expect(acaoEntre('a_fazer', 'em_andamento', false)).toBe('iniciar');
     expect(acaoEntre('em_andamento', 'concluida', true)).toBe('entregar');
     expect(acaoEntre('a_fazer', 'em_validacao', false)).toBeNull();
+  });
+
+  it('principal com subtarefa aberta não pode ser entregue', () => {
+    expect(subtarefasAbertas({ subtarefas_total: 3, subtarefas_concluidas: 1 })).toBe(2);
+    expect(bloqueioEntrega({ subtarefas_total: 3, subtarefas_concluidas: 1 })).toContain('2 abertas');
+    expect(bloqueioEntrega({ subtarefas_total: 2, subtarefas_concluidas: 2 })).toBe('');
+    expect(bloqueioEntrega({ subtarefas_total: 0, subtarefas_concluidas: 0 })).toBe('');
   });
 
   it('subtarefa: inicia direto e conclui sem validação', () => {

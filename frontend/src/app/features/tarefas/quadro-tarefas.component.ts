@@ -9,7 +9,7 @@ import { AvataresComponent } from './avatares.component';
 import { CartaoTarefaComponent } from './cartao-tarefa.component';
 import { escolherNivel, NivelDensidade } from './densidade-quadro';
 import { PALETA_MARCADORES } from './marcadores.paleta';
-import { agruparRaias, Estagio, Pessoa, PessoaCarga, ROTULOS_PRIORIDADE, STATUS, StatusTarefa, TarefaResumo } from './tarefas.models';
+import { agruparRaias, bloqueioEntrega, Estagio, Pessoa, PessoaCarga, ROTULOS_PRIORIDADE, STATUS, StatusTarefa, TarefaResumo } from './tarefas.models';
 
 /** Quantas concluídas a coluna mostra antes do "ver todas". */
 const LIMITE_CONCLUIDAS = 10;
@@ -20,7 +20,8 @@ const CHAVE_RECOLHIDA = 'tarefas.quadro.concluida-recolhida';
 export interface MovimentoQuadro { tarefa: TarefaResumo; para: StatusTarefa; /** Coluna (estágio) de destino quando a equipe tem estágios. */ estagioId?: string }
 
 /** Opção do menu "⋯" do cartão. */
-interface OpcaoMenu { rotulo: string; para: StatusTarefa }
+/** Opção do menu "⋯"; `bloqueio` preenchido = opção desabilitada, com o motivo na dica. */
+interface OpcaoMenu { rotulo: string; para: StatusTarefa; bloqueio?: string }
 
 @Component({
   selector: 'app-quadro-tarefas',
@@ -66,7 +67,7 @@ interface OpcaoMenu { rotulo: string; para: StatusTarefa }
                       @if (menuAberto() === t.numero) {
                         <div class="menu-suspenso" role="menu">
                           @for (o of opcoes(t); track o.rotulo) {
-                            <button type="button" role="menuitem" (click)="menuAberto.set(null); mover.emit({ tarefa: t, para: o.para })">{{ o.rotulo }}</button>
+                            <button type="button" role="menuitem" [disabled]="!!o.bloqueio" [title]="o.bloqueio ?? ''" (click)="menuAberto.set(null); mover.emit({ tarefa: t, para: o.para })">{{ o.rotulo }}</button>
                           }
                         </div>
                       }
@@ -277,11 +278,11 @@ export class QuadroTarefasComponent {
       case 'em_aprovacao':
         return [{ rotulo: 'Cancelar pedido', para: 'a_fazer' }];
       case 'em_andamento': return [
-        { rotulo: t.equipe ? 'Entregar para validação' : 'Concluir', para: t.equipe ? 'em_validacao' : 'concluida' },
+        { rotulo: t.equipe ? 'Entregar para validação' : 'Concluir', para: t.equipe ? 'em_validacao' : 'concluida', bloqueio: bloqueioEntrega(t) || undefined },
         { rotulo: 'Voltar para A fazer', para: 'a_fazer' },
       ];
       case 'atrasado': return [
-        { rotulo: 'Entregar para validação', para: 'em_validacao' },
+        { rotulo: 'Entregar para validação', para: 'em_validacao', bloqueio: bloqueioEntrega(t) || undefined },
         { rotulo: 'Voltar para A fazer', para: 'a_fazer' },
       ];
       case 'em_validacao': return this.lider() ? [{ rotulo: 'Validar', para: 'concluida' }, { rotulo: 'Devolver', para: 'em_andamento' }] : [];

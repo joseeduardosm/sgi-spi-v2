@@ -11,8 +11,9 @@
  * RESUMO TÉCNICO:
  * Componente standalone que recebe a lista de nomes possíveis ([fonte]) e um
  * valor texto ([(valor)], CSV de nomes para múltiplo ou nome único para simples).
- * Ao focar o campo de busca, abre um dropdown com os nomes ainda não
- * selecionados que contenham o texto digitado. Clicar num item seleciona;
+ * Ao focar o campo de busca, abre um dropdown (fundo opaco do tema) com os
+ * nomes ainda não selecionados que contenham o texto digitado (sem acentos);
+ * setas e Enter escolhem pelo teclado. Clicar num item seleciona;
  * clicar no ✕ do chip remove. O dropdown fecha ao perder o foco (com delay
  * para permitir que o clique nos itens seja processado antes do blur).
  * O [disabled] é passado explicitamente pois o componente fica dentro de um
@@ -69,16 +70,19 @@ import { FormsModule } from '@angular/forms';
 
     /* Dropdown com os nomes filtrados */
     .dropdown-pessoas {
-      position: absolute; top: 100%; left: 0; right: 0; z-index: 200;
+      /* Fundo opaco e sombra do tema (as variáveis antigas não existiam e deixavam a lista transparente) */
+      position: absolute; top: 100%; left: 0; z-index: 200;
+      min-width: 100%; width: max-content; max-width: min(360px, 90vw);
       list-style: none; margin: 2px 0 0; padding: 4px 0;
-      background: var(--spi-fundo-elevado); border: 1px solid var(--spi-borda-campo);
-      border-radius: var(--spi-raio-m); box-shadow: var(--spi-sombra-menu);
-      max-height: 200px; overflow-y: auto;
+      background: var(--cor-ffffff); border: 1px solid var(--spi-borda-campo);
+      border-radius: var(--spi-raio-m); box-shadow: var(--spi-sombra-flutuante);
+      max-height: 240px; overflow-y: auto;
 
       li {
-        padding: 6px 12px; cursor: pointer; font-size: 13px; color: var(--spi-texto);
+        padding: 8px 12px; cursor: pointer; font-size: 13px; color: var(--spi-texto); white-space: nowrap;
         &:hover, &.focado { background: var(--spi-vermelho-suave); color: var(--spi-vermelho); }
       }
+      .sem-opcao { color: var(--spi-texto-suave, #6b7280); cursor: default; &:hover { background: none; color: inherit; } }
     }
   `],
   template: `
@@ -103,13 +107,19 @@ import { FormsModule } from '@angular/forms';
           <input [id]="idCampo" [name]="nomeCampo" [(ngModel)]="textoBusca"
                  [placeholder]="placeholder || 'Buscar membro…'"
                  autocomplete="off"
+                 role="combobox" [attr.aria-expanded]="dropdownAberto"
                  (focus)="abrirDropdown()"
+                 (click)="abrirDropdown()"
                  (input)="abrirDropdown()"
+                 (keydown)="teclar($event)"
                  (blur)="agendarFechamento()" />
-          @if (dropdownAberto && opcoesFiltradas.length > 0) {
+          @if (dropdownAberto) {
             <ul class="dropdown-pessoas" role="listbox">
-              @for (nome of opcoesFiltradas; track nome) {
-                <li role="option" (mousedown)="selecionar(nome)">{{ nome }}</li>
+              @for (nome of opcoesFiltradas; track nome; let i = $index) {
+                <li role="option" [class.focado]="i === indiceFocado" [attr.aria-selected]="i === indiceFocado"
+                    (mouseenter)="indiceFocado = i" (mousedown)="$event.preventDefault(); selecionar(nome)">{{ nome }}</li>
+              } @empty {
+                <li class="sem-opcao">{{ fonte.length ? 'Nenhum nome encontrado' : 'Nenhum membro na equipe' }}</li>
               }
             </ul>
           }
@@ -152,6 +162,9 @@ export class SeletorPessoasRdmComponent implements OnChanges {
   /** Controla se o dropdown está visível. */
   protected dropdownAberto = false;
 
+  /** Item destacado na lista (setas ↑ ↓; Enter seleciona). */
+  protected indiceFocado = 0;
+
   /** Nomes já selecionados (parseia o CSV de `valor`). */
   get selecionados(): string[] {
     return this.valor ? this.valor.split(',').map((s) => s.trim()).filter(Boolean) : [];
@@ -159,9 +172,11 @@ export class SeletorPessoasRdmComponent implements OnChanges {
 
   /** Nomes da fonte que ainda não estão selecionados e batem com a busca. */
   get opcoesFiltradas(): string[] {
-    const busca = this.textoBusca.trim().toLowerCase();
+    // Busca sem diferenciar maiúsculas nem acentos ("jose" acha "José")
+    const normal = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const busca = normal(this.textoBusca.trim());
     const jaEsta = new Set(this.selecionados.map((s) => s.toLowerCase()));
-    return this.fonte.filter((n) => !jaEsta.has(n.toLowerCase()) && (!busca || n.toLowerCase().includes(busca)));
+    return this.fonte.filter((n) => !jaEsta.has(n.toLowerCase()) && (!busca || normal(n).includes(busca)));
   }
 
   ngOnChanges(): void {
@@ -171,6 +186,23 @@ export class SeletorPessoasRdmComponent implements OnChanges {
 
   protected abrirDropdown(): void {
     this.dropdownAberto = true;
+    this.indiceFocado = 0;
+  }
+
+  /** Teclado: ↑ ↓ andam na lista, Enter seleciona o destacado, Esc fecha. */
+  protected teclar(evento: KeyboardEvent): void {
+    const total = this.opcoesFiltradas.length;
+    if (evento.key === 'ArrowDown' || evento.key === 'ArrowUp') {
+      evento.preventDefault();
+      if (!this.dropdownAberto) { this.abrirDropdown(); return; }
+      if (total) this.indiceFocado = (this.indiceFocado + (evento.key === 'ArrowDown' ? 1 : total - 1)) % total;
+    } else if (evento.key === 'Enter') {
+      // Enter não envia o formulário da RDM: só escolhe o nome destacado
+      evento.preventDefault();
+      if (this.dropdownAberto && total) this.selecionar(this.opcoesFiltradas[Math.min(this.indiceFocado, total - 1)]);
+    } else if (evento.key === 'Escape') {
+      this.dropdownAberto = false;
+    }
   }
 
   /**
@@ -190,7 +222,9 @@ export class SeletorPessoasRdmComponent implements OnChanges {
       this.valorChange.emit(nome);
     }
     this.textoBusca = '';
-    this.dropdownAberto = false;
+    // No múltiplo a lista continua aberta para escolher o próximo; no simples, fecha
+    this.dropdownAberto = this.multiplo;
+    this.indiceFocado = 0;
   }
 
   /** Remove um nome do CSV. */

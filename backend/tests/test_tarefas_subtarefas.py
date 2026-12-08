@@ -107,8 +107,12 @@ def test_subtarefa_inicia_sem_rdm_e_conclui_sem_validacao(cliente, equipe):
     ids, h, equipe_id = equipe
     mae = _mae_em_andamento(cliente, h, equipe_id, responsavel_id=ids["ana"])
     sub = cliente.post(f"{URL}/{mae['numero']}/subtarefas", json={"titulo": "Conferir"}, headers=h["lia"]).json()
-    acoes = cliente.get(f"{URL}/{sub['numero']}", headers=h["ana"]).json()["acoes"]
+    detalhe = cliente.get(f"{URL}/{sub['numero']}", headers=h["ana"]).json()
+    acoes = detalhe["acoes"]
     assert "iniciar" in acoes and "solicitar_aprovacao" not in acoes
+    # A linha de etapas da subtarefa só tem as etapas dela; a da mãe continua completa
+    assert [e["status"] for e in detalhe["etapas"]] == ["a_fazer", "em_andamento", "atrasado", "concluida"]
+    assert len(cliente.get(f"{URL}/{mae['numero']}", headers=h["lia"]).json()["etapas"]) == 6
     assert _mover(cliente, h["ana"], sub["numero"], "solicitar_aprovacao").status_code == 403
     assert _mover(cliente, h["ana"], sub["numero"], "iniciar").json()["status"] == "em_andamento"
     acoes = cliente.get(f"{URL}/{sub['numero']}", headers=h["ana"]).json()["acoes"]

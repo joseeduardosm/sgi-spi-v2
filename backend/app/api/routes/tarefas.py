@@ -156,6 +156,10 @@ def _resumo(sessao: Session, t: Tarefa, contagens: dict, agora: datetime, pais: 
     }
 
 
+# Etapas da esteira da principal que a subtarefa não tem
+ETAPAS_FORA_DA_SUBTAREFA = ("em_aprovacao", "em_validacao")
+
+
 def _etapas(sessao: Session, t: Tarefa) -> list[Etapa]:
     """Linha de etapas do pipeline: quando (pela última vez) a tarefa chegou a cada etapa e quem a levou."""
     chegada: dict[str, tuple[datetime, str]] = {"a_fazer": (t.criado_em, "")}
@@ -166,6 +170,9 @@ def _etapas(sessao: Session, t: Tarefa) -> list[Etapa]:
         if para in ROTULOS_STATUS and e.tipo in ("status", "entregue", "validada", "devolvida", "reaberta"):
             chegada[para] = (e.criado_em, e.autor_nome)
     ordem = list(ROTULOS_STATUS)
+    # Subtarefa tem esteira própria, sem RDM nem validação (decisão de 2026-12-08): só as etapas dela
+    if t.tarefa_pai_id is not None and t.status not in ETAPAS_FORA_DA_SUBTAREFA:
+        ordem = [s for s in ordem if s not in ETAPAS_FORA_DA_SUBTAREFA]
     atual = ordem.index(t.status)
     return [
         Etapa(status=s, rotulo=ROTULOS_STATUS[s], em=_utc(chegada[s][0]) if s in chegada and i <= atual else None,

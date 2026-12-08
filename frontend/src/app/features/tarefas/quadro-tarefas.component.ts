@@ -125,6 +125,8 @@ export class QuadroTarefasComponent {
   readonly cargas = input<PessoaCarga[]>([]);
   /** O usuário lidera o contexto (vê "Validar" e "Devolver" no menu). */
   readonly lider = input(false);
+  /** Quadro de subtarefas: sem as colunas Em aprovação e Em validação (subtarefa não tem RDM nem validação). */
+  readonly subtarefas = input(false);
   /** Cartões no tamanho normal em todas as colunas (a coluna rola) em vez de o quadro reduzi-los para caberem sem rolagem. */
   readonly cartoesGrandes = input(false);
   /** Mostrar a criação rápida na coluna A fazer. */
@@ -242,8 +244,9 @@ export class QuadroTarefasComponent {
       ? estagios.map((e, i) => ({ chave: e.id, categoria: e.categoria, rotulo: e.nome, estagioId: e.id, cor: PALETA_MARCADORES[e.cor_indice]?.borda ?? '#8f8f8f',
           primeira: estagios.findIndex((x) => x.categoria === e.categoria) === i }))
       : STATUS.map((st) => ({ chave: st.valor as string, categoria: st.valor, rotulo: st.rotulo, estagioId: undefined as string | undefined, cor: 'transparent', primeira: true }));
-    const primeiraDe = new Map(base.filter((c) => c.primeira).map((c) => [c.categoria, c.chave]));
-    return base.map((c) => {
+    const colunas = this.subtarefas() ? base.filter((c) => c.categoria !== 'em_aprovacao' && c.categoria !== 'em_validacao') : base;
+    const primeiraDe = new Map(colunas.filter((c) => c.primeira).map((c) => [c.categoria, c.chave]));
+    return colunas.map((c) => {
       // Tarefa sem estágio (ou com estágio que saiu da equipe) fica na primeira coluna da situação dela
       const todos = itens.filter((t) => (estagios.length && t.estagio_id && estagios.some((e) => e.id === t.estagio_id) ? t.estagio_id : primeiraDe.get(t.status)) === c.chave);
       // Abertas: sempre em ordem crescente de prazo (as mais urgentes no alto), desempate pelo número
@@ -256,6 +259,16 @@ export class QuadroTarefasComponent {
 
   /** Movimentos oferecidos no menu "⋯" (a API confere a permissão; em recusa, nada muda). */
   protected opcoes(t: TarefaResumo): OpcaoMenu[] {
+    if (t.tarefa_pai_numero) {
+      // Subtarefa: sem RDM e sem validação
+      switch (t.status) {
+        case 'a_fazer': return [{ rotulo: 'Iniciar', para: 'em_andamento' }];
+        case 'em_andamento':
+        case 'atrasado': return [{ rotulo: 'Concluir', para: 'concluida' }, { rotulo: 'Voltar para A fazer', para: 'a_fazer' }];
+        case 'concluida': return this.lider() ? [{ rotulo: 'Reabrir', para: 'em_andamento' }] : [];
+        default: return [];
+      }
+    }
     switch (t.status) {
       case 'a_fazer':
         // Sem equipe: inicia direto; com equipe: solicita aprovação via RDM

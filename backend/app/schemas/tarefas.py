@@ -13,7 +13,7 @@ from app.services.tarefas.descricao import sanitizar_descricao
 
 StatusTarefa = Literal["a_fazer", "em_aprovacao", "em_andamento", "atrasado", "em_validacao", "concluida"]
 PrioridadeTarefa = Literal["baixa", "normal", "alta", "critica"]
-AcaoPipeline = Literal["iniciar", "solicitar_aprovacao", "cancelar_aprovacao", "pausar", "pausar_atrasado", "entregar", "entregar_atrasado", "validar", "devolver", "concluir", "reabrir"]
+AcaoPipeline = Literal["iniciar", "solicitar_aprovacao", "cancelar_aprovacao", "pausar", "pausar_atrasado", "entregar", "entregar_atrasado", "validar", "devolver", "concluir", "reabrir", "concluir_subtarefa"]
 
 
 def _aparar(valor: str) -> str:

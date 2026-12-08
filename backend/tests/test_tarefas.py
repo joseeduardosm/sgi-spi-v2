@@ -14,6 +14,7 @@ from app.core.banco import FabricaSessao
 from app.models.notificacao import EntregaNotificacao, Notificacao
 from app.services.tarefas import servico_tarefas
 from tests.apoio_rh import simular_smtp
+from tests.apoio_tarefas import concluir_subtarefas, entregar, iniciar
 from tests.conftest import cabecalho, criar_usuario
 from tests.apoio_notificacoes import todos_com_email  # noqa: F401 - fixture usada por `usefixtures`
 
@@ -69,11 +70,16 @@ def test_pipeline_com_entrega_validacao_e_devolucao(cliente, equipe):
     assert t["status"] == "a_fazer" and t["prazo_original"] == t["prazo"]
     # A Ana recebe aviso da atribuição (a Lia, autora, não)
     assert _avisos(f"tarefa-criada:{t['id']}") == [(ids["ana"], False)]
-    # Ações da Ana: iniciar; a Lia (liderança) pode concluir direto
-    assert "iniciar" in cliente.get(f"{URL}/{n}", headers=h["ana"]).json()["acoes"]
+    # Tarefa de equipe não tem "Iniciar": a Ana pede aprovação (RDM); a Lia (liderança) pode concluir direto
+    acoes = cliente.get(f"{URL}/{n}", headers=h["ana"]).json()["acoes"]
+    assert "solicitar_aprovacao" in acoes and "iniciar" not in acoes
     assert _mover(cliente, h["ana"], n, "validar").status_code == 403
-    assert _mover(cliente, h["ana"], n, "iniciar").json()["status"] == "em_andamento"
+    assert iniciar(cliente, h["ana"], h["lia"], n).json()["situacao"] == "aprovada"
+    assert cliente.get(f"{URL}/{n}", headers=h["ana"]).json()["status"] == "em_andamento"
+    # A RDM aprovada criou a subtarefa do plano: com ela aberta, a principal não vai para validação
     r = _mover(cliente, h["ana"], n, "entregar", "Pronto, conferido.")
+    assert r.status_code == 409 and r.json()["codigo"] == "subtarefas_abertas"
+    r = entregar(cliente, h["ana"], n, "Pronto, conferido.")
     assert r.json()["status"] == "em_validacao"
     # A liderança recebe o aviso de validação; a executora não pode validar a própria entrega
     assert _avisos(f"tarefa-validacao:{t['id']}:") == [(ids["lia"], False)]
@@ -89,7 +95,9 @@ def test_pipeline_com_entrega_validacao_e_devolucao(cliente, equipe):
     detalhe = r.json()
     assert detalhe["status"] == "concluida"
     etapas = {e["status"]: e for e in detalhe["etapas"]}
-    assert all(e["alcancada"] for e in etapas.values()) and etapas["concluida"]["por"] == "Lia Líder"
+    # Todas as etapas foram alcançadas, menos "Atrasado" (a tarefa não atrasou)
+    assert all(e["alcancada"] for k, e in etapas.items() if k != "atrasado") and not etapas["atrasado"]["alcancada"]
+    assert etapas["concluida"]["por"] == "Lia Líder"
     # Reabrir: só a liderança, com motivo
     assert "reabrir" not in cliente.get(f"{URL}/{n}", headers=h["ana"]).json()["acoes"]
     assert _mover(cliente, h["lia"], n, "reabrir", "Cliente pediu ajuste").json()["status"] == "em_andamento"
@@ -101,8 +109,9 @@ def test_tarefa_pessoal_conclui_na_entrega(cliente, equipe):
     _mover(cliente, h["caio"], t["numero"], "iniciar")
     concluida = _mover(cliente, h["caio"], t["numero"], "entregar").json()
     assert concluida["status"] == "concluida"
-    # A validação foi pulada: a etapa não aparece como alcançada
-    assert {e["status"]: e["alcancada"] for e in concluida["etapas"]} == {"a_fazer": True, "em_andamento": True, "em_validacao": False, "concluida": True}
+    # A validação foi pulada (e a tarefa pessoal não passa por aprovação nem atrasou): essas etapas não aparecem como alcançadas
+    assert {e["status"]: e["alcancada"] for e in concluida["etapas"]} == {
+        "a_fazer": True, "em_aprovacao": False, "em_andamento": True, "atrasado": False, "em_validacao": False, "concluida": True}
 
 
 def test_permissoes_visibilidade_e_atribuicao(cliente, equipe):
@@ -194,8 +203,8 @@ def test_carga_indicadores_e_lembretes(cliente, equipe):
     assert pessoas[0]["login"] == "ana" and pessoas[0]["carga"] == 35
     # Lembretes diários: atrasada → envolvidos; validação parada → liderança em janela
     t = _nova(cliente, h["lia"], equipe_id, responsavel_id=ids["beto"])
-    _mover(cliente, h["beto"], t["numero"], "iniciar")
-    _mover(cliente, h["beto"], t["numero"], "entregar")
+    iniciar(cliente, h["beto"], h["lia"], t["numero"])
+    assert entregar(cliente, h["beto"], t["numero"]).status_code == 200
     with FabricaSessao() as s:
         tarefa = s.scalar(select(servico_tarefas.Tarefa).where(servico_tarefas.Tarefa.numero == t["numero"]))
         tarefa.entregue_em = datetime.now(timezone.utc) - timedelta(days=3)
@@ -280,7 +289,7 @@ def test_resumo_traz_envolvidos_e_contagens_do_cartao(cliente, equipe):
     assert [p["nome"] for p in item["responsaveis"]] == ["Beto Membro", "Ana Executora"]
     assert (item["comentarios"], item["anexos"]) == (2, 1)
     assert item["criado_em"] and item["iniciada_em"] is None
-    _mover(cliente, h["beto"], n, "iniciar")
+    iniciar(cliente, h["beto"], h["lia"], n)
     detalhe = cliente.get(f"{URL}/{n}", headers=h["beto"]).json()
     assert detalhe["iniciada_em"] is not None and detalhe["comentarios"] == 2
 
@@ -391,9 +400,9 @@ def test_varios_responsaveis_na_criacao_e_na_edicao(cliente, equipe):
     ids, h, equipe_id = equipe
     t = _nova(cliente, h["lia"], equipe_id, responsaveis_ids=[ids["ana"], ids["beto"]])
     assert t["responsavel"]["id"] == ids["ana"] and [p["id"] for p in t["responsaveis"]] == [ids["ana"], ids["beto"]]
-    # Os dois veem a tarefa e executam (iniciam) com os mesmos poderes
+    # Os dois veem a tarefa e executam (pedem a aprovação da RDM) com os mesmos poderes
     for quem in ("ana", "beto"):
-        assert "iniciar" in cliente.get(f"{URL}/{t['numero']}", headers=h[quem]).json()["acoes"]
+        assert "solicitar_aprovacao" in cliente.get(f"{URL}/{t['numero']}", headers=h[quem]).json()["acoes"]
     # Edição: sem responsáveis é recusada; trocar a lista mantém o principal se ele ficar
     corpo = {"titulo": t["titulo"], "prioridade": "normal", "versao": t["versao"]}
     assert cliente.put(f"{URL}/{t['numero']}", json={**corpo, "responsaveis_ids": []}, headers=h["lia"]).status_code == 422
@@ -469,8 +478,8 @@ def test_responder_a_um_comentario_cita_o_original_e_vai_para_o_topo(cliente, eq
     topo = cliente.get(f"{URL}/{n}/linha-do-tempo", params={"filtro": "comentarios"}, headers=h["lia"]).json()["itens"][0]
     assert topo["texto"] == "Já pedi ao jurídico." and topo["dados"]["resposta_a"] == original["id"]
     # Também se responde a um registro de entrega para validação (ex.: o link do Forms enviado ao entregar)
-    assert _mover(cliente, h["ana"], n, "iniciar").status_code == 200
-    assert _mover(cliente, h["ana"], n, "entregar", "Segue o link do Forms para validação: https://forms.cloud.microsoft/r/abc").status_code == 200
+    assert iniciar(cliente, h["ana"], h["lia"], n).status_code == 200
+    assert entregar(cliente, h["ana"], n, "Segue o link do Forms para validação: https://forms.cloud.microsoft/r/abc").status_code == 200
     entrega = next(i for i in cliente.get(f"{URL}/{n}/linha-do-tempo", headers=h["lia"]).json()["itens"] if i["tipo"] == "entregue")
     r = cliente.post(f"{URL}/{n}/comentarios", data={"texto": "Respondi o formulário.", "em_resposta_a": entrega["id"]}, headers=h["lia"])
     assert r.status_code == 201, r.text
@@ -503,8 +512,8 @@ def test_devolver_aceita_html_do_editor_rico_sanitizado(cliente, equipe):
     ids, h, equipe_id = equipe
     t = _nova(cliente, h["lia"], equipe_id, responsavel_id=ids["ana"])
     n = t["numero"]
-    _mover(cliente, h["ana"], n, "iniciar")
-    _mover(cliente, h["ana"], n, "entregar")
+    iniciar(cliente, h["ana"], h["lia"], n)
+    assert entregar(cliente, h["ana"], n).status_code == 200
     # Editor vazio (`<p></p>`) é o mesmo que sem motivo
     assert _mover(cliente, h["lia"], n, "devolver", "<p></p>").status_code == 400
     html = "<p>Ajustar a <strong>cláusula 7</strong>:</p><ul><li>prazo</li></ul><script>alert(1)</script>"

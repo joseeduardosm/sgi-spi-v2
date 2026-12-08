@@ -114,4 +114,12 @@ describe('funções das visões do quadro', () => {
     expect(acaoEntre('em_andamento', 'concluida', true)).toBe('entregar');
     expect(acaoEntre('a_fazer', 'em_validacao', false)).toBeNull();
   });
+
+  it('subtarefa: inicia direto e conclui sem validação', () => {
+    expect(acaoEntre('a_fazer', 'em_andamento', false, true)).toBe('iniciar');
+    expect(acaoEntre('em_andamento', 'concluida', false, true)).toBe('concluir_subtarefa');
+    expect(acaoEntre('atrasado', 'concluida', false, true)).toBe('concluir_subtarefa');
+    expect(acaoEntre('a_fazer', 'em_aprovacao', false, true)).toBeNull();
+    expect(acaoEntre('em_andamento', 'em_validacao', false, true)).toBeNull();
+  });
 });

@@ -36,7 +36,7 @@ export type StatusTarefa = 'a_fazer' | 'em_aprovacao' | 'em_andamento' | 'atrasa
 /** Prioridades possíveis de uma tarefa. */
 export type PrioridadeTarefa = 'baixa' | 'normal' | 'alta' | 'critica';
 /** Ações que movem a tarefa no fluxo (enviadas a POST /tarefas/{numero}/mover). */
-export type AcaoPipeline = 'iniciar' | 'solicitar_aprovacao' | 'cancelar_aprovacao' | 'pausar' | 'pausar_atrasado' | 'entregar' | 'entregar_atrasado' | 'validar' | 'devolver' | 'concluir' | 'reabrir';
+export type AcaoPipeline = 'iniciar' | 'solicitar_aprovacao' | 'cancelar_aprovacao' | 'pausar' | 'pausar_atrasado' | 'entregar' | 'entregar_atrasado' | 'validar' | 'devolver' | 'concluir' | 'reabrir' | 'concluir_subtarefa';
 
 /** Situações na ordem das colunas do quadro, com o texto mostrado ao usuário. */
 export const STATUS: { valor: StatusTarefa; rotulo: string }[] = [
@@ -303,7 +303,19 @@ const DIA_MS = 86_400_000;
 /** Movimento entre colunas → ação do pipeline. Sem equipe, "concluir" é a própria entrega; com equipe, a API confere a liderança. */
 // A chave "origem>destino" aponta para a ação; movimentos sem ação (ex.:
 // a fazer → em validação) devolvem null e a tela desfaz o arrasto.
-export function acaoEntre(de: StatusTarefa, para: StatusTarefa, semEquipe: boolean): AcaoPipeline | null {
+export function acaoEntre(de: StatusTarefa, para: StatusTarefa, semEquipe: boolean, subtarefa = false): AcaoPipeline | null {
+  // Subtarefa (decisão de 2026-12-08): sem RDM e sem validação; inicia direto e conclui (também da coluna Atrasado)
+  if (subtarefa) {
+    const daSubtarefa: Record<string, AcaoPipeline> = {
+      'a_fazer>em_andamento': 'iniciar',
+      'em_andamento>a_fazer': 'pausar',
+      'atrasado>a_fazer': 'pausar_atrasado',
+      'em_andamento>concluida': 'concluir_subtarefa',
+      'atrasado>concluida': 'concluir_subtarefa',
+      'concluida>em_andamento': 'reabrir',
+    };
+    return daSubtarefa[`${de}>${para}`] ?? null;
+  }
   const mapa: Record<string, AcaoPipeline> = {
     'a_fazer>em_andamento': 'iniciar',          // tarefa sem equipe
     'a_fazer>em_aprovacao': 'solicitar_aprovacao', // tarefa com equipe

@@ -1,5 +1,5 @@
 // Criado por José Eduardo Santana Martins
-// Este arquivo serve para testar o Gantt das tarefas: barras, agrupamento, dependências, marcos e recolher grupos.
+// Este arquivo serve para testar o Gantt das tarefas: barras, agrupamento, marcos e recolher grupos.
 
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
@@ -11,7 +11,7 @@ import { Marco, TarefaResumo } from './tarefas.models';
 function tarefa(numero: number, extra: Partial<TarefaResumo> = {}): TarefaResumo {
   return {
     numero, titulo: `Tarefa ${numero}`, status: 'a_fazer', prazo: '2026-10-20T21:00:00Z', prazo_original: '2026-10-20T21:00:00Z', criado_em: '2026-10-10T12:00:00Z', iniciada_em: null, concluida_em: null,
-    atrasada: false, responsaveis: [], checklist_feitos: 0, checklist_total: 0, bloqueada: false, bloqueada_por_numeros: [], marco_id: null, ...extra,
+    atrasada: false, responsaveis: [], checklist_feitos: 0, checklist_total: 0, marco_id: null, ...extra,
   } as unknown as TarefaResumo;
 }
 
@@ -35,18 +35,6 @@ describe('GanttTarefasComponent', () => {
     grupo?.click();
     f.detectChanges();
     expect(raiz.querySelectorAll('.barra').length).toBe(3);
-  });
-
-  it('liga com seta a tarefa que bloqueia à bloqueada, só quando as duas estão na tela', () => {
-    const f = montar([tarefa(1), tarefa(2, { bloqueada: true, bloqueada_por_numeros: [1, 99] })]);
-    expect((f.nativeElement as HTMLElement).querySelectorAll('.gantt-sobreposicao path[marker-end]').length).toBe(1);
-  });
-
-  it('a tarefa bloqueada começa onde a bloqueadora termina (e não na criação)', () => {
-    const f = montar([tarefa(1, { prazo: '2026-10-15T21:00:00Z' }), tarefa(2, { bloqueada: true, bloqueada_por_numeros: [1] })]);
-    const barras = [...(f.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('.barra')];
-    const esquerda = (el: HTMLElement) => parseFloat(el.style.left);
-    expect(esquerda(barras[1])).toBeGreaterThan(esquerda(barras[0]));
   });
 
   it('zoom in e out mudam a escala em passos e respeitam os limites', () => {

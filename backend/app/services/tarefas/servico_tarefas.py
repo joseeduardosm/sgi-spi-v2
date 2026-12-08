@@ -154,6 +154,8 @@ def acoes(sessao: Session, usuario: Usuario, tarefa: Tarefa) -> list[str]:
     executor = usuario.id in envolvidos(tarefa) or lider
     s = tarefa.status
     lista: list[str] = []
+    if tarefa.tarefa_pai_id is not None:
+        return _acoes_subtarefa(sessao, usuario, tarefa, lider, editor, executor)
     if editor and s != "concluida":
         lista += ["editar", "prazo", "transferir"]
     if editor:
@@ -207,6 +209,40 @@ def acoes(sessao: Session, usuario: Usuario, tarefa: Tarefa) -> list[str]:
         permitidas = {"comentar"} | ({"editar", "prazo", "transferir"} if lider and s != "concluida" else set())
         lista = [a for a in lista if a in permitidas]
     return lista
+
+
+def _acoes_subtarefa(sessao: Session, usuario: Usuario, tarefa: Tarefa, lider: bool, editor: bool, executor: bool) -> list[str]:
+    """Subtarefa (decisão de 2026-12-08): sem RDM e sem validação. Não iniciado → Em andamento → (Atrasado) → Concluída.
+
+    Inicia direto (mesmo sendo de equipe) e quem executa ou a liderança conclui. Reabrir só com a tarefa principal ainda aberta.
+    """
+    s = tarefa.status
+    lista: list[str] = []
+    if editor and s != "concluida":
+        lista += ["editar", "prazo", "transferir"]
+    if editor:
+        lista.append("comentar")
+    if executor and s == "a_fazer":
+        lista.append("iniciar")
+    if executor and s == "em_andamento":
+        lista += ["pausar", "concluir_subtarefa"]
+    if executor and s == "atrasado":
+        lista += ["pausar_atrasado", "concluir_subtarefa"]
+    if lider and s == "concluida":
+        mae = sessao.get(Tarefa, tarefa.tarefa_pai_id)
+        if mae is not None and mae.status not in ("em_validacao", "concluida"):
+            lista.append("reabrir")
+    if lider or usuario.id == tarefa.criado_por_id:
+        lista.append("excluir")
+    if tarefa.controlada_externamente:
+        permitidas = {"comentar"} | ({"editar", "prazo", "transferir"} if lider and s != "concluida" else set())
+        lista = [a for a in lista if a in permitidas]
+    return lista
+
+
+def subtarefas_abertas(sessao: Session, mae: Tarefa) -> list[Tarefa]:
+    """Subtarefas da tarefa principal ainda não concluídas (as controladas por outro módulo também contam)."""
+    return list(sessao.scalars(select(Tarefa).where(Tarefa.tarefa_pai_id == mae.id, Tarefa.status != "concluida").order_by(Tarefa.numero)))
 
 
 def _exigir_nao_concluida(tarefa: Tarefa, acao: str) -> None:
@@ -485,6 +521,7 @@ ACOES_PIPELINE = {
     "devolver": ("em_validacao", "em_andamento"),
     "concluir": (None, "concluida"),
     "reabrir": ("concluida", "em_andamento"),
+    "concluir_subtarefa": ("em_andamento", "concluida"),           # subtarefa: sem validação (também da coluna Atrasado)
 }
 EXIGEM_MOTIVO = ("devolver", "reabrir")
 
@@ -562,6 +599,8 @@ def mover(sessao: Session, autor: Usuario, tarefa: Tarefa, acao: str, texto: str
     _versao(tarefa, versao)
     if acao not in acoes(sessao, autor, tarefa):
         de = ROTULOS_STATUS[tarefa.status]
+        if acao == "reabrir" and tarefa.tarefa_pai_id is not None and tarefa.status == "concluida" and eh_lider(sessao, autor, tarefa):
+            raise ErroTarefa("A tarefa principal está em validação ou concluída: reabra a tarefa principal antes de reabrir a subtarefa.", 409, "conflito")
         # Mensagens que dizem o motivo certo (a genérica deixava a pessoa sem saber se era a situação da tarefa ou a permissão)
         if tarefa.controlada_externamente:
             raise ErroTarefa("Esta tarefa é controlada por outro módulo (ex.: Contratos): ela avança e conclui por lá, e aqui só dá para comentar.", 403, "sem_permissao")
@@ -579,6 +618,12 @@ def mover(sessao: Session, autor: Usuario, tarefa: Tarefa, acao: str, texto: str
         raise ErroTarefa("O texto passa de 4000 caracteres.")
     if acao in EXIGEM_MOTIVO and not texto:
         raise ErroTarefa("Informe o motivo.")
+    # A tarefa principal só vai para validação sem subtarefas abertas (decisão de 2026-12-08)
+    if acao in ("entregar", "entregar_atrasado") and tarefa.tarefa_pai_id is None:
+        abertas = subtarefas_abertas(sessao, tarefa)
+        if abertas:
+            raise ErroTarefa(f"Conclua as subtarefas antes de entregar a tarefa para validação. Ainda abertas: {_numeros(abertas)}.", 409,
+                             "subtarefas_abertas")
     de, para = tarefa.status, ACOES_PIPELINE[acao][1]
     # Tarefa sem equipe não passa por validação: a entrega já conclui
     if acao == "entregar" and tarefa.equipe is None:
@@ -620,6 +665,7 @@ def mover(sessao: Session, autor: Usuario, tarefa: Tarefa, acao: str, texto: str
         "devolver": "Entrega devolvida",
         "concluir": "Tarefa concluída pela liderança",
         "reabrir": "Tarefa reaberta",
+        "concluir_subtarefa": "Subtarefa concluída",
     }
     if acao == "entregar" and para == "concluida":
         tipo, titulos["entregar"] = "status", "Tarefa concluída"

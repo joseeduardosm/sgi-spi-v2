@@ -22,6 +22,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+import logging
+
 from app.core.banco import agora_utc, hoje_sao_paulo
 from app.models.protocolo import SequenciaProtocolo, TipoProtocolo
 from app.models.tarefas import AnexoEventoTarefa, RdmTarefa, Tarefa
@@ -33,6 +35,8 @@ from app.services.servico_auditoria import auditar
 from app.services.tarefas import pdf_rdm
 from app.services.tarefas import servico_tarefas as tarefas
 from app.services.tarefas.servico_tarefas import ErroTarefa
+
+registro_log = logging.getLogger(__name__)
 
 NOME_TIPO = "RDM SGI"
 CHAVE_TIPO = "rdm sgi"
@@ -268,66 +272,58 @@ def _buscar_usuario_por_nome(sessao: Session, nome: str) -> Usuario | None:
     )
 
 
-def _criar_subtarefas_rdm(sessao: Session, autor: Usuario, tarefa: Tarefa, formulario: FormularioRdm, rdm: "RdmTarefa") -> None:
-    """Cria subtarefas para as seções 7–11 da RDM com prefixo 'RDM SGI XXXXX/AAAA - '."""
-    prazo_mae = tarefa.prazo or agora_utc() + timedelta(days=7)
-    # Prefixo padrão: "RDM SGI 00001/2026 - " (ou só "RDM SGI - " enquanto sem número)
-    prefixo = f"RDM SGI {rdm.numero} - " if rdm.numero else "RDM SGI - "
+def _criar_subtarefas_rdm(sessao: Session, autor: Usuario, tarefa: Tarefa, formulario: FormularioRdm, rdm: "RdmTarefa") -> list[str]:
+    """RDM aprovada: as atividades das seções 7–11 viram subtarefas em Não iniciado (decisão de 2026-12-08).
 
-    def _sub(titulo: str, responsavel_nome: str, prazo_override=None) -> None:
-        # Limita o tamanho, descontando o prefixo já incluído no título
-        titulo = titulo.strip()[:300]
+    Título com o prefixo "RDM SGI XXXXX/AAAA - ". Responsáveis: os da tarefa principal (`criar_subtarefa` herda) e, quando a
+    linha indica alguém encontrado pelo nome, essa pessoa também. Prazo: a data da linha (no máximo o da principal, que é o fim
+    da janela); sem data, o da principal. Devolve as falhas (uma por linha), que a aprovação registra no histórico.
+    """
+    from app.services.tarefas import servico_subtarefas
+
+    prefixo = f"RDM SGI {rdm.numero} - " if rdm.numero else "RDM SGI - "
+    falhas: list[str] = []
+
+    def _sub(titulo: str, responsavel_nome: str = "", data: date | None = None) -> None:
+        titulo = titulo.strip()
         if not titulo:
             return
+        prazo = None
+        if data:
+            prazo = datetime(data.year, data.month, data.day, 23, 59, tzinfo=ZoneInfo("America/Sao_Paulo"))
+            if tarefa.prazo is not None and tarefas._comparavel(prazo) > tarefas._comparavel(tarefa.prazo):
+                prazo = tarefa.prazo
         resp = _buscar_usuario_por_nome(sessao, responsavel_nome)
-        tarefas.criar(sessao, autor, DadosTarefa(
-            titulo=titulo, descricao="", prazo=prazo_override or prazo_mae,
-            equipe_id=tarefa.equipe_id,
-            responsaveis_ids=(resp.id,) if resp else (),
-            tarefa_pai_id=tarefa.id, automatica=True,
-        ))
+        try:
+            servico_subtarefas.criar_subtarefa(sessao, autor, tarefa, servico_subtarefas.DadosSubtarefa(
+                titulo=titulo[:200], prazo=prazo, responsaveis_ids=(resp.id,) if resp else ()))
+        except ErroTarefa as erro:
+            falhas.append(f"{titulo[:80]}: {erro}")
 
-    # Seção 7 — Plano de execução (cada tarefa vira subtarefa com data própria)
+    # Seção 7 — Plano de execução
     for a in formulario.plano_execucao:
         if a.atividade.strip():
-            prazo_sub = a.data_fim or prazo_mae
-            # Converte date para datetime com fuso UTC se necessário
-            if hasattr(prazo_sub, 'hour') is False:
-                from datetime import datetime, timezone
-                prazo_sub = datetime(prazo_sub.year, prazo_sub.month, prazo_sub.day, 23, 59, 0, tzinfo=timezone.utc)
-            _sub(prefixo + a.atividade, "", prazo_sub)
-
+            _sub(prefixo + a.atividade.strip(), "", a.data_fim)
     # Seção 8 — Plano de comunicação
     for l in formulario.comunicacao:
         if l.quem.strip():
             partes = [p for p in [l.quem, l.momento, l.meio] if p.strip()]
-            titulo = prefixo + "Comunicar: " + " — ".join(partes)
-            prazo_sub = None
-            if l.data:
-                from datetime import datetime, timezone
-                prazo_sub = datetime(l.data.year, l.data.month, l.data.day, 23, 59, 0, tzinfo=timezone.utc)
-            _sub(titulo, l.responsavel, prazo_sub)
-
+            _sub(prefixo + "Comunicar: " + " — ".join(partes), l.responsavel, l.data)
     # Seção 9 — Rollback (cada atividade de remediação)
     for l in formulario.rollback:
         if l.atividade.strip():
             _sub(prefixo + l.atividade.strip() + " (Rollback)", l.executor)
-
     # Seção 10 — Gestão do conhecimento (ações que não são NÃO SE APLICA)
     for l in formulario.conhecimento:
         if l.acao.strip() and l.acao != "NÃO SE APLICA":
-            prazo_sub = None
-            if l.data:
-                from datetime import datetime, timezone
-                prazo_sub = datetime(l.data.year, l.data.month, l.data.day, 23, 59, 0, tzinfo=timezone.utc)
-            _sub(prefixo + f"{l.acao}: {l.tipo_documento}", l.responsavel, prazo_sub)
-
+            _sub(prefixo + f"{l.acao}: {l.tipo_documento}", l.responsavel, l.data)
     # Seção 11 — Complementares: responsável pela execução e pela análise técnica
     x = formulario.complementares
     if x.responsavel_execucao.strip():
         _sub(prefixo + f"Executar mudança: {formulario.titulo}", x.responsavel_execucao)
     if x.responsavel_analise_tecnica.strip():
         _sub(prefixo + f"Análise técnica: {formulario.titulo}", x.responsavel_analise_tecnica)
+    return falhas
 
 
 def _exigir_decisao(sessao: Session, autor: Usuario, tarefa: Tarefa) -> RdmTarefa:
@@ -485,10 +481,14 @@ def aprovar(sessao: Session, autor: Usuario, tarefa: Tarefa) -> RdmTarefa:
             dados={"tarefa": tarefa.numero, "email": resultado_email})
     # Subtarefas para seções 7-11 (criadas na mesma transação, antes do commit)
     if tarefa.status == "em_andamento":
+        # Falha numa subtarefa não desfaz a aprovação: fica registrada no histórico da tarefa e no log
         try:
-            _criar_subtarefas_rdm(sessao, autor, tarefa, formulario, rdm)
-        except Exception:
-            pass  # Falha na criação de subtarefas não desfaz a aprovação
+            falhas = _criar_subtarefas_rdm(sessao, autor, tarefa, formulario, rdm)
+        except Exception as erro:  # noqa: BLE001
+            registro_log.exception("Falha ao criar as subtarefas da %s", rotulo(rdm))
+            falhas = [f"erro inesperado: {erro}"]
+        if falhas:
+            tarefas._evento(sessao, tarefa, "rdm", autor, "Subtarefas da RDM não criadas", "\n".join(falhas))
     sessao.commit()
     # O PDF também vai para o número do Protocolo, que passa a "utilizado" (o `anexar` grava por conta própria)
     if rdm.numero_protocolo_id is not None:

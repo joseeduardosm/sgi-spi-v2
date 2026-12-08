@@ -311,6 +311,7 @@
               @if (pode('validar')) { <button type="button" class="acao-positiva" (click)="executar('validar')">Validar</button> }
               @if (pode('devolver')) { <button type="button" class="acao-recusar" (click)="executar('devolver')">Devolver</button> }
               @if (pode('concluir')) { <button type="button" class="acao-positiva" (click)="executar('concluir')">Concluir</button> }
+              @if (pode('concluir_subtarefa')) { <button type="button" class="acao-positiva" (click)="executar('concluir_subtarefa')">Concluir</button> }
               @if (pode('pausar')) { <button type="button" class="acao-secundaria" (click)="executar('pausar')">Voltar para A fazer</button> }
               @if (pode('reabrir')) { <button type="button" class="acao-secundaria" (click)="executar('reabrir')">Reabrir</button> }
               <!-- RDM: botão em Em aprovação abre o formulário para preencher/reenviar; liderança clica para analisar -->

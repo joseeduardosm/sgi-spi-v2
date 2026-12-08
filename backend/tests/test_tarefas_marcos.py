@@ -38,6 +38,7 @@ from app.core.banco import FabricaSessao
 from app.models.notificacao import EntregaNotificacao, Notificacao
 from app.services.tarefas import servico_marcos
 from tests.apoio_rh import simular_smtp
+from tests.apoio_tarefas import entregar, iniciar
 from tests.test_tarefas import URL, _nova, equipe  # noqa: F401  (fixture da equipe)
 
 
@@ -58,9 +59,9 @@ def _avisos(prefixo: str) -> list[int]:
 
 
 def _concluir(cliente, h, numero, responsavel="ana"):
-    """Leva a tarefa até "Concluída" pelo fluxo normal: iniciar, entregar (executor) e validar (liderança)."""
-    cliente.post(f"{URL}/{numero}/mover", json={"acao": "iniciar"}, headers=h[responsavel])
-    assert cliente.post(f"{URL}/{numero}/mover", json={"acao": "entregar"}, headers=h[responsavel]).status_code == 200
+    """Leva a tarefa até "Concluída" pelo fluxo normal: RDM aprovada, subtarefas concluídas, entregar (executor) e validar (liderança)."""
+    iniciar(cliente, h[responsavel], h["lia"], numero)
+    assert entregar(cliente, h[responsavel], numero).status_code == 200
     assert cliente.post(f"{URL}/{numero}/mover", json={"acao": "validar"}, headers=h["lia"]).status_code == 200
 
 

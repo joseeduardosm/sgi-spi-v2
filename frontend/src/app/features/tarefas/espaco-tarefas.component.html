@@ -200,7 +200,7 @@
       @if (!d.itens.length && !podeCriar()) {
         <p class="estado-vazio">Nenhuma tarefa por aqui.</p>
       } @else {
-        <app-quadro-tarefas [cartoesGrandes]="cartoesGrandes()" [itens]="filtradas()" [estagios]="estagios()" [comRaias]="raias()" [cargas]="pessoasCarga()" [lider]="lider()" [podeCriar]="podeCriar()"
+        <app-quadro-tarefas [cartoesGrandes]="cartoesGrandes()" [itens]="filtradas()" [estagios]="estagios()" [comRaias]="raias()" [cargas]="pessoasCarga()" [lider]="lider()" [podeCriar]="podeCriar()" [subtarefas]="escopo().tipo === 'subtarefas'"
                             [destacado]="destacado()" (abrir)="abrirTarefa($event)" (mover)="mover($event)" (criar)="criarRapida($event)" />
       }
     }

@@ -42,6 +42,7 @@ from app.core.banco import FabricaSessao, hoje_sao_paulo
 from app.models.protocolo import NumeroProtocolo
 from app.models.tarefas import EventoTarefa, Tarefa
 from app.services import servico_smtp
+from tests.apoio_tarefas import entregar
 from tests.conftest import cabecalho, criar_usuario
 
 URL = "/api/tarefas"
@@ -160,8 +161,16 @@ def test_enviar_numera_pelo_protocolo_e_aprovar_gera_pdf_e_email(cliente, cenari
         evento = s.scalar(select(EventoTarefa).where(EventoTarefa.titulo.like("%aprovada")))
         assert evento is not None and len(evento.anexos) == 1
         assert s.scalar(select(NumeroProtocolo).where(NumeroProtocolo.numero == 1)).estado == "utilizado"
-    # Executada a mudança: entregar e validar normalmente → RDM concluída (verde)
-    assert cliente.post(f"{URL}/{cen['numero']}/mover", json={"acao": "entregar"}, headers=cen["h"]["ana"]).status_code == 200
+    # A aprovação criou as subtarefas da RDM (execução e rollback) em Não iniciado, com a responsável da tarefa principal
+    subs = cliente.get(f"{URL}/{cen['numero']}", headers=cen["h"]["ana"]).json()["subtarefas"]
+    assert sorted(x["titulo"] for x in subs) == [f"RDM SGI 00001/{ano} - Atachar a ISO virtio-win à VM 105",
+                                                  f"RDM SGI 00001/{ano} - Voltar a placa para e1000 (Rollback)"]
+    assert all(x["status"] == "a_fazer" and x["responsavel"]["nome"] == "Ana Executora" for x in subs)
+    # Com subtarefa aberta, a principal não vai para validação
+    r = cliente.post(f"{URL}/{cen['numero']}/mover", json={"acao": "entregar"}, headers=cen["h"]["ana"])
+    assert r.status_code == 409 and r.json()["codigo"] == "subtarefas_abertas"
+    # Executada a mudança: concluir as subtarefas, entregar e validar normalmente → RDM concluída (verde)
+    assert entregar(cliente, cen["h"]["ana"], cen["numero"]).status_code == 200
     assert cliente.post(f"{URL}/{cen['numero']}/mover", json={"acao": "validar"}, headers=cen["h"]["lia"]).status_code == 200
     assert _rdm(cliente, cen)["situacao"] == "concluida"
     lista = cliente.get(f"{URL}/rdms", headers=cen["h"]["ana"]).json()
@@ -178,8 +187,8 @@ def test_reprovar_exige_motivo_e_reenvio_mantem_o_numero(cliente, cenario):
     r = cliente.post(f"{URL}/{cen['numero']}/rdm/reprovar", json={"motivo": "Falta o plano de comunicação."}, headers=cen["h"]["lia"])
     assert r.status_code == 200, r.text
     assert (r.json()["situacao"], r.json()["motivo_reprovacao"], r.json()["tem_pdf"]) == ("reprovada", "Falta o plano de comunicação.", False)
-    # Novo fluxo: após reprovação a tarefa permanece em Em Aprovação (o executor corrige e reenvia)
-    assert cliente.get(f"{URL}/{cen['numero']}", headers=cen["h"]["ana"]).json()["status"] == "em_aprovacao"
+    # Reprovada a RDM, a tarefa volta para "A fazer" (decisão do responsável em 2026-12-08); o executor corrige e reenvia
+    assert cliente.get(f"{URL}/{cen['numero']}", headers=cen["h"]["ana"]).json()["status"] == "a_fazer"
     assert cen["enviados"] == []
     # Corrige e reenvia: mesmo número, volta a pendente
     rdm = _rdm(cliente, cen)

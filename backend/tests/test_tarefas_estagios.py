@@ -28,6 +28,7 @@ exercita as rotas de `app/api/routes/tarefas.py` e o serviço de estágios em
 ===============================================================================
 """
 
+from tests.apoio_tarefas import iniciar
 from tests.test_tarefas import URL, _nova, equipe  # noqa: F401  (fixture da equipe)
 
 
@@ -59,7 +60,8 @@ def test_padrao_e_configuracao_com_regras(cliente, equipe):
     assert _gravar(cliente, h["lia"], equipe_id, [*novo, _estagio("Outra validação", "em_validacao")]).status_code == 400
     assert _gravar(cliente, h["lia"], equipe_id, [novo[0], _estagio("a fazer", "em_andamento"), *novo[3:], novo[2]]).status_code == 400
     assert _gravar(cliente, h["lia"], equipe_id, [novo[0], _estagio("Triagem", "a_fazer"), *novo[3:]]).status_code == 400  # sem "Em andamento"
-    assert _gravar(cliente, h["lia"], equipe_id, novo[:1] + novo[3:]).status_code == 422  # menos de 4 estágios
+    # Menos de 4 estágios (sem "Em andamento"): recusado pela regra das categorias; a lista vazia passou a significar "colunas padrão"
+    assert _gravar(cliente, h["lia"], equipe_id, novo[:1] + novo[3:]).status_code == 400
 
 
 def test_mover_entre_estagios_e_categorias(cliente, equipe):
@@ -72,24 +74,27 @@ def test_mover_entre_estagios_e_categorias(cliente, equipe):
     espera = next(e["id"] for e in _gravar(cliente, h["lia"], equipe_id, novo).json() if e["nome"] == "Aguardando terceiros")
     t = _nova(cliente, h["lia"], equipe_id, responsavel_id=ids["ana"])
     assert t["estagio_id"] == a
-    # Iniciar leva ao primeiro estágio de "em andamento"; trocar de coluna na mesma categoria
-    assert cliente.post(f"{URL}/{t['numero']}/mover", json={"acao": "iniciar"}, headers=h["ana"]).json()["estagio_id"] == b
+    # Iniciar (RDM aprovada) leva ao primeiro estágio de "em andamento"; trocar de coluna na mesma categoria
+    assert iniciar(cliente, h["ana"], h["lia"], t["numero"]).status_code == 200
+    assert cliente.get(f"{URL}/{t['numero']}", headers=h["ana"]).json()["estagio_id"] == b
     r = cliente.post(f"{URL}/{t['numero']}/estagio", json={"estagio_id": espera}, headers=h["ana"])
     assert r.status_code == 200 and r.json()["estagio_id"] == espera and r.json()["status"] == "em_andamento"
     # Outra categoria exige o pipeline; quem não é da tarefa não mexe
     assert cliente.post(f"{URL}/{t['numero']}/estagio", json={"estagio_id": c}, headers=h["ana"]).status_code == 400
     assert cliente.post(f"{URL}/{t['numero']}/estagio", json={"estagio_id": b}, headers=h["caio"]).status_code in (403, 404)
-    # Voltar para "A fazer" e iniciar de novo escolhendo a coluna de destino
-    assert cliente.post(f"{URL}/{t['numero']}/mover", json={"acao": "pausar"}, headers=h["ana"]).json()["estagio_id"] == a
-    r = cliente.post(f"{URL}/{t['numero']}/mover", json={"acao": "iniciar", "estagio_id": espera}, headers=h["ana"])
+    # Uma subtarefa (que inicia direto) escolhe a coluna de destino ao iniciar
+    sub = cliente.get(f"{URL}/{t['numero']}", headers=h["ana"]).json()["subtarefas"][0]["numero"]
+    r = cliente.post(f"{URL}/{sub}/mover", json={"acao": "iniciar", "estagio_id": espera}, headers=h["ana"])
     assert r.status_code == 200 and r.json()["estagio_id"] == espera
-    assert cliente.post(f"{URL}/{t['numero']}/mover", json={"acao": "pausar", "estagio_id": b}, headers=h["ana"]).status_code == 400  # estágio de outra categoria
+    assert cliente.post(f"{URL}/{sub}/mover", json={"acao": "pausar", "estagio_id": b}, headers=h["ana"]).status_code == 400  # estágio de outra categoria
+    # Pausar a principal volta para "A fazer"
+    assert cliente.post(f"{URL}/{t['numero']}/mover", json={"acao": "pausar"}, headers=h["ana"]).json()["estagio_id"] == a
     # A lista também traz o estágio; estágio com tarefa não é excluído
     lista = cliente.get(URL, params={"escopo": "equipe", "equipe_id": equipe_id}, headers=h["lia"]).json()["itens"]
     assert lista[0]["estagio_id"] in (a, espera)
-    # Tentar remover "Aguardando terceiros" com a tarefa dentro falha; depois de tirá-la de lá, a remoção passa
+    # Tentar remover "Aguardando terceiros" com a subtarefa dentro falha; depois de tirá-la de lá, a remoção passa
     sem_espera = [e for e in novo if e["nome"] != "Aguardando terceiros"]
     r = _gravar(cliente, h["lia"], equipe_id, sem_espera)
     assert r.status_code in (400, 409)
-    cliente.post(f"{URL}/{t['numero']}/estagio", json={"estagio_id": b}, headers=h["ana"])
+    cliente.post(f"{URL}/{sub}/estagio", json={"estagio_id": b}, headers=h["ana"])
     assert _gravar(cliente, h["lia"], equipe_id, sem_espera).status_code == 200

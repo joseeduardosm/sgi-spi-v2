@@ -408,10 +408,10 @@ export class EspacoTarefasComponent implements OnInit {
       });
       return;
     }
-    const acao = acaoEntre(t.status, para, !t.equipe);
+    const acao = acaoEntre(t.status, para, !t.equipe, !!t.tarefa_pai_numero);
     if (!acao) {
       this.dialogos.avisar('Movimento não permitido', `Não é possível ir de "${ROTULOS_STATUS[t.status]}" para "${ROTULOS_STATUS[para]}". `
-        + 'Siga o caminho A fazer → Em andamento → Em validação → Concluída.');
+        + (t.tarefa_pai_numero ? 'Subtarefa: A fazer → Em andamento → Concluída.' : 'Siga o caminho A fazer → Em andamento → Em validação → Concluída.'));
       return;
     }
     if (acao === 'devolver' || acao === 'reabrir') {

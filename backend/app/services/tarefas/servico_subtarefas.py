@@ -10,6 +10,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.tarefas import Tarefa
@@ -34,9 +35,10 @@ def criar_subtarefa(sessao: Session, autor: Usuario, mae: Tarefa, dados: DadosSu
     servico.exigir_nao_controlada(mae, "criar subtarefas")
     if mae.tarefa_pai_id is not None:
         raise ErroTarefa("Uma subtarefa não pode ter subtarefas.")
-    # Subtarefas só a partir de Em andamento; criações automáticas pelo sistema (automatica=True) passam direto
-    if mae.status == "a_fazer" and not getattr(dados, "automatica", False):
-        raise ErroTarefa("Não é possível criar subtarefas de uma tarefa 'Não iniciada'. Inicie a tarefa primeiro.", 409, "conflito")
+    # Subtarefas só com a tarefa principal em Em andamento ou Atrasado (decisão de 2026-12-08): antes disso a RDM ainda não foi
+    # aprovada; em validação ou concluída, uma subtarefa nova reabriria o que já foi entregue
+    if mae.status not in ("em_andamento", "atrasado"):
+        raise ErroTarefa(f"Subtarefas só a partir de Em andamento (a tarefa #{mae.numero} está em {servico.ROTULOS_STATUS[mae.status]}).", 409, "conflito")
     prazo = dados.prazo or mae.prazo
     if servico._comparavel(prazo) > servico._comparavel(mae.prazo):
         raise ErroTarefa("O prazo da subtarefa não pode passar do prazo da tarefa mãe.")

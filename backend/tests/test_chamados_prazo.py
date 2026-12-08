@@ -149,3 +149,33 @@ def test_troca_de_servico_e_reabertura_mantem_o_prazo_alterado(cliente, admin):
     r = cliente.post(f"{BASE}/{numero}/nao-resolveu", json={"motivo": "Continua sem imprimir"}, headers=c["cab"]["solicitante"])
     assert r.status_code == 200, r.text
     assert _utc(datetime.fromisoformat(r.json()["solucao"]["vence_em"])) == datetime.fromisoformat(novo)
+
+
+def test_estouro_antigo_sem_prioridade_guardada_volta_a_do_servico(cliente, admin):
+    """Estouro de antes da regra (sem a prioridade anterior guardada): ao alterar o prazo, volta a prioridade padrão do serviço."""
+    c = _preparar(cliente, admin)
+    numero = _assumido(cliente, c)
+    with FabricaSessao() as sessao:
+        chamado = sessao.scalar(select(Chamado).where(Chamado.numero == numero))
+        padrao = chamado.prioridade
+        chamado.prazo_ttr = datetime.now(UTC) - timedelta(hours=1)
+        chamado.ttr_estourado_em = datetime.now(UTC) - timedelta(minutes=30)
+        chamado.prioridade, chamado.prioridade_origem = "urgente", "sla"
+        sessao.commit()
+    r = _alterar(cliente, c["cab"]["tecnico"], numero, _futuro())
+    assert r.status_code == 200, r.text
+    assert (r.json()["prioridade"], r.json()["prioridade_origem"]) == (padrao, "categoria")
+
+
+def test_painel_usa_so_o_prazo_de_solucao(cliente, admin):
+    """O atendimento estourado (ninguém assumiu) não pinta o painel: a coluna Prazo final, a cor e a ordem seguem o prazo de solução."""
+    c = _preparar(cliente, admin)
+    numero = _abrir(cliente, c["cab"]["solicitante"], c["ids"]["categoria"]).json()["numero"]
+    with FabricaSessao() as sessao:
+        chamado = sessao.scalar(select(Chamado).where(Chamado.numero == numero))
+        chamado.prazo_tto = datetime.now(UTC) - timedelta(days=2)
+        chamado.tto_estourado_em = datetime.now(UTC) - timedelta(days=2)
+        chamado.prazo_ttr = datetime.now(UTC) + timedelta(days=5)
+        sessao.commit()
+    item = next(i for i in cliente.get(f"{BASE}/painel", headers=c["cab"]["tecnico"]).json()["itens"] if i["numero"] == numero)
+    assert item["estourado"] is False and item["nivel"] != "perigo"

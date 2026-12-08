@@ -60,7 +60,8 @@ def _estado(sessao: Session, setores: set[int] | None, area: str) -> EstadoPaine
     itens: list[tuple[tuple, ItemPainel]] = []
     for c in itens_db:
         r = montador.resumo(c)
-        prazos = [p for p in (r["atendimento"], r["solucao"]) if p.nivel not in ("sem", "cumprido")]
+        # Só o prazo de solução (decisão de 2026-12-08): a coluna Prazo final, a cor da linha e a ordem seguem o mesmo prazo
+        prazos = [p for p in (r["solucao"],) if p.nivel not in ("sem", "cumprido")]
         pior = max(prazos, key=lambda p: (_GRAVIDADE[p.nivel], p.percentual or 0), default=None)
         nivel = pior.nivel if pior else "sem"
         item = ItemPainel(

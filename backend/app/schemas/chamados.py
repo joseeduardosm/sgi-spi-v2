@@ -647,7 +647,7 @@ class ItemPainel(BaseModel):
     status_base: StatusBase
     status_nome: str
     prioridade: Prioridade
-    nivel: NivelPainel = Field(description="Cor da linha: o pior entre os prazos de atendimento e de solução.")
+    nivel: NivelPainel = Field(description="Cor da linha e da coluna Prazo final: o prazo de solução (desde 2026-12-08; antes, o pior entre atendimento e solução).")
     percentual: int | None = Field(None, description="Quanto do prazo que define a cor já foi consumido.")
     estourado: bool
     pausado: bool

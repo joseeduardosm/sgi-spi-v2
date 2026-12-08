@@ -160,10 +160,14 @@ def alterar_prazo_solucao(sessao: Session, usuario: Usuario, p: Papeis, numero: 
     if estourado:
         chamado.ttr_estouro_registrado_em = chamado.ttr_estouro_registrado_em or chamado.ttr_estourado_em or agora
         chamado.ttr_estourado_em = None
-        # Volta a prioridade de antes do "Urgente" automático (se ninguém a mudou depois)
+        # Volta a prioridade de antes do "Urgente" automático (se ninguém a mudou depois). Estouro de antes desta regra não
+        # guardou a anterior: volta a padrão do serviço (decisão de 2026-12-08)
         if chamado.prioridade_origem == "sla" and chamado.prioridade_antes_estouro:
             chamado.prioridade = chamado.prioridade_antes_estouro
             chamado.prioridade_origem = chamado.prioridade_origem_antes_estouro or "responsavel"
+        elif chamado.prioridade_origem == "sla" and chamado.servico is not None:
+            chamado.prioridade = parametros.efetiva(chamado.servico).prioridade_padrao
+            chamado.prioridade_origem = "categoria"
         chamado.prioridade_antes_estouro = chamado.prioridade_origem_antes_estouro = None
 
     chamado.prazos_alterados.append(PrazoAlteradoChamado(

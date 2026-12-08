@@ -254,7 +254,7 @@ Erros no formato `{"detalhe", "codigo"}`. Telas: `/chamados` (abrir), `/chamados
 - **Prazo de solução alterado** (`POST /{numero}/prazo-solucao`, decisão de 2026-12-08): além do SLA aplicado na abertura, o prazo de solução pode ser trocado por uma data e hora no futuro, com justificativa (mínimo 10 caracteres). O prazo de atendimento não muda.
   - **Quem:** o responsável pelo chamado e a gestão da fila (líder do setor que atende, ou de um setor acima, e administradores do módulo). `acoes.alterar_prazo` diz se a pessoa pode; `solucao.alterado` marca o prazo definido à mão.
   - **Registro:** acompanhamento público "Prazo de solução alterado de X para Y" com a justificativa, auditoria (`chamados.prazo_solucao`), histórico em `chamados_prazos_alterados` e aviso ao solicitante (evento `chamados.prazo_alterado`; o responsável também, se não foi ele).
-  - **Indicadores:** valem pelo prazo alterado. Prazo já estourado pode ser alterado: sai do selo e a prioridade volta à de antes do Urgente automático, mas o estouro fica registrado (`ttr_estouro_registrado_em`) e o chamado conta como fora do prazo.
+  - **Indicadores:** valem pelo prazo alterado. Prazo já estourado pode ser alterado: sai do selo e a prioridade volta à de antes do Urgente automático (estouro anterior a 2026-12-08, sem a anterior guardada: a padrão do serviço), mas o estouro fica registrado (`ttr_estouro_registrado_em`) e o chamado conta como fora do prazo.
   - **Mantido:** na troca de serviço, na reabertura ("Não resolveu", se ainda no futuro) e na retomada do pendente (não é empurrado pelo tempo parado; o prazo alterado durante a pausa é o definitivo).
   - **Tela:** "Alterar prazo" no bloco do prazo de Solução do detalhe, com data e hora e justificativa; "· alterado" ao lado do vencimento.
 - **Pendente** (`POST /{numero}/pendente`, `motivo` opcional): pausa o prazo de solução. Ao retomar (`POST /{numero}/retomar`), ou quando o
@@ -400,7 +400,7 @@ na tela: vem da categoria.
 - **Voz** (com `voz` ligada): "Novo chamado de Maria Aparecida", "Chamado 123 assumido por João Silva", "Chamado 123 resolvido",
   "Chamado 123 reaberto" e "Chamado 123 transferido para este painel"; a linha que mudou ganha destaque por 8 s. Ao abrir ou recarregar o
   painel nada é falado; o chamado transferido para outro setor só sai da lista.
-- Colunas possíveis, nesta ordem: `abertura`, `titulo`, `usuario`, `responsavel` (Técnico responsável), `local`, `espera`, `prazo` (Prazo final: prazo de solução vigente, do SLA ou alterado, com a situação embaixo); o título é obrigatório. Padrão e layout gravado em 2026-12-08 (migração `c2e6a8f4b0d3`): Abertura | Título | Usuário | Técnico responsável | Espera | Prazo final. A coluna `situacao` saiu (`422` se enviada).
+- Colunas possíveis, nesta ordem: `abertura`, `titulo`, `usuario`, `responsavel` (Técnico responsável), `local`, `espera`, `prazo` (Prazo final: prazo de solução vigente, do SLA ou alterado, com a situação embaixo). A cor da linha, a coluna Prazo final e a ordem seguem **só o prazo de solução** (desde 2026-12-08; antes, o pior entre atendimento e solução); o título é obrigatório. Padrão e layout gravado em 2026-12-08 (migração `c2e6a8f4b0d3`): Abertura | Título | Usuário | Técnico responsável | Espera | Prazo final. A coluna `situacao` saiu (`422` se enviada).
 
 ### Chamados do RH (Nomeação e Exoneração)
 - `rh_destino`: `glpi` (padrão, como hoje), `chamados` ou `na_data`. Com `na_data`, o RH segue a data "Atendimento no SGI a partir de"

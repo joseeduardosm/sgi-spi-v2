@@ -18,8 +18,16 @@ describe('aplicarConfiguracao', () => {
   ];
   const ids = (itens: ItemNavegacao[]): string[] => itens.flatMap((i) => [i.id, ...(i.filhos ?? []).map((f) => `${i.id}>${f.id}`)]);
 
-  it('sem configuração devolve o menu do código', () => {
-    expect(ids(aplicarConfiguracao(codigo(), []))).toEqual(['inicio', 'modulos', 'modulos>contratos', 'modulos>rh', 'modulos>ramais', 'usuarios']);
+  it('sem configuração devolve o menu do código, com os módulos em ordem alfabética', () => {
+    expect(ids(aplicarConfiguracao(codigo(), []))).toEqual(['inicio', 'modulos', 'modulos>contratos', 'modulos>ramais', 'modulos>rh', 'usuarios']);
+  });
+
+  it('os módulos ficam sempre em ordem alfabética, mesmo com outra ordem na configuração (decisão de 2026-12-08)', () => {
+    const nos: NoMenu[] = [{ id: 'rh', tipo: 'modulo', pai_id: 'modulos' }, { id: 'ramais', tipo: 'modulo', pai_id: 'modulos', rotulo: 'Patrimônio' },
+      { id: 'contratos', tipo: 'modulo', pai_id: 'modulos', rotulo: 'protocolo' }];
+    const modulos = aplicarConfiguracao(codigo(), nos).find((i) => i.id === 'modulos')!;
+    // Pelo nome exibido, sem diferenciar maiúsculas nem acentos
+    expect(modulos.filhos!.map((f) => f.rotulo)).toEqual(['Patrimônio', 'protocolo', 'RH']);
   });
 
   it('reordena, renomeia e oculta; o que a configuração não cita entra no fim, no lugar padrão', () => {

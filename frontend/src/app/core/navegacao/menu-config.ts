@@ -39,7 +39,7 @@ interface Entrada {
  * Com `mostrarOcultos` (editor do menu) os ocultos ficam, marcados, e os grupos vazios também.
  */
 export function aplicarConfiguracao(itens: ItemNavegacao[], nos: NoMenu[], mostrarOcultos = false): ItemNavegacao[] {
-  if (!nos.length && !mostrarOcultos) return itens;
+  if (!nos.length && !mostrarOcultos) return ordenarModulos(itens);
   const padrao = new Map<string, Entrada>();
   const ordemPadrao: string[] = [];
   const percorrer = (lista: ItemNavegacao[], pai: string | null): void => {
@@ -101,5 +101,19 @@ export function aplicarConfiguracao(itens: ItemNavegacao[], nos: NoMenu[], mostr
     const pai = paiFinal.get(e.id);
     (pai ? itensPorId.get(pai)?.filhos ?? raiz : raiz).push(itensPorId.get(e.id)!);
   }
-  return mostrarOcultos ? raiz : raiz.filter((i) => !(i.filhos && !i.filhos.length && porId.get(i.id)?.no?.tipo === 'grupo'));
+  return ordenarModulos(mostrarOcultos ? raiz : raiz.filter((i) => !(i.filhos && !i.filhos.length && porId.get(i.id)?.no?.tipo === 'grupo')));
+}
+
+/** Id do grupo "Módulos" da barra lateral. */
+export const GRUPO_MODULOS = 'modulos';
+
+/**
+ * Os módulos do grupo "Módulos" ficam sempre em ordem alfabética pelo nome exibido (decisão de 2026-12-08),
+ * qualquer que seja a ordem do código ou da configuração do administrador. Ignora maiúsculas e acentos
+ * ("Patrimônio" entre "Painel Executivo" e "Protocolo").
+ */
+export function ordenarModulos(itens: ItemNavegacao[]): ItemNavegacao[] {
+  return itens.map((i) => (i.id === GRUPO_MODULOS && i.filhos
+    ? { ...i, filhos: [...i.filhos].sort((a, b) => a.rotulo.localeCompare(b.rotulo, 'pt-BR', { sensitivity: 'base' })) }
+    : i));
 }

@@ -251,6 +251,12 @@ Erros no formato `{"detalhe", "codigo"}`. Telas: `/chamados` (abrir), `/chamados
 ## Marco 2: atendimento completo
 
 ### Regras
+- **Prazo de solução alterado** (`POST /{numero}/prazo-solucao`, decisão de 2026-12-08): além do SLA aplicado na abertura, o prazo de solução pode ser trocado por uma data e hora no futuro, com justificativa (mínimo 10 caracteres). O prazo de atendimento não muda.
+  - **Quem:** o responsável pelo chamado e a gestão da fila (líder do setor que atende, ou de um setor acima, e administradores do módulo). `acoes.alterar_prazo` diz se a pessoa pode; `solucao.alterado` marca o prazo definido à mão.
+  - **Registro:** acompanhamento público "Prazo de solução alterado de X para Y" com a justificativa, auditoria (`chamados.prazo_solucao`), histórico em `chamados_prazos_alterados` e aviso ao solicitante (evento `chamados.prazo_alterado`; o responsável também, se não foi ele).
+  - **Indicadores:** valem pelo prazo alterado. Prazo já estourado pode ser alterado: sai do selo e a prioridade volta à de antes do Urgente automático, mas o estouro fica registrado (`ttr_estouro_registrado_em`) e o chamado conta como fora do prazo.
+  - **Mantido:** na troca de serviço, na reabertura ("Não resolveu", se ainda no futuro) e na retomada do pendente (não é empurrado pelo tempo parado; o prazo alterado durante a pausa é o definitivo).
+  - **Tela:** "Alterar prazo" no bloco do prazo de Solução do detalhe, com data e hora e justificativa; "· alterado" ao lado do vencimento.
 - **Pendente** (`POST /{numero}/pendente`, `motivo` opcional): pausa o prazo de solução. Ao retomar (`POST /{numero}/retomar`), ou quando o
   **solicitante responde**, o tempo útil parado (`espera_minutos_uteis`) é somado e empurra o prazo de solução pelo mesmo tanto. Enquanto pendente,
   o percentual do prazo fica congelado (`PrazoSla.pausado = true`). Resolver um chamado pendente fecha a pausa.
@@ -290,6 +296,7 @@ Erros no formato `{"detalhe", "codigo"}`. Telas: `/chamados` (abrir), `/chamados
 | `PATCH /api/chamados/{numero}` | Quem atende | Alterar (ver Regras) → `ChamadoDetalhe \| null` |
 | `GET /api/chamados/{numero}/responsaveis` | Quem atende | Membros ativos do setor responsável |
 | `POST /api/chamados/{numero}/pendente` · `/retomar` | Quem atende | Pausa e retoma o prazo |
+| `POST /api/chamados/{numero}/prazo-solucao` | Responsável e gestão da fila | `{prazo, justificativa, versao}`: novo prazo de solução (data e hora no futuro, justificativa com 10+ caracteres). Ver "Prazo de solução alterado" |
 | `POST /api/chamados/{numero}/nao-resolveu` | Solicitante | Reabre (ver Regras) |
 | `POST /api/chamados/{numero}/em-copia` · `DELETE …/em-copia/{ator_id}` | Ver Regras | Em cópia |
 | `POST /api/chamados/{numero}/tarefas` · `PATCH …/tarefas/{tarefa_id}` | Quem atende | Tarefas |

@@ -435,6 +435,36 @@
     overflow-wrap: anywhere;
   }
 
+  // Prazo de solução alterado à mão: marca, botão e formulário (decisão de 2026-12-08)
+  .sla-alterado { color: var(--spi-atencao); font-weight: 600; }
+
+  .link-acao {
+    justify-self: start;
+    padding: 0;
+    border: 0;
+    color: var(--spi-vermelho);
+    background: none;
+    font-size: var(--spi-texto-legenda);
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .form-prazo {
+    display: grid;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 10px;
+    border: 1px solid var(--spi-borda);
+    border-radius: var(--spi-raio-m);
+    background: var(--cor-ffffff);
+
+    label { font-size: var(--spi-texto-legenda); font-weight: 600; }
+    input, textarea { width: 100%; }
+    .dica-prazo { color: var(--spi-erro); font-size: var(--spi-texto-legenda); }
+    .acoes-formulario { display: flex; justify-content: flex-end; gap: 6px; }
+  }
+
   // Sidebar: dl compacto sem as bordas do .cartao-chamado
   .sidebar-dl {
     display: grid;

@@ -67,6 +67,7 @@ _MODULOS: list[tuple[str, str, list[tuple]]] = [
         ("acompanhamento", "Nova resposta no chamado", "O solicitante recebe quando a equipe responde; o responsável (ou o setor, se ninguém assumiu) recebe quando o solicitante responde."),
         ("pendente", "Chamado em pendência — aguardando você", "O solicitante recebe quando o chamado é posto em pendente e a equipe aguarda uma resposta dele (o e-mail sai sempre, mesmo desmarcado)."),
         ("retomado", "Atendimento retomado após pendência", "O solicitante recebe quando o analista retoma o atendimento do chamado após a pendência."),
+        ("prazo_alterado", "Prazo de solução alterado", "O solicitante (e o responsável, se não foi ele) recebe quando o prazo de solução do chamado é alterado, com a justificativa."),
         ("retorno_agendado", "Retorno agendado atingido", "O responsável recebe quando chega a data do retorno agendado e o chamado volta para Em atendimento."),
         ("solucionado", "Chamado resolvido", "O solicitante recebe quando o chamado é resolvido."),
         ("reaberto", "Chamado reaberto: não resolveu", "O responsável (ou o setor, se ninguém assumiu, também por e-mail) recebe quando o solicitante diz que não resolveu."),

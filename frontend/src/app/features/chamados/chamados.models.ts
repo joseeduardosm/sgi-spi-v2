@@ -135,6 +135,8 @@ export interface PrazoSla {
   estourado: boolean;
   percentual: number | null;
   pausado?: boolean;
+  /** Prazo de solução definido à mão, com justificativa (não é mais o do SLA). */
+  alterado?: boolean;
   /** Cor já calculada pelo servidor com os limites dos Parâmetros. */
   nivel?: NivelPrazo;
 }
@@ -207,6 +209,8 @@ export interface ChamadoDetalhe extends ChamadoResumo {
     classificar?: boolean;
     /** Controle total: apaga o chamado permanentemente. */
     excluir?: boolean;
+    /** Responsável ou gestão da fila: altera o prazo de solução com justificativa. */
+    alterar_prazo?: boolean;
   };
   local: LocalResumo | null;
   relacionado: ChamadoRelacionavel | null;

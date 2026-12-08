@@ -19,10 +19,10 @@ from html import escape
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.banco import agora_utc
+from app.core.banco import agora_utc, em_sao_paulo
 from app.models.chamados import (
     PRIORIDADES, STATUS_EM_APROVACAO, STATUS_EM_ATENDIMENTO, STATUS_NOVO, STATUS_PENDENTE, STATUS_SOLUCIONADO, AcompanhamentoChamado, AtorChamado,
-    Chamado, ServicoChamados, TarefaChamado, ValidacaoChamado,
+    Chamado, PrazoAlteradoChamado, ServicoChamados, TarefaChamado, ValidacaoChamado,
 )
 from app.models.patrimonio import Bem, Localizacao
 from app.models.setor import MembroSetor, Setor
@@ -114,6 +114,86 @@ def retomar(sessao: Session, usuario: Usuario, p: Papeis, numero: int) -> Chamad
 
 
 # ---------------------------------------------------------------------------------------------
+# Prazo de solução alterado à mão (decisão de 2026-12-08)
+# ---------------------------------------------------------------------------------------------
+
+MINIMO_JUSTIFICATIVA = 10
+
+
+def _quando(valor: datetime | None) -> str:
+    """Data e hora em São Paulo, como aparece para o usuário (ou "sem prazo")."""
+    return em_sao_paulo(valor).strftime("%d/%m/%Y %H:%M") if valor else "sem prazo"
+
+
+def alterar_prazo_solucao(sessao: Session, usuario: Usuario, p: Papeis, numero: int, prazo: datetime, justificativa: str,
+                          versao: int | None = None) -> Chamado:
+    """Troca o prazo de solução por uma data e hora escolhida, com justificativa.
+
+    - Quem: o responsável pelo chamado e a gestão da fila (líder do setor que atende, ou acima, e administradores).
+    - O prazo novo vale para tudo, inclusive os indicadores; é mantido na troca de serviço, na reabertura (se ainda no futuro)
+      e na retomada do pendente (não é empurrado pelo tempo parado).
+    - Prazo já estourado: sai do selo e a prioridade volta à de antes do "Urgente" automático, mas o estouro fica registrado
+      (`ttr_estouro_registrado_em`) e o chamado conta como fora do prazo nos indicadores.
+    - O solicitante vê a alteração e a justificativa no acompanhamento e é avisado; o responsável também, se não foi ele.
+    """
+    chamado, _ = obter(sessao, usuario, p, numero)
+    if not acesso.pode_alterar_prazo(sessao, usuario, p, chamado):
+        raise ErroChamado("Só o responsável pelo chamado ou a gestão da fila altera o prazo de solução.", 403, "acesso_negado")
+    _exigir_aberto(chamado)
+    _conferir_versao(chamado, versao)
+    texto = (justificativa or "").strip()
+    if len(texto) < MINIMO_JUSTIFICATIVA:
+        raise ErroChamado(f"Justifique a alteração do prazo (pelo menos {MINIMO_JUSTIFICATIVA} caracteres).", 422, "dados_invalidos")
+    agora = agora_utc()
+    if prazo.tzinfo is None:
+        prazo = prazo.replace(tzinfo=agora.tzinfo)
+    if prazo <= agora:
+        raise ErroChamado("O novo prazo precisa ser uma data e hora no futuro.", 422, "dados_invalidos")
+    anterior = chamado.prazo_ttr
+    if anterior is not None and abs((_utc_aware(anterior) - prazo).total_seconds()) < 60:
+        raise ErroChamado("O novo prazo é igual ao atual.", 422, "dados_invalidos")
+
+    # Pendente: o relógio está parado, então o prazo vencido ainda não é estouro
+    estourado = chamado.ttr_estourado_em is not None or (
+        anterior is not None and _utc_aware(anterior) < agora and chamado.status_base != STATUS_PENDENTE)
+    if estourado:
+        chamado.ttr_estouro_registrado_em = chamado.ttr_estouro_registrado_em or chamado.ttr_estourado_em or agora
+        chamado.ttr_estourado_em = None
+        # Volta a prioridade de antes do "Urgente" automático (se ninguém a mudou depois)
+        if chamado.prioridade_origem == "sla" and chamado.prioridade_antes_estouro:
+            chamado.prioridade = chamado.prioridade_antes_estouro
+            chamado.prioridade_origem = chamado.prioridade_origem_antes_estouro or "responsavel"
+        chamado.prioridade_antes_estouro = chamado.prioridade_origem_antes_estouro = None
+
+    chamado.prazos_alterados.append(PrazoAlteradoChamado(
+        autor_id=usuario.id, de=anterior, para=prazo, justificativa=texto, estava_estourado=estourado, criado_em=agora))
+    chamado.prazo_ttr = prazo
+    chamado.prazo_ttr_alterado_em = agora
+    chamado.versao += 1
+    resumo = f"Prazo de solução alterado de {_quando(anterior)} para {_quando(prazo)}"
+    # Público: o solicitante vê a alteração e o motivo
+    chamado.acompanhamentos.append(AcompanhamentoChamado(
+        autor_id=usuario.id, automatico=True, criado_em=agora,
+        texto=f"<p><strong>{resumo}.</strong>{' O prazo anterior já tinha estourado.' if estourado else ''}</p><p>Justificativa: {escape(texto)}</p>"))
+    auditar(sessao, usuario.login, "chamados.prazo_solucao", f"#{chamado.numero}", f"{resumo}. {texto}"[:500],
+            autor_id=usuario.id, alvo_tipo="chamado", alvo_id=chamado.id)
+    corpo = f"{_nome(usuario)}: {resumo}.\n\nJustificativa: {texto}"
+    if chamado.solicitante_id and chamado.solicitante_id != usuario.id:
+        _avisar(sessao, [chamado.solicitante_id], f"Chamado #{chamado.numero}: prazo de solução alterado", corpo, chamado,
+                f"prazo:{chamado.versao}", "chamados.prazo_alterado", usuario)
+    if chamado.responsavel_id and chamado.responsavel_id not in (usuario.id, chamado.solicitante_id):
+        _avisar(sessao, [chamado.responsavel_id], f"Chamado #{chamado.numero}: prazo de solução alterado", corpo, chamado,
+                f"prazo-resp:{chamado.versao}", "chamados.prazo_alterado", usuario)
+    return chamado
+
+
+def _utc_aware(valor: datetime) -> datetime:
+    """O SQLite devolve sem fuso: trata como UTC (o PostgreSQL já devolve com fuso)."""
+    from datetime import UTC
+    return valor if valor.tzinfo else valor.replace(tzinfo=UTC)
+
+
+# ---------------------------------------------------------------------------------------------
 # "Não resolveu"
 # ---------------------------------------------------------------------------------------------
 
@@ -139,9 +219,11 @@ def nao_resolveu(sessao: Session, usuario: Usuario, p: Papeis, numero: int, moti
     chamado.reabrir_ate = None
     chamado.reaberturas += 1
     chamado.ttr_estourado_em = None
-    # O prazo de solução recomeça da reabertura (o tempo já gasto não volta)
-    feriados = parametros.feriados_do_sla(sessao)
-    _, chamado.prazo_ttr = _prazo(sessao, chamado.sla_ttr_id, agora, feriados)
+    # O prazo de solução recomeça da reabertura (o tempo já gasto não volta). Prazo alterado à mão e ainda no futuro é mantido.
+    if not (chamado.prazo_ttr_alterado_em and chamado.prazo_ttr is not None and _utc_aware(chamado.prazo_ttr) > agora):
+        feriados = parametros.feriados_do_sla(sessao)
+        _, chamado.prazo_ttr = _prazo(sessao, chamado.sla_ttr_id, agora, feriados)
+        chamado.prazo_ttr_alterado_em = None
     chamado.versao += 1
     chamado.acompanhamentos.append(AcompanhamentoChamado(autor_id=usuario.id, texto=f"<p><strong>Não resolveu:</strong> {_escapar(motivo)}</p>", criado_em=agora))
     auditar(sessao, usuario.login, "chamados.reabrir", f"#{chamado.numero}", motivo[:300], autor_id=usuario.id, alvo_tipo="chamado", alvo_id=chamado.id)
@@ -176,9 +258,13 @@ def alterar(sessao: Session, usuario: Usuario, p: Papeis, numero: int, versao: i
         chamado.servico_id, chamado.servico = categoria.id, categoria
         feriados = parametros.feriados_do_sla(sessao)
         chamado.sla_tto_id, chamado.prazo_tto = _prazo(sessao, efetiva.sla_tto_id, chamado.aberto_em, feriados)
+        # Prazo de solução alterado à mão prevalece sobre o SLA do serviço novo (decisão de 2026-12-08)
+        prazo_manual = chamado.prazo_ttr if chamado.prazo_ttr_alterado_em else None
         chamado.sla_ttr_id, chamado.prazo_ttr = _prazo(sessao, efetiva.sla_ttr_id, chamado.aberto_em, feriados)
+        if prazo_manual is not None:
+            chamado.prazo_ttr = prazo_manual
         # O tempo que já ficou pendente continua descontado do prazo novo
-        if chamado.prazo_ttr is not None and chamado.espera_minutos_uteis:
+        elif chamado.prazo_ttr is not None and chamado.espera_minutos_uteis:
             faixas = parametros.faixas_do_expediente(chamado_sla(sessao, chamado.sla_ttr_id).expediente)
             chamado.prazo_ttr = motor_sla.somar_minutos_uteis(chamado.prazo_ttr, chamado.espera_minutos_uteis, faixas, feriados)
         if chamado.prioridade_origem == "categoria":

@@ -114,7 +114,29 @@ function paraOpcao(p: PessoaResumo): OpcaoUsuario {
                   </span>
                 </div>
                 @if (c.solucao.vence_em && !c.solucao.cumprido_em) {
-                  <small class="sla-vencimento">vence em {{ data(c.solucao.vence_em) }}</small>
+                  <small class="sla-vencimento">vence em {{ data(c.solucao.vence_em) }}@if (c.solucao.alterado) { <span class="sla-alterado" title="Prazo alterado com justificativa (veja o acompanhamento)">· alterado</span> }</small>
+                }
+                @if (c.acoes.alterar_prazo) {
+                  @if (!alterandoPrazo()) {
+                    <button type="button" class="link-acao" (click)="abrirAlterarPrazo(c.solucao.vence_em)">Alterar prazo</button>
+                  } @else {
+                    <!-- Novo prazo de solução: data e hora no futuro + justificativa (o solicitante vê e é avisado) -->
+                    <div class="form-prazo">
+                      <label for="dc-novo-prazo">Novo prazo de solução</label>
+                      <input id="dc-novo-prazo" type="datetime-local" name="novo-prazo" [min]="agoraLocal()" [(ngModel)]="novoPrazo" />
+                      <label for="dc-justificativa-prazo">Justificativa <span style="color:var(--spi-erro)">*</span></label>
+                      <textarea id="dc-justificativa-prazo" rows="3" maxlength="2000" name="justificativa-prazo" [(ngModel)]="justificativaPrazo"
+                        placeholder="Por que o prazo muda (o solicitante verá)"></textarea>
+                      @if (justificativaPrazo.trim().length > 0 && justificativaPrazo.trim().length < 10) {
+                        <small class="dica-prazo">Pelo menos 10 caracteres.</small>
+                      }
+                      <footer class="acoes-formulario">
+                        <button type="button" class="acao-secundaria acao-pequena" (click)="alterandoPrazo.set(false)">Cancelar</button>
+                        <button type="button" class="acao-primaria acao-pequena" [disabled]="enviando() || !novoPrazo || justificativaPrazo.trim().length < 10"
+                          (click)="salvarPrazo(c.versao)">Salvar prazo</button>
+                      </footer>
+                    </div>
+                  }
                 }
                 <div class="sla-barra">
                   <div class="sla-preenchimento" [attr.data-prazo]="nivel(c.solucao)"
@@ -1034,6 +1056,10 @@ export class DetalheChamadoComponent implements OnInit {
   protected readonly carregandoMarcadores = signal(false);
   protected readonly classeMarcador = classeMarcador;
   protected readonly pondoPendente = signal(false);
+  /** Formulário "Alterar prazo" (prazo de solução) aberto. */
+  protected readonly alterandoPrazo = signal(false);
+  protected novoPrazo = '';
+  protected justificativaPrazo = '';
   protected readonly pedindoAprovacao = signal(false);
   protected readonly alterando = signal(false);
   protected readonly modalRelacaoAberto = signal(false);
@@ -1155,6 +1181,32 @@ export class DetalheChamadoComponent implements OnInit {
       this.tipoPendente = 'aguardar_resposta';
       this.retornoAgendado = '';
       this.pondoPendente.set(false);
+    });
+  }
+
+  /** Data e hora local no formato do campo datetime-local ("2026-12-08T14:30"). */
+  private paraCampoLocal(valor: Date): string {
+    const d = new Date(valor.getTime() - valor.getTimezoneOffset() * 60_000);
+    return d.toISOString().slice(0, 16);
+  }
+
+  protected agoraLocal(): string {
+    return this.paraCampoLocal(new Date());
+  }
+
+  /** Abre o formulário já com o prazo atual (ou amanhã, se não houver). */
+  protected abrirAlterarPrazo(venceEm: string | null): void {
+    const atual = venceEm ? new Date(venceEm) : new Date(Date.now() + 86_400_000);
+    this.novoPrazo = this.paraCampoLocal(atual < new Date() ? new Date(Date.now() + 86_400_000) : atual);
+    this.justificativaPrazo = '';
+    this.alterandoPrazo.set(true);
+  }
+
+  protected salvarPrazo(versao: number): void {
+    const prazo = new Date(this.novoPrazo).toISOString();
+    this.executar(this.api.alterarPrazoSolucao(this.numero, prazo, this.justificativaPrazo.trim(), versao), 'Não foi possível alterar o prazo', () => {
+      this.alterandoPrazo.set(false);
+      this.justificativaPrazo = '';
     });
   }
 

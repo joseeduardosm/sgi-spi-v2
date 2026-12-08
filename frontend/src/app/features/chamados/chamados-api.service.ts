@@ -102,6 +102,11 @@ export class ChamadosApiService {
     return this.http.post<ChamadoDetalhe>(`${this.base}/${numero}/pendente`, { motivo, tipo, retorno_em: retorno_em ?? null });
   }
 
+  /** Novo prazo de solução (data e hora no futuro), com justificativa de pelo menos 10 caracteres. */
+  alterarPrazoSolucao(numero: number, prazo: string, justificativa: string, versao: number): Observable<ChamadoDetalhe> {
+    return this.http.post<ChamadoDetalhe>(`${this.base}/${numero}/prazo-solucao`, { prazo, justificativa, versao });
+  }
+
   retomar(numero: number): Observable<ChamadoDetalhe> {
     return this.http.post<ChamadoDetalhe>(`${this.base}/${numero}/retomar`, {});
   }

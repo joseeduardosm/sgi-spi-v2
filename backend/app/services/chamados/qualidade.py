@@ -34,6 +34,12 @@ ROTULOS_NOTA = {1: "Péssimo", 2: "Ruim", 3: "Regular", 4: "Bom", 5: "Ótimo"}
 MAXIMO_DIAS_RELATORIO = 366
 
 
+
+def _no_prazo(c) -> bool:
+    """Resolvido dentro do prazo de solução vigente (o alterado à mão vale). Estouro registrado antes de uma alteração
+    continua contando como fora do prazo (decisão de 2026-12-08)."""
+    return c.ttr_estouro_registrado_em is None and _utc(c.solucionado_em) <= _utc(c.prazo_ttr)
+
 def _utc(valor: datetime | None) -> datetime | None:
     return valor if valor is None or valor.tzinfo else valor.replace(tzinfo=UTC)
 
@@ -342,7 +348,7 @@ def relatorio(sessao: Session, setores: set[int] | None, area: str, inicio: date
     tto = [c for c in abertos if c.prazo_tto is not None and c.tomado_em is not None]
     tto_ok = sum(1 for c in tto if _utc(c.tomado_em) <= _utc(c.prazo_tto))
     ttr = [c for c in resolvidos if c.prazo_ttr is not None]
-    ttr_ok = sum(1 for c in ttr if _utc(c.solucionado_em) <= _utc(c.prazo_ttr))
+    ttr_ok = sum(1 for c in ttr if _no_prazo(c))
     horas = [(_utc(c.solucionado_em) - _utc(c.aberto_em)).total_seconds() / 3600 for c in resolvidos]
 
     ids_resolvidos = [c.id for c in resolvidos]
@@ -407,7 +413,7 @@ def relatorio(sessao: Session, setores: set[int] | None, area: str, inicio: date
             g.resolvidos += 1
             if c.prazo_ttr is not None:
                 g.com_prazo += 1
-                g.no_prazo += _utc(c.solucionado_em) <= _utc(c.prazo_ttr)
+                g.no_prazo += _no_prazo(c)
     rel.por_categoria = sorted((g.linha(n) for n, g in categorias.items()), key=lambda x: (-x["abertos"], -x["resolvidos"], x["nome"]))[:15]
     rel.por_setor = sorted((g.linha(n) for n, g in setores_g.items()), key=lambda x: (-x["abertos"], -x["resolvidos"], x["nome"]))
     contagem = Counter(c.prioridade for c in abertos)

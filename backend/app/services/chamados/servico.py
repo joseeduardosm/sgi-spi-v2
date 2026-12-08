@@ -20,7 +20,7 @@ import binascii
 import re
 import uuid
 from dataclasses import dataclass, field
-from datetime import date, datetime, time as hora
+from datetime import UTC, date, datetime, time as hora
 from io import BytesIO
 
 from sqlalchemy import case, func, or_, select, update
@@ -742,7 +742,12 @@ def retomar_relogio(sessao: Session, chamado: Chamado, agora) -> None:
             feriados = parametros.feriados_do_sla(sessao)
             parado = motor_sla.minutos_uteis_entre(chamado.espera_desde, agora, faixas, feriados)
             chamado.espera_minutos_uteis += parado
-            chamado.prazo_ttr = motor_sla.somar_minutos_uteis(chamado.prazo_ttr, parado, faixas, feriados)
+            # Prazo alterado à mão durante esta pausa já é o definitivo: não é empurrado pelo tempo parado
+            alterado = chamado.prazo_ttr_alterado_em
+            def _com_fuso(v):  # o SQLite devolve sem fuso (UTC)
+                return v if v.tzinfo else v.replace(tzinfo=UTC)
+            if alterado is None or _com_fuso(alterado) < _com_fuso(chamado.espera_desde):
+                chamado.prazo_ttr = motor_sla.somar_minutos_uteis(chamado.prazo_ttr, parado, faixas, feriados)
         chamado.espera_desde = None
     if chamado.status_base == STATUS_PENDENTE:
         chamado.status_base = STATUS_EM_ATENDIMENTO if chamado.responsavel_id else STATUS_NOVO

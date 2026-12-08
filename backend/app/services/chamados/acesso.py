@@ -149,6 +149,27 @@ def ve(a: Alcance, chamado: Chamado) -> bool:
     )
 
 
+def gere_a_fila(sessao: Session, usuario: Usuario, p: Papeis, chamado: Chamado) -> bool:
+    """Gestão da fila do chamado: quem administra o módulo ou lidera o setor que atende o chamado (ou um setor acima dele)."""
+    if p.administrar:
+        return True
+    setor_id, vistos = chamado.setor_id, set()
+    while setor_id is not None and setor_id not in vistos:
+        vistos.add(setor_id)
+        setor = sessao.get(Setor, setor_id)
+        if setor is None:
+            return False
+        if setor.lider_id == usuario.id and setor.ativo:
+            return True
+        setor_id = setor.setor_pai_id
+    return False
+
+
+def pode_alterar_prazo(sessao: Session, usuario: Usuario, p: Papeis, chamado: Chamado) -> bool:
+    """Altera o prazo de solução (com justificativa): o responsável pelo chamado e a gestão da fila (decisão de 2026-12-08)."""
+    return (chamado.responsavel_id is not None and chamado.responsavel_id == usuario.id) or gere_a_fila(sessao, usuario, p, chamado)
+
+
 def atende(a: Alcance, p: Papeis, chamado: Chamado) -> bool:
     """A pessoa atende este chamado (vê o privado, responde como responsável, assume e soluciona)?"""
     if not p.atender:

@@ -15,6 +15,7 @@ Tabelas deste arquivo:
 - `ServicoChamados`: árvore de N níveis; o setor responsável e os SLAs herdam do serviço-pai quando vazios.
 - `MarcadorChamados` + `VinculoMarcadorChamado`: marcadores coloridos por serviço; exibidos no painel ao vivo.
 - `Chamado`, `AcompanhamentoChamado`, `SolucaoChamado`, `AnexoChamado`: o chamado e a linha do tempo.
+- `PrazoAlteradoChamado`: cada alteração justificada do prazo de solução (decisão de 2026-12-08).
 - `CampoChamados` + `ValorCampoChamado`: campos adicionais por serviço (valem para os sub-serviços) e as respostas de cada chamado.
 - `AtorChamado`: pessoas e setores **em cópia** (veem o chamado e recebem os avisos).
 - `TarefaChamado`: tarefas da equipe dentro do chamado.
@@ -336,6 +337,14 @@ class Chamado(Base):
     retorno_agendado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     tto_estourado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ttr_estourado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Prazo de solução alterado à mão (com justificativa): a troca de serviço, a reabertura (se ainda no futuro) e a
+    # retomada do pendente não o recalculam
+    prazo_ttr_alterado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Estouro do prazo de solução que uma alteração tirou do selo, mas que continua contando nos indicadores
+    ttr_estouro_registrado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Prioridade (e origem) de antes do "Urgente" automático do estouro: volta quando o prazo é alterado
+    prioridade_antes_estouro: Mapped[str | None] = mapped_column(String(20))
+    prioridade_origem_antes_estouro: Mapped[str | None] = mapped_column(String(20))
     aberto_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
     solucionado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Até quando o solicitante pode dizer "Não resolveu" (5 dias úteis, parâmetro)
@@ -386,6 +395,9 @@ class Chamado(Base):
         back_populates="chamado", cascade="all, delete-orphan", order_by="AcompanhamentoChamado.criado_em"
     )
     solucoes: Mapped[list["SolucaoChamado"]] = relationship(back_populates="chamado", cascade="all, delete-orphan", order_by="SolucaoChamado.criado_em")
+    prazos_alterados: Mapped[list["PrazoAlteradoChamado"]] = relationship(
+        back_populates="chamado", cascade="all, delete-orphan", order_by="PrazoAlteradoChamado.criado_em"
+    )
     anexos: Mapped[list["AnexoChamado"]] = relationship(back_populates="chamado", cascade="all, delete-orphan")
     valores: Mapped[list["ValorCampoChamado"]] = relationship(back_populates="chamado", cascade="all, delete-orphan")
     atores: Mapped[list["AtorChamado"]] = relationship(back_populates="chamado", cascade="all, delete-orphan")
@@ -408,6 +420,23 @@ class AcompanhamentoChamado(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
 
     chamado: Mapped[Chamado] = relationship(back_populates="acompanhamentos")
+
+
+class PrazoAlteradoChamado(Base):
+    """Alteração justificada do prazo de solução (quem, de quando para quando, por quê e se o prazo já tinha estourado)."""
+    __tablename__ = "chamados_prazos_alterados"
+    __table_args__ = (Index("ix_chamados_prazos_alterados_chamado", "chamado_id", "criado_em"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    chamado_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chamados.id", ondelete="CASCADE"))
+    autor_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
+    de: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    para: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    justificativa: Mapped[str] = mapped_column(Text)
+    estava_estourado: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora_utc)
+
+    chamado: Mapped[Chamado] = relationship(back_populates="prazos_alterados")
 
 
 class SolucaoChamado(Base):

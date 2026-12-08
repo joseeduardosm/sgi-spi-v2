@@ -74,6 +74,9 @@ def verificar_prazos(sessao: Session, agora: datetime | None = None) -> tuple[in
     for c in ttr:
         c.ttr_estourado_em = agora
         anterior = c.prioridade
+        # Guarda o que volta se o prazo for alterado depois (decisão de 2026-12-08)
+        if c.prioridade_origem != "sla":
+            c.prioridade_antes_estouro, c.prioridade_origem_antes_estouro = c.prioridade, c.prioridade_origem
         c.prioridade, c.prioridade_origem = "urgente", "sla"
         c.versao += 1
         c.acompanhamentos.append(AcompanhamentoChamado(

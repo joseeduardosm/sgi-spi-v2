@@ -153,6 +153,13 @@ class Motivo(BaseModel):
     motivo: str = Field("", max_length=2000)
 
 
+class NovoPrazoSolucao(BaseModel):
+    """Prazo de solução escolhido à mão (data e hora), com justificativa."""
+    prazo: datetime = Field(description="Novo prazo de solução (com fuso; sem fuso é tratado como UTC). Precisa estar no futuro.")
+    justificativa: str = Field(..., min_length=1, max_length=2000, description="Por que o prazo muda (mínimo 10 caracteres).")
+    versao: int | None = Field(None, description="Versão do chamado (trava otimista).")
+
+
 class MotivoPendencia(BaseModel):
     """Dados para colocar chamado em pendente."""
     motivo: str = Field(..., min_length=1, max_length=2000, description="Justificativa obrigatória.")
@@ -215,6 +222,7 @@ class PrazoSla(BaseModel):
     estourado: bool
     percentual: int | None = Field(None, description="Quanto do prazo já foi consumido, em horas úteis (0 a 100+); nulo sem SLA.")
     pausado: bool = Field(False, description="Chamado pendente: o relógio deste prazo está parado.")
+    alterado: bool = Field(False, description="Prazo de solução definido à mão, com justificativa (não é mais o do SLA).")
     nivel: Literal["sem", "ok", "alerta", "atencao", "perigo", "cumprido"] = Field(
         "sem", description="Cor do prazo pelos limites dos Parâmetros (padrão 50% alerta, 75% atenção, 90% perigo; cumprido = verde).")
 
@@ -287,6 +295,7 @@ class AcoesChamado(BaseModel):
     incluir_em_copia: bool = False
     classificar: bool = Field(False, description="Quem atende: escolhe a categoria ITIL (também depois de resolvido).")
     excluir: bool = Field(False, description="Controle total: apaga o chamado permanentemente.")
+    alterar_prazo: bool = Field(False, description="Responsável ou gestão da fila: altera o prazo de solução com justificativa.")
 
 
 class RespostaCampo(BaseModel):

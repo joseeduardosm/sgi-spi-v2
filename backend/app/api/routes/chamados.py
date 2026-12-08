@@ -31,7 +31,7 @@ from app.schemas.chamados import (
     GravacaoRecorrente, GravacaoSetorAtendimento, GravacaoStatus, GravacaoSubstatus, ParametrosGerais, RecorrenteLeitura, SaudeChamados, SetorAtendimentoLeitura,
     StatusLeitura, SubstatusLeitura, TarefaSaude,
     AberturaChamado, Alteracao, AprovacaoPendente, CampoAdicional, CampoLeitura, ChamadoRelacionavel, CondicaoCampo, ContextoAbertura, EmCopia, GravacaoCampo,
-    GravacaoMarcadorChamado, InclusaoEmCopia, LocalResumo, MarcacaoTarefa, MarcadorChamadoAdminLeitura, MarcadorChamadoLeitura, Motivo, MotivoPendencia, NovaTarefa,
+    GravacaoMarcadorChamado, InclusaoEmCopia, LocalResumo, MarcacaoTarefa, MarcadorChamadoAdminLeitura, MarcadorChamadoLeitura, Motivo, MotivoPendencia, NovaTarefa, NovoPrazoSolucao,
     PedidoAprovacao, PessoaResumo, RespostaAprovacao, RespostaCampo, TarefaLeitura,
     ValidacaoLeitura, AcoesChamado, AnexoLeitura, Assumir, ServicoCatalogo, ServicoLeitura, ChamadoDetalhe, ChamadoResumo, ContextoChamados,
     Direcao, ExpedienteLeitura, FaixaExpediente, FiltroFila, FiltroMeus, GravacaoServico, GravacaoExpediente, GravacaoSla, ItemLinhaTempo, ListaChamados,
@@ -156,7 +156,8 @@ class _Montador:
             atendimento=self.prazo(c.sla_tto_id, c.aberto_em, c.prazo_tto, c.tomado_em, c.tto_estourado_em),
             # Pendente: o relógio da solução está parado (o percentual congela no instante da pausa)
             solucao=self.prazo(c.sla_ttr_id, c.aberto_em, c.prazo_ttr, c.solucionado_em or (c.espera_desde if c.status_base == STATUS_PENDENTE else None),
-                               c.ttr_estourado_em, c.espera_minutos_uteis, pausado=c.status_base == STATUS_PENDENTE),
+                               c.ttr_estourado_em, c.espera_minutos_uteis, pausado=c.status_base == STATUS_PENDENTE).model_copy(
+                                   update={"alterado": c.prazo_ttr_alterado_em is not None}),
             importado=c.importado,
         )
 
@@ -214,6 +215,7 @@ class _Montador:
                 pedir_aprovacao=aberto and atende, incluir_em_copia=aberto and (atende or self.usuario.id == c.solicitante_id),
                 classificar=atende and not c.importado,
                 excluir=self.p.administrar,
+                alterar_prazo=aberto and acesso.pode_alterar_prazo(self.sessao, self.usuario, self.p, c),
             ),
             # A categoria ITIL é técnica: só quem atende vê
             categoria_itil_id=c.categoria_itil_id if atende else None, categoria_itil=c.categoria_itil.caminho if atende and c.categoria_itil else "",
@@ -1071,6 +1073,21 @@ def pendente(numero: int, corpo: MotivoPendencia, ctx: tuple[Usuario, Papeis] = 
     usuario, p = ctx
     with _traduzir(sessao):
         acoes.pendente(sessao, usuario, p, numero, corpo.motivo, corpo.tipo, corpo.retorno_em)
+        sessao.commit()
+    return _acao(sessao, usuario, p, numero)
+
+
+@roteador.post("/{numero}/prazo-solucao", response_model=ChamadoDetalhe, summary="Alterar o prazo de solução",
+               description="Troca o prazo de solução por uma data e hora no futuro, com `justificativa` (mínimo 10 caracteres). Só o responsável "
+               "pelo chamado e a gestão da fila (líder do setor que atende, ou acima, e administradores). O prazo novo vale para tudo, inclusive "
+               "os indicadores, e é mantido na troca de serviço, na reabertura (se ainda no futuro) e na retomada do pendente. Prazo já estourado: "
+               "sai do selo e a prioridade volta à de antes do Urgente automático, mas o estouro continua contando nos indicadores. O solicitante "
+               "vê a alteração e a justificativa e é avisado.", responses=_ERROS_ACAO)
+def prazo_solucao(numero: int, corpo: NovoPrazoSolucao, ctx: tuple[Usuario, Papeis] = Depends(papeis_do_usuario),
+                  sessao: Session = Depends(obter_sessao)) -> ChamadoDetalhe:
+    usuario, p = ctx
+    with _traduzir(sessao):
+        acoes.alterar_prazo_solucao(sessao, usuario, p, numero, corpo.prazo, corpo.justificativa, corpo.versao)
         sessao.commit()
     return _acao(sessao, usuario, p, numero)
 

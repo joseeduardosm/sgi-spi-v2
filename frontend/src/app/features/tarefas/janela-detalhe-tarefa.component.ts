@@ -101,6 +101,8 @@ export class JanelaDetalheTarefaComponent {
   protected readonly naoEncontrada = signal(false);
   protected readonly superRoot = computed(() => this.autenticacao.possuiPapel('SuperRoot'));
   protected readonly pode = (acao: string) => this.tarefa()?.acoes.includes(acao) ?? false;
+  /** Posição da etapa atual na linha de etapas (o traço verde vai até ela). */
+  protected readonly indiceEtapaAtual = computed(() => (this.tarefa()?.etapas ?? []).findIndex((e) => e.atual));
   /** Subtarefas abertas da principal: enquanto houver, "Entregar" fica desabilitado (a API também recusa). */
   protected readonly subtarefasPendentes = computed(() => (this.tarefa()?.subtarefas ?? []).filter((s) => s.status !== 'concluida'));
 

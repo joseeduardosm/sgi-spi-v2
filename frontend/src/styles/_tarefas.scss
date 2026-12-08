@@ -273,7 +273,9 @@ $status: (
       z-index: 0;
     }
 
-    &.alcancada:not(:first-child)::before { background: $cor-concluida; }
+    // Verde até a etapa atual, inclusive no trecho de uma etapa pulada (a bolinha dela continua vazia)
+    &.alcancada:not(:first-child)::before,
+    &.percorrida:not(:first-child)::before { background: $cor-concluida; }
   }
 
   .marca {

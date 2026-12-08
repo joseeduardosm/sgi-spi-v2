@@ -30,7 +30,8 @@
       <ol class="etapas-tarefa compactas" aria-label="Etapas da tarefa">
         @for (e of t.etapas; track e.status) {
           @if (e.status !== 'em_validacao' || t.equipe) {
-            <li [class.alcancada]="e.alcancada" [class.atual]="e.atual" [attr.aria-current]="e.atual ? 'step' : null"
+            <!-- percorrida: o traço até a etapa atual fica verde inteiro, mesmo passando por etapa pulada (ex.: Atrasado), cuja bolinha segue vazia -->
+            <li [class.alcancada]="e.alcancada" [class.atual]="e.atual" [class.percorrida]="$index <= indiceEtapaAtual()" [attr.aria-current]="e.atual ? 'step' : null"
                 [title]="e.em ? (e.em | date: 'dd/MM/yyyy HH:mm') + (e.por ? ' · ' + e.por : '') : ''">
               <span class="marca" aria-hidden="true">{{ e.alcancada && !e.atual ? '✓' : $index + 1 }}</span>
               <strong>{{ e.rotulo }}</strong>

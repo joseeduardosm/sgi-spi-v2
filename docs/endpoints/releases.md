@@ -43,6 +43,7 @@ A esteira (dev 0.252 → homologação 0.253 → produção 0.254) é operada pe
 | `POST /api/releases/{id}/aprovadores/{aprovador_id}/trocar` | `{ "usuario_id": N }`: troca o aprovador pendente; o novo é convidado na hora se a holog já está no ar |
 | `POST /api/releases/{id}/aprovadores/{aprovador_id}/aprovar-em-nome` | `{ "justificativa": "..." }`: só depois do prazo (`409 prazo_em_curso` antes) |
 | `POST /api/releases/{id}/deploy-prod` | Deploy em produção: só `aprovada` (ou `falha_producao`) e com os testes da homologação aprovados |
+| `POST /api/releases/{id}/producao-direta` | **Exceção (decisão de 2026-12-08):** sobe para a produção o **topo do branch** no GitHub, sem homologação, aprovação nem testes, com o mesmo script do deploy (backup + rollback). Corpo `{justificativa (10+ caracteres), nome_confirmado}` (igual ao nome da release, senão `400 confirmacao_invalida`; justificativa curta `400 justificativa_curta`). Qualquer estado antes da produção (`409 estado_invalido` em `em_producao`/`concluida`); `502 github_indisponivel` se o branch não for lido. Encerra a rodada aberta sem aviso (aprovadores pendentes → `encerrado`), grava `producao_direta` no histórico; sucesso → `concluida` e a branch base avança. SSE com o log (operação `prod_direta`) |
 | `POST /api/releases/{id}/commit-push`, `GET …/acompanhar/{operacao}`, `GET …/log/{operacao}`, `GET /api/releases/operacao-em-andamento` | Commit & Push no dev e acompanhamento dos logs |
 
 As antigas `POST /api/releases/{id}/aprovar` e `/reprovar` (do root) saíram: a aprovação é dos aprovadores.

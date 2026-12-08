@@ -56,7 +56,8 @@ DIR_LOGS = Path("/home/administrador/sgi-releases")
 # Trava "uma operação por vez" (holog/prod), compartilhada entre os workers
 ARQUIVO_TRAVA = DIR_LOGS / "operacao-em-andamento.json"
 MARCADOR_FIM = "__fim__:"
-OPERACOES = ("holog", "prod", "commit")
+# prod_direta: subida direta para a produção (exceção do root, sem homologação/aprovação/testes; decisão de 2026-12-08)
+OPERACOES = ("holog", "prod", "prod_direta", "commit")
 
 # Referência às tarefas de fundo (o asyncio só guarda referência fraca)
 _tarefas: set[asyncio.Task] = set()
@@ -191,10 +192,11 @@ async def _rodar(release_id: uuid.UUID, operacao: str, host: str, usuario: str, 
             except Exception as exc:  # noqa: BLE001 — qualquer erro vira falha registrada no log
                 arquivo.write(f"[ERRO] {exc}\n")
                 codigo = 1
-            if operacao in ("holog", "prod"):
+            if operacao in ("holog", "prod", "prod_direta"):
                 try:
                     with FabricaSessao() as sessao:
-                        servico_releases.registrar_resultado(sessao, release_id, operacao, codigo == 0)
+                        # A subida direta termina como o deploy normal (concluída ou falha na produção)
+                        servico_releases.registrar_resultado(sessao, release_id, "prod" if operacao == "prod_direta" else operacao, codigo == 0)
                         # Holog no ar: convite por e-mail a cada aprovador da rodada (falha: só o histórico)
                         if operacao == "holog":
                             aprovacao.holog_concluida(sessao, release_id, codigo == 0)
@@ -202,7 +204,7 @@ async def _rodar(release_id: uuid.UUID, operacao: str, host: str, usuario: str, 
                     if operacao == "holog":
                         arquivo.flush()
                         _registrar_testes(release_id, codigo, caminho_log(release_id, operacao))
-                    if operacao == "prod" and codigo == 0 and commit:
+                    if operacao in ("prod", "prod_direta") and codigo == 0 and commit:
                         await _avancar_base(commit, arquivo)
                 except Exception as exc:  # noqa: BLE001
                     registro_log.exception("Falha ao gravar o resultado da release %s", release_id)
@@ -258,7 +260,7 @@ def iniciar_operacao(release_id: uuid.UUID, operacao: str, ramo: str, commit: st
     já houver holog/prod rodando. O estado inicial da release é gravado pela rota.
     """
     cfg = obter_configuracao()
-    trava = operacao in ("holog", "prod")
+    trava = operacao in ("holog", "prod", "prod_direta")
 
     if operacao == "holog":
         host, usuario = cfg.holog_host, cfg.holog_user
@@ -272,6 +274,12 @@ def iniciar_operacao(release_id: uuid.UUID, operacao: str, ramo: str, commit: st
         # Produção: exatamente o commit testado na holog, com backup + rollback; sem testes (já rodaram na holog).
         # Fica idêntica ao git, como a holog e o dev: as alterações locais vão antes para o backup e voltam no rollback.
         comando = _comando_atualizar(ramo, commit, "--backup-rollback --sem-testes --descartar-alteracoes-locais")
+    elif operacao == "prod_direta":
+        host, usuario = cfg.prod_host, cfg.prod_user
+        if not commit:
+            raise ValueError("A subida direta precisa do commit do topo do branch.")
+        # Mesmo comando do deploy normal: backup + rollback, sem testes
+        comando = _comando_atualizar(ramo, commit, "--backup-rollback --sem-testes --descartar-alteracoes-locais")
     elif operacao == "commit":
         raise ValueError("Use iniciar_commit_push para commit.")
     else:
@@ -281,7 +289,7 @@ def iniciar_operacao(release_id: uuid.UUID, operacao: str, ramo: str, commit: st
         _adquirir_trava(release_id, operacao)
     try:
         _novo_log(release_id, operacao)
-        tarefa = asyncio.create_task(_rodar(release_id, operacao, host, usuario, comando, trava, commit if operacao == "prod" else None))
+        tarefa = asyncio.create_task(_rodar(release_id, operacao, host, usuario, comando, trava, commit if operacao in ("prod", "prod_direta") else None))
     except BaseException:
         if trava:
             _liberar_trava()

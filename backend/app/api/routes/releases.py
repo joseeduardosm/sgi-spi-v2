@@ -37,6 +37,7 @@ from app.schemas.releases import (
     EntradaCriarRelease,
     EntradaEnvioHolog,
     EntradaJustificativa,
+    EntradaProducaoDireta,
     EntradaTrocarAprovador,
     SaidaEventoHistorico,
     SaidaRelease,
@@ -211,8 +212,9 @@ def _iniciar(sessao, release_id: uuid.UUID, operacao: str, marcar) -> StreamingR
     with _traduzir():
         release = marcar(sessao, release_id)
         ramo = release.ramo
-        # Produção instala exatamente o commit aprovado nos testes da homologação
-        commit = release.testes_commit if operacao == "prod" else None
+        # Produção instala exatamente o commit aprovado nos testes da homologação (na subida direta, o topo do branch,
+        # gravado no mesmo campo por marcar_producao_direta)
+        commit = release.testes_commit if operacao in ("prod", "prod_direta") else None
         try:
             executor.iniciar_operacao(release_id, operacao, ramo, commit)
         except executor.OperacaoEmAndamento as erro:
@@ -256,6 +258,35 @@ async def deploy_producao(
     _: Usuario = Depends(_root),
 ) -> StreamingResponse:
     return _iniciar(sessao, release_id, "prod", servico_releases.marcar_em_producao)
+
+
+@roteador.post(
+    "/{release_id}/producao-direta",
+    summary="Sobe direto para a produção (exceção)",
+    description="Exceção do root (decisão de 2026-12-08): instala na produção o **topo do branch** no GitHub agora, sem homologação, "
+                "aprovação nem testes, com o mesmo script do deploy normal (manutenção, backup, rollback). Exige `justificativa` (10+ "
+                "caracteres) e `nome_confirmado` igual ao nome da release (`400 confirmacao_invalida`). Vale em qualquer etapa, menos "
+                "em produção ou concluída (`409`). A rodada de aprovação aberta é encerrada sem aviso. Sucesso: concluída e a branch "
+                "base avança. Roda em segundo plano; a resposta é SSE com o log em tempo real.",
+)
+async def producao_direta(
+    release_id: uuid.UUID,
+    entrada: EntradaProducaoDireta,
+    sessao=Depends(obter_sessao),
+    usuario: Usuario = Depends(_root),
+) -> StreamingResponse:
+    with _traduzir():
+        _exigir_sem_operacao(release_id)
+        release = servico_releases.obter(sessao, release_id)
+        aprovacao.conferir_producao_direta(release, entrada.justificativa, entrada.nome_confirmado)
+    try:
+        commit = await github.obter_sha_ramo(release.ramo)
+    except Exception as erro:  # noqa: BLE001 — GitHub fora do ar ou branch inexistente
+        raise ErroApi(502, f"Não consegui ler o branch {release.ramo} no GitHub: {erro}", "github_indisponivel") from erro
+
+    def marcar(sessao, rid):
+        return aprovacao.marcar_producao_direta(sessao, rid, usuario, entrada.justificativa, entrada.nome_confirmado, commit)
+    return _iniciar(sessao, release_id, "prod_direta", marcar)
 
 
 @roteador.get(

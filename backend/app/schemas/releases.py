@@ -135,6 +135,12 @@ class EntradaJustificativa(BaseModel):
     justificativa: str = Field(..., min_length=5, max_length=2000)
 
 
+class EntradaProducaoDireta(BaseModel):
+    """Subida direta para a produção (exceção do root): justificativa e o nome da release digitado para confirmar."""
+    justificativa: str = Field(..., min_length=1, max_length=2000, description="Por que subir sem homologação/aprovação (mínimo 10 caracteres).")
+    nome_confirmado: str = Field(..., max_length=200, description="O nome da release, digitado para confirmar.")
+
+
 class SaidaAprovadorResumo(BaseModel):
     """Aprovador como o próprio aprovador vê (nome e situação)."""
     nome: str

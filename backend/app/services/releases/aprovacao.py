@@ -19,6 +19,8 @@ RESUMO TÉCNICO:
 - `cobrar`, `trocar_aprovador`, `aprovar_em_nome`: ações do root (a última,
   só com o prazo vencido e com justificativa);
 - `enviar_lembretes`: véspera (24 h antes) e no prazo, a quem está pendente.
+- `marcar_producao_direta`: exceção do root (decisão de 2026-12-08): sobe direto
+  para a produção, sem homologação, aprovação nem testes; encerra a rodada sem aviso.
 Tudo vai para ReleaseHistorico e para a auditoria.
 
 FINALIDADE DE NEGÓCIO:
@@ -52,7 +54,9 @@ from app.models.release import (
     APROVADOR_REPROVADO,
     APROVADOR_SUBSTITUIDO,
     ESTADO_APROVADA,
+    ESTADO_CONCLUIDA,
     ESTADO_EM_HOLOG,
+    ESTADO_EM_PRODUCAO,
     ESTADO_REPROVADA,
     Release,
     ReleaseAprovador,
@@ -401,3 +405,45 @@ def aprovacao_do_usuario(sessao: Session, release_id: uuid.UUID, usuario: Usuari
     if aprovador is None:
         raise ErroRelease("Aprovação não encontrada.", "nao_encontrada", 404)
     return visao(release, usuario, aprovador)
+
+
+# ---------------------------------------------------------------------------
+# Subida direta para a produção (exceção, decisão de 2026-12-08)
+# ---------------------------------------------------------------------------
+
+MINIMO_JUSTIFICATIVA_DIRETA = 10
+
+
+def conferir_producao_direta(release: Release, justificativa: str, nome_confirmado: str) -> str:
+    """Regras da subida direta que não dependem do GitHub; devolve a justificativa limpa."""
+    if release.estado in (ESTADO_EM_PRODUCAO, ESTADO_CONCLUIDA):
+        raise ErroRelease(f"A release já está {'em produção' if release.estado == ESTADO_EM_PRODUCAO else 'concluída'}.", "estado_invalido", 409)
+    if (nome_confirmado or "").strip() != release.nome:
+        raise ErroRelease("Digite exatamente o nome da release para confirmar.", "confirmacao_invalida")
+    texto = (justificativa or "").strip()
+    if len(texto) < MINIMO_JUSTIFICATIVA_DIRETA:
+        raise ErroRelease(f"Justifique a subida direta (pelo menos {MINIMO_JUSTIFICATIVA_DIRETA} caracteres).", "justificativa_curta")
+    return texto
+
+
+def marcar_producao_direta(sessao: Session, release_id: uuid.UUID, autor: Usuario, justificativa: str, nome_confirmado: str,
+                           commit: str) -> Release:
+    """Prepara a subida direta: confere a confirmação, encerra a rodada aberta sem avisar ninguém e grava o commit a instalar.
+
+    Sem homologação, aprovação nem testes; a instalação usa o mesmo script da esteira (backup e rollback). O sucesso leva a
+    `concluida` e avança a branch base, como o deploy normal.
+    """
+    release = servico_releases.obter(sessao, release_id)
+    texto = conferir_producao_direta(release, justificativa, nome_confirmado)
+    encerrados = 0
+    for aprovador in release.aprovadores:
+        if aprovador.situacao == APROVADOR_PENDENTE:
+            aprovador.situacao = APROVADOR_ENCERRADO
+            encerrados += 1
+    estado_anterior = release.estado
+    release.estado = ESTADO_EM_PRODUCAO
+    release.prod_em = agora_utc()
+    release.testes_commit = commit  # é o commit instalado e o que a branch base alcança
+    _registrar(sessao, release, "producao_direta", autor, texto, commit=commit, estado_anterior=estado_anterior,
+               aprovadores_encerrados=encerrados, sem="homologação, aprovação e testes")
+    return release

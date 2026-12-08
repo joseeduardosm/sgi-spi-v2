@@ -51,6 +51,16 @@ async def obter_sha_base() -> str:
         return resposta.json()["object"]["sha"]
 
 
+async def obter_sha_ramo(ramo: str) -> str:
+    """SHA do topo de `ramo` no GitHub agora (o commit que a subida direta para a produção instala)."""
+    cfg = obter_configuracao()
+    url = f"{_BASE}/repos/{cfg.github_repo}/git/ref/heads/{ramo}"
+    async with httpx.AsyncClient(timeout=15) as client:
+        resposta = await client.get(url, headers=_headers())
+        resposta.raise_for_status()
+        return resposta.json()["object"]["sha"]
+
+
 async def avancar_ramo_base(sha: str) -> None:
     """Avança a branch base (`github_ramo_base`) até `sha`, o commit que acabou de ir para a produção.
 

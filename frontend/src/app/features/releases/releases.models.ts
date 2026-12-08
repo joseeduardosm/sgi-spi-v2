@@ -12,7 +12,8 @@ export type EstadoRelease =
   | 'falha_producao';
 
 /** Operação de longa duração: provisionar holog, deploy em produção ou commit & push. */
-export type OperacaoRelease = 'holog' | 'prod' | 'commit';
+/** prod_direta: subida direta para a produção (exceção do root, sem homologação/aprovação/testes). */
+export type OperacaoRelease = 'holog' | 'prod' | 'prod_direta' | 'commit';
 
 export interface OperacaoEmAndamento {
   release_id: string;

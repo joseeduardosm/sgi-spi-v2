@@ -111,6 +111,16 @@
     border-color: var(--spi-sucesso);
     background: var(--spi-sucesso-suave);
   }
+
+  // Subida direta para a produção: exceção, sem homologação/aprovação/testes
+  &.destaque-perigo {
+    border-color: var(--cor-f0c9cd);
+    border-left: 4px solid var(--spi-perigo);
+  }
+}
+
+.formulario-producao-direta {
+  border-left: 4px solid var(--spi-perigo);
 }
 
 .grupo-botoes-decisao {

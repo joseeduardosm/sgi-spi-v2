@@ -6,6 +6,7 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, DestroyRef, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { forkJoin } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 
@@ -27,6 +28,9 @@ type Operacao = OperacaoRelease | null;
 // Estados em que a homologação pode ser (re)provisionada e em que o deploy em produção pode ser (re)tentado
 const ESTADOS_HOLOG: EstadoRelease[] = ['desenvolvimento', 'em_holog', 'reprovada', 'falha_holog'];
 const ESTADOS_DEPLOY: EstadoRelease[] = ['aprovada', 'falha_producao'];
+// Subida direta (exceção): qualquer etapa antes da produção
+const ESTADOS_DIRETA: EstadoRelease[] = ['desenvolvimento', 'em_holog', 'reprovada', 'falha_holog', 'aprovada', 'falha_producao'];
+const MINIMO_JUSTIFICATIVA_DIRETA = 10;
 
 @Component({
   selector: 'app-detalhe-release',
@@ -222,6 +226,32 @@ const ESTADOS_DEPLOY: EstadoRelease[] = ['aprovada', 'falha_producao'];
             </div>
           }
 
+          <!-- Subida direta para a produção (exceção do root) -->
+          @if (podeDireta(r.estado)) {
+            <div class="acao-release-bloco destaque-perigo">
+              <div>
+                <strong>Subir direto para produção (exceção)</strong>
+                <p>Instala na produção (10.23.0.254) o commit mais recente do branch <code class="codigo-inline">{{ r.ramo }}</code> <strong>sem homologação, sem aprovação e sem testes</strong>. Faz backup do código e do banco, e desfaz tudo se a API não subir. A rodada de aprovação aberta é encerrada sem avisar os aprovadores.</p>
+              </div>
+              @if (!formDireta()) {
+                <button type="button" class="acao-perigo" [disabled]="bloqueado()" (click)="abrirDireta()">Subir direto…</button>
+              }
+            </div>
+            @if (formDireta()) {
+              <div class="formulario-envio-holog formulario-producao-direta">
+                <label for="justificativa-direta">Por que subir sem homologação e aprovação? * <small>(mínimo {{ minimoJustificativa }} caracteres)</small></label>
+                <textarea id="justificativa-direta" class="campo-texto" rows="3" maxlength="2000" [(ngModel)]="justificativaDireta"></textarea>
+                <label for="nome-direta">Para confirmar, digite o nome da release: <code class="codigo-inline">{{ r.nome }}</code></label>
+                <input id="nome-direta" class="campo-texto" autocomplete="off" [(ngModel)]="nomeDireta" />
+                <div class="grupo-botoes-decisao">
+                  <button type="button" class="acao-secundaria" (click)="formDireta.set(false)">Cancelar</button>
+                  <button type="button" class="acao-perigo" [class.carregando]="operacaoAtiva() === 'prod_direta'"
+                          [disabled]="!podeConfirmarDireta(r)" (click)="subirDireto()">Subir para produção</button>
+                </div>
+              </div>
+            }
+          }
+
         </div>
       </section>
 
@@ -302,6 +332,18 @@ const ESTADOS_DEPLOY: EstadoRelease[] = ['aprovada', 'falha_producao'];
             }
           </div>
         </section>
+      } @else if (historico().length) {
+        <!-- Sem rodada de aprovação (ex.: subida direta a partir do desenvolvimento): só o histórico -->
+        <section class="painel-gestao painel-release" aria-label="Histórico">
+          <details open>
+            <summary>Histórico ({{ historico().length }})</summary>
+            <ol class="historico-release">
+              @for (h of historico(); track $index) {
+                <li><strong>{{ h.em | date:'dd/MM/yyyy HH:mm' }}</strong> · {{ rotuloEvento(h) }} @if (h.texto) { — {{ h.texto }} }</li>
+              }
+            </ol>
+          </details>
+        </section>
       }
 
       <!-- Log em tempo real -->
@@ -342,6 +384,10 @@ export class DetalheReleaseComponent implements OnInit, OnDestroy {
   protected readonly linhasLog = signal<string[]>([]);
   protected readonly bloqueado = computed(() => !!this.operacaoAtiva() || !!this.outraOperacao());
   protected mensagemCommit = '';
+  protected readonly formDireta = signal(false);
+  protected readonly minimoJustificativa = MINIMO_JUSTIFICATIVA_DIRETA;
+  protected justificativaDireta = '';
+  protected nomeDireta = '';
 
   // Envio para a homologação: aprovadores, o que testar e prazo (data e hora local)
   private readonly usuariosApi = inject(UsuariosApiService);
@@ -385,9 +431,8 @@ export class DetalheReleaseComponent implements OnInit, OnDestroy {
           this.release.set(r);
           this.carregando.set(false);
           if (abertura) this.retomar(r);
-          if (r.rodada > 0) {
-            this.api.historico(this.releaseId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe((h) => this.historico.set(h));
-          }
+          // Também sem rodada: a subida direta a partir do desenvolvimento fica no histórico
+          this.api.historico(this.releaseId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe((h) => this.historico.set(h));
         },
         error: () => {
           this.erro.set('Release não encontrada.');
@@ -405,8 +450,14 @@ export class DetalheReleaseComponent implements OnInit, OnDestroy {
           return;
         }
         this.outraOperacao.set(andamento);
-        const opFalha: OperacaoRelease | null =
-          r.estado === 'falha_holog' ? 'holog' : r.estado === 'falha_producao' ? 'prod' : null;
+        if (r.estado === 'falha_producao') {
+          // A falha pode ter sido do deploy normal ou da subida direta: mostra o log mais recente dos dois
+          forkJoin([this.api.obterLog(this.releaseId, 'prod'), this.api.obterLog(this.releaseId, 'prod_direta')])
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe(([normal, direta]) => this.linhasLog.set(logMaisRecente(normal.linhas, direta.linhas)));
+          return;
+        }
+        const opFalha: OperacaoRelease | null = r.estado === 'falha_holog' ? 'holog' : null;
         if (opFalha) {
           this.api.obterLog(this.releaseId, opFalha)
             .pipe(takeUntilDestroyed(this.destroyRef))
@@ -536,6 +587,7 @@ export class DetalheReleaseComponent implements OnInit, OnDestroy {
       case 'cobranca': return `${h.autor_nome} cobrou ${d['aprovador']}${d['enviado'] ? '' : ` (o e-mail não saiu${d['erro'] ? `: ${d['erro']}` : ''})`}`;
       case 'lembrete': return `Lembrete ${d['tipo'] === 'venceu' ? 'do prazo vencido' : 'da véspera'} para ${d['aprovador']}${d['enviado'] ? '' : ` (o e-mail não saiu${d['erro'] ? `: ${d['erro']}` : ''})`}`;
       case 'aprovador_trocado': return `${h.autor_nome} trocou ${d['saiu']} por ${d['entrou']}${d['convite_enviado'] === false ? ` (o convite não saiu${d['erro'] ? `: ${d['erro']}` : ''})` : ''}`;
+      case 'producao_direta': return `${h.autor_nome} subiu direto para produção o commit ${String(d['commit'] ?? '').slice(0, 7)}, sem homologação, aprovação nem testes${d['aprovadores_encerrados'] ? ` (rodada encerrada: ${d['aprovadores_encerrados']} aprovador(es) sem resposta)` : ''}`;
       default: return h.evento;
     }
   }
@@ -551,6 +603,30 @@ export class DetalheReleaseComponent implements OnInit, OnDestroy {
       this.ligarStream('prod', (aoLinha, aoFim, aoErro) =>
         this.api.iniciarStream('deploy-prod', this.releaseId, aoLinha, aoFim, aoErro));
     });
+  }
+
+  protected podeDireta(estado: EstadoRelease): boolean {
+    return ESTADOS_DIRETA.includes(estado);
+  }
+
+  protected abrirDireta(): void {
+    this.justificativaDireta = '';
+    this.nomeDireta = '';
+    this.formDireta.set(true);
+  }
+
+  /** Só com a justificativa mínima e o nome da release digitado exatamente. */
+  protected podeConfirmarDireta(r: Release): boolean {
+    return !this.bloqueado() && this.justificativaDireta.trim().length >= MINIMO_JUSTIFICATIVA_DIRETA && this.nomeDireta.trim() === r.nome;
+  }
+
+  protected subirDireto(): void {
+    const r = this.release();
+    if (!r || !this.podeConfirmarDireta(r)) return;
+    const corpo = { justificativa: this.justificativaDireta.trim(), nome_confirmado: this.nomeDireta.trim() };
+    this.formDireta.set(false);
+    this.ligarStream('prod_direta', (aoLinha, aoFim, aoErro) =>
+      this.api.iniciarStream('producao-direta', this.releaseId, aoLinha, aoFim, aoErro, corpo));
   }
 
   protected fazerCommitPush(): void {
@@ -605,7 +681,17 @@ export class DetalheReleaseComponent implements OnInit, OnDestroy {
   protected rotuloOperacao(op: Operacao): string {
     if (op === 'holog') return 'Provisionamento da homologação';
     if (op === 'prod') return 'Deploy em produção';
+    if (op === 'prod_direta') return 'Subida direta para produção';
     if (op === 'commit') return 'Commit & Push';
     return '';
   }
+}
+
+/** Entre dois logs, o que começou por último (a 1ª linha é "$ <operação> iniciado em dd/mm/aaaa hh:mm:ss"). */
+export function logMaisRecente(a: string[], b: string[]): string[] {
+  const inicio = (linhas: string[]): string => {
+    const m = /(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2}:\d{2})/.exec(linhas[0] ?? '');
+    return m ? `${m[3]}-${m[2]}-${m[1]} ${m[4]}` : '';
+  };
+  return inicio(b) > inicio(a) ? b : a;
 }

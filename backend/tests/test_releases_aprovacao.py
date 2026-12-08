@@ -2,6 +2,7 @@
 # Testes da aprovação de releases: envio com aprovadores, convites só com a holog no ar, todos aprovam,
 # reprovação com justificativa, novas rodadas, ações do root, lembretes e o dev fechado para quem não é root.
 
+import asyncio
 import uuid
 from datetime import timedelta
 
@@ -282,3 +283,99 @@ def test_provisionar_holog_exige_os_aprovadores(cliente, admin, cenario, monkeyp
 async def _vazio():
     if False:
         yield ""
+
+
+# ---------------------------------------------------------------------------
+# Subida direta para a produção (exceção do root, decisão de 2026-12-08)
+# ---------------------------------------------------------------------------
+
+SHA_TOPO = "abc1234def5678abc1234def5678abc1234def56"
+
+
+@pytest.fixture
+def direta(monkeypatch):
+    """Simula o GitHub (topo do branch) e o executor; devolve as operações iniciadas."""
+    from app.services.releases import github
+    iniciadas: list = []
+
+    async def topo(_ramo):
+        return SHA_TOPO
+
+    monkeypatch.setattr(github, "obter_sha_ramo", topo)
+    monkeypatch.setattr(executor, "iniciar_operacao", lambda *a, **k: iniciadas.append(a))
+    monkeypatch.setattr(executor, "acompanhar_log", lambda *a: _vazio())
+    return iniciadas
+
+
+def _direta(cliente, h, rid, nome="Correções", justificativa="Correção urgente aprovada pela chefia."):
+    return cliente.post(f"/api/releases/{rid}/producao-direta", json={"justificativa": justificativa, "nome_confirmado": nome}, headers=h)
+
+
+def test_producao_direta_confere_nome_justificativa_e_so_root(cliente, admin, cenario, direta):
+    rid, ana, _ = cenario
+    r = _direta(cliente, cabecalho(cliente, "ana"), rid)
+    assert r.status_code == 403
+    r = _direta(cliente, admin, rid, nome="correções")
+    assert r.status_code == 400 and r.json()["codigo"] == "confirmacao_invalida"
+    r = _direta(cliente, admin, rid, justificativa="urgente")
+    assert r.status_code == 400 and r.json()["codigo"] == "justificativa_curta"
+    assert not direta and _release(rid).estado == "desenvolvimento"
+
+
+def test_producao_direta_encerra_rodada_sem_aviso_e_instala_o_topo(cliente, admin, cenario, emails, direta):
+    rid, ana, beto = cenario
+    _enviar(rid, [ana, beto])
+    _holog(rid)
+    emails.clear()
+    r = _direta(cliente, admin, rid)
+    assert r.status_code == 200, r.text
+    assert direta == [(rid, "prod_direta", _release(rid).ramo, SHA_TOPO)]
+    release = _release(rid)
+    assert release.estado == "em_producao" and release.testes_commit == SHA_TOPO
+    with FabricaSessao() as sessao:
+        situacoes = {a.situacao for a in sessao.get(Release, rid).aprovadores}
+        evento = sessao.query(ReleaseHistorico).filter_by(release_id=rid, evento="producao_direta").one()
+        assert evento.texto == "Correção urgente aprovada pela chefia."
+        assert evento.dados["commit"] == SHA_TOPO and evento.dados["estado_anterior"] == ESTADO_EM_HOLOG
+    assert situacoes == {"encerrado"}
+    assert emails == []  # encerra sem avisar
+    # Já em produção: recusa
+    assert _direta(cliente, admin, rid).status_code == 409
+
+
+def test_producao_direta_usa_o_comando_sem_testes(monkeypatch):
+    comandos, tarefas = [], []
+
+    class Tarefa:
+        def add_done_callback(self, _f):
+            pass
+
+    monkeypatch.setattr(executor, "_comando_atualizar", lambda ramo, commit, opcoes: comandos.append((ramo, commit, opcoes)) or "cmd")
+    monkeypatch.setattr(executor, "_adquirir_trava", lambda *a: None)
+    monkeypatch.setattr(executor, "_novo_log", lambda *a: None)
+    monkeypatch.setattr(executor, "_rodar", lambda *a: tarefas.append(a))
+    monkeypatch.setattr(executor.asyncio, "create_task", lambda _c: Tarefa())
+    monkeypatch.setattr(executor, "_tarefas", set())
+    executor.iniciar_operacao(uuid.uuid4(), "prod_direta", "feat/x", SHA_TOPO)
+    assert comandos == [("feat/x", SHA_TOPO, "--backup-rollback --sem-testes --descartar-alteracoes-locais")]
+    assert tarefas[0][1] == "prod_direta" and tarefas[0][-1] == SHA_TOPO  # o commit segue para o avanço da base
+
+
+@pytest.mark.parametrize("codigo,estado,avancou", [(0, "concluida", True), (1, "falha_producao", False)])
+def test_producao_direta_termina_como_o_deploy(cenario, monkeypatch, tmp_path, codigo, estado, avancou):
+    from app.services.releases import github
+    rid, _, _ = cenario
+    with FabricaSessao() as sessao:
+        sessao.get(Release, rid).estado = "em_producao"
+        sessao.commit()
+    avancos = []
+
+    async def avancar(sha):
+        avancos.append(sha)
+
+    monkeypatch.setattr(executor, "DIR_LOGS", tmp_path)
+    monkeypatch.setattr(executor, "_executar_ssh", lambda *a: codigo)
+    monkeypatch.setattr(github, "avancar_ramo_base", avancar)
+    asyncio.run(executor._rodar(rid, "prod_direta", "h", "u", "cmd", False, SHA_TOPO))
+    assert _release(rid).estado == estado
+    assert avancos == ([SHA_TOPO] if avancou else [])

@@ -60,7 +60,7 @@ export class ReleasesApiService {
    * Fechar a página não interrompe a operação: dá para retomar com `acompanhar`.
    */
   iniciarStream(
-    rota: 'provisionar-holog' | 'deploy-prod' | 'commit-push',
+    rota: 'provisionar-holog' | 'deploy-prod' | 'producao-direta' | 'commit-push',
     releaseId: string,
     aoLinha: (linha: string) => void,
     aoFim: () => void,
